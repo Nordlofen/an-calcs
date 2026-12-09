@@ -526,6 +526,54 @@ Uppdatera både `an-calcs` och `an-print` och starta om notebookens kernel.
 Panelen använder `options_if` för modellberoende redovisningsval och
 `preserve_state_fields` för att behålla äldre lastvärden.
 
+## Styvhetsgränser
+
+`styvhetsgranser()` använder den lastoberoende 2:1-beräkningen i `baddmodul()`
+för att ta fram undre och övre gräns för stödets vertikalstyvhet.
+
+```python
+from an_calcs.geo import styvhetsgranser
+from an_print import Panel
+
+panel = Panel(styvhetsgranser, key="Hus34")
+panel
+```
+
+Ange minsta och största grundmått. Lika ändpunkter anger ett fast mått.
+För kvadratisk grundyta följer bᵧ bₓ. Välj ett homogent lager med valfri
+jordmäktighet eller ange flera fasta lager uppifrån och ned. För ett homogent
+lager styr normalt minsta grundmått och största jordmäktighet undre gränsen.
+Största grundmått och minsta jordmäktighet styr normalt övre gränsen. Vid grov
+skiktindelning för PS och H-GR prövas även möjliga extremvärden inom djupintervallet.
+
+| Stödtyp | Slutresultat | Enhet |
+| --- | --- | --- |
+| PS – pelarsula | Punktstyvhet `K_min`, `K_max` | kN/m |
+| VS – väggsula | Linjestyvhet `K_min`, `K_max` | kN/m/m |
+| H-GR – gemensam hissgropsplatta | Hela plattans punktstyvhet `K_min`, `K_max` | kN/m |
+| H-GR – gemensam hissgropsplatta | Omräknad linjestyvhet `K_linje_min`, `K_linje_max` | kN/m/m |
+
+För H-GR anges hela plattans kontaktyta och stödlinjernas sammanlagda längd.
+Omräkningen `K_linje = K / L_stod` avser gemensam vertikal translation.
+Panelen visar styvhetsgränserna direkt under beräkningsknappen. Styrande
+jordmäktighet och eftergivlighet finns under **Redovisning → Delresultat**.
+
+```python
+# [namn, typ, bx_min, bx_max, kvadratisk, by_min, by_max, L_stod,
+#  jordprofil, h_min, h_max, Ek, gamma_m, dz_lista, Ek_lista, gamma_m_lista, t_skikt]
+details = styvhetsgranser([
+    "Hus34", "PS", 0.8, 3.0, True, None, None, None,
+    "homogen", 1.2, 1.2, 45, 1.3, None, None, None, 0.1,
+])
+bounds = {post["namn"]: post["value"] for post in details["slutresultat"]["items"]}
+# K_min ≈ 46 247 kN/m, K_max ≈ 363 536 kN/m
+```
+
+Mått anges i m och karakteristiska jordmoduler i MPa. För `"lager"` används
+`dz_lista`, `Ek_lista` och `gamma_m_lista`. För `"homogen"` används `h_min`,
+`h_max`, `Ek` och `gamma_m`. Fält som är inaktiva i valt läge kan anges som
+`None`. För VS används en 1 m-remsa. Resultatvärdena behåller full precision.
+
 ## Interaktiv grundplan i JupyterLab
 
 `Grundplan` visar en PDF eller bild med klickbara taggar för väggsulor och
