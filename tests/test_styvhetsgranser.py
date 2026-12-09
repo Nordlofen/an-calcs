@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import math
 from pathlib import Path
 import tempfile
@@ -11,10 +12,13 @@ HUS34 = ["Hus34", "PS", 0.8, 3.0, True, None, None, None,
          "homogen", 1.2, 1.2, 45, 1.3, None, None, None, 0.1]
 
 
-def _berakna(**indata):
-    namn = styvhetsgranser.panel_schema["px"]
+def _berakna(form=None, **indata):
+    namn = styvhetsgranser.panel_schema["px"][:-2]
     varden = dict(zip(namn, HUS34)) | indata
-    return styvhetsgranser([varden[nyckel] for nyckel in namn])
+    px = [varden[nyckel] for nyckel in namn]
+    if form is not None:
+        px.append(form)
+    return styvhetsgranser(px)
 
 
 def _poster(details, sektion="slutresultat"):
@@ -51,6 +55,31 @@ class TestStyvhetsgranser(unittest.TestCase):
             self.assertAlmostEqual(resultat[f"K_linje_{suffix}"]["value"], 1 / (C * 18))
             self.assertEqual(resultat[f"K_linje_{suffix}"]["unit"], "kN/m/m")
 
+    def test_ytstyvhetens_granser_styrs_av_omvanda_grundmatt(self):
+        indata = dict(bx_min=1, bx_max=2, kvadratisk=False, by_min=3, by_max=4,
+                      h_min=0.5, h_max=1, Ek=10, gamma_m=1, t_skikt=1)
+        for typ in ("PS", "VS", "H-GR"):
+            with self.subTest(typ=typ):
+                resultat = _poster(_berakna(typ=typ, form="yta", **indata))
+                k_min = 10_000 * (2 + 0.5) / 2 / 1
+                k_max = 10_000 * (1 + 0.25) / 1 / 0.5
+                if typ != "VS":
+                    k_min *= (4 + 0.5) / 4
+                    k_max *= (3 + 0.25) / 3
+                self.assertEqual(list(resultat), ["k_min", "k_max"])
+                self.assertAlmostEqual(resultat["k_min"]["value"], k_min)
+                self.assertAlmostEqual(resultat["k_max"]["value"], k_max)
+                self.assertEqual({post["unit"] for post in resultat.values()}, {"kN/m^2/m"})
+
+    def test_hissgrop_kan_visa_endast_punktstyvhet_eller_linjestyvhet(self):
+        punkt = _poster(_berakna(typ="H-GR", form="punkt"))
+        linje = _poster(_berakna(typ="H-GR", form="linje", L_stod=18))
+        bada = _poster(_berakna(typ="H-GR", form="punkt_linje", L_stod=18))
+        self.assertEqual(punkt, _poster(styvhetsgranser(HUS34)))
+        self.assertEqual(bada, punkt | linje)
+        for suffix in ("min", "max"):
+            self.assertAlmostEqual(linje[f"K_linje_{suffix}"]["value"], punkt[f"K_{suffix}"]["value"] / 18)
+
     def test_fast_geometri_och_profil_ger_lika_granser(self):
         resultat = _poster(_berakna(bx_min=0.8, bx_max=0.8))
         self.assertEqual(resultat["K_min"]["value"], resultat["K_max"]["value"])
@@ -70,6 +99,8 @@ class TestStyvhetsgranser(unittest.TestCase):
             ({"kvadratisk": False, "by_min": 3, "by_max": 2}, "Grundlängd min"),
             ({"h_min": 3}, "Jordmäktighet min"),
             ({"Ek": math.nan}, "E-modul"),
+            ({"form": "linje"}, "redovisningsform för PS"),
+            ({"typ": "VS", "form": "punkt"}, "redovisningsform för VS"),
             ({"typ": "H-GR", "L_stod": 0}, "Stödlinjernas sammanlagda längd"),
             ({"jordprofil": "lager", "dz_lista": []}, "minst ett jordlager"),
             ({"jordprofil": "lager", "dz_lista": [0.5, 0.5], "Ek_lista": [10], "gamma_m_lista": [1]}, "samma längd"),
@@ -108,6 +139,7 @@ class TestStyvhetsgranserPanel(unittest.TestCase):
             panel = Panel(styvhetsgranser, key="Hissgrop", state_file=fil)
             falt = panel._field_widgets
             falt["typ"].value = "H-GR"
+            falt["form_h_gr"].value = "linje"
             falt["L_stod"].value = 18
             falt["kvadratisk"].value = False
             falt["by_min"].value = 3.2
@@ -125,7 +157,7 @@ class TestStyvhetsgranserPanel(unittest.TestCase):
             falt = aterlast._field_widgets
             self.assertEqual(aterlast.to_px(), px)
             self.assertTrue(aterlast._block_widgets["DR"]["visa"].value)
-            self.assertIn("K_linje_min", _poster(styvhetsgranser(aterlast.to_px())))
+            self.assertEqual(list(_poster(styvhetsgranser(aterlast.to_px()))), ["K_linje_min", "K_linje_max"])
             falt["typ"].value = "VS"
             falt["jordprofil"].value = "homogen"
             self.assertEqual(falt["h_min"].value, 0.8)
@@ -133,3 +165,30 @@ class TestStyvhetsgranserPanel(unittest.TestCase):
             falt["typ"].value = "H-GR"
             falt["jordprofil"].value = "lager"
             self.assertEqual(aterlast.to_px(), px)
+
+    def test_redovisningsval_foljer_stodtyp_och_aldre_fall_far_tidigare_form(self):
+        from an_print import Panel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fil = Path(tmp) / "panel.json"
+            fall = f"{styvhetsgranser.__module__}.{styvhetsgranser.__name__}:Gammalt"
+            fil.write_text(json.dumps({fall: {"typ": "H-GR", "L_stod": 18}}))
+            panel = Panel(styvhetsgranser, key="Gammalt", state_file=fil)
+            falt = panel._field_widgets
+            self.assertEqual(falt["typ"].value, "H-GR")
+            self.assertEqual(falt["form_h_gr"].value, "punkt_linje")
+            self.assertEqual([v for _, v in falt["form_h_gr"].options], ["punkt_linje", "punkt", "linje", "yta"])
+            nycklar = {field["name"]: field for field in panel.schema["fields"]}
+            self.assertFalse(panel._field_is_visible(nycklar["form"]))
+            self.assertTrue(panel._field_is_visible(nycklar["L_stod"]))
+            falt["form_h_gr"].value = "yta"
+            self.assertFalse(panel._field_is_visible(nycklar["L_stod"]))
+            falt["typ"].value = "PS"
+            self.assertTrue(panel._field_is_visible(nycklar["form"]))
+            self.assertFalse(panel._field_is_visible(nycklar["form_h_gr"]))
+            self.assertEqual([v for _, v in falt["form"].options], ["punkt", "yta"])
+            falt["form"].value = "yta"
+            falt["typ"].value = "VS"
+            self.assertEqual([v for _, v in falt["form"].options], ["linje", "yta"])
+            self.assertEqual(falt["form"].value, "yta")
+            self.assertEqual(list(_poster(styvhetsgranser(panel.to_px()))), ["k_min", "k_max"])
