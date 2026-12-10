@@ -601,6 +601,7 @@ Se [importformat och arbetsgång](docs/grundplan.md#importera-lasteffekter).
 
 Resultatpopupen delar upp vertikallasten i yttre last och fundamentets
 egentyngd. Grundplan använder egentyngdsfaktor 1,2 i brott för jord och isolering.
+Varje referensgrupp för vanliga väggsulor har en gemensam väggtjocklek Bₓ.
 
 Installera från GitHub i samma Pythonmiljö som notebookens kernel.
 Kör följande i terminalen, från mappen där din `.venv` finns:

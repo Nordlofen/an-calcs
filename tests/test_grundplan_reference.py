@@ -74,6 +74,27 @@ class TestReference(unittest.TestCase):
             self.add("VS." + str(i), **values)
         self.assertEqual(len(self.plan.referensgrupper["groups"]), 4)
 
+    def test_wall_references_require_the_same_wall_thickness(self):
+        thin = self.add("VS.5", B_x=200, F_vy=150)
+        same = self.add("VS.6", B_x=200.0, l=2, l_override=True)
+        thick = self.add("VS.15", B_x=250, F_vy=200)
+        missing = self.add("VS.16")
+        document = self.plan._document()
+        document["tags"][-1]["values"].pop("B_x")
+        self.plan._load_document(json.dumps(document).encode())
+        groups = self.plan.referensgrupper["groups"]
+        self.assertEqual(
+            [{member["id"] for member in group["members"]} for group in groups],
+            [{thin, same}, {thick}, {missing}],
+        )
+        self.assertEqual(groups[0]["reference_id"], thin)
+        results = copy.deepcopy(self.plan.resultat)
+        self.plan.uppdatera(thick, indata={"B_x": 200})
+        groups = self.plan.referensgrupper["groups"]
+        self.assertEqual({member["id"] for member in groups[0]["members"]}, {thin, same, thick})
+        self.assertEqual(groups[0]["reference_id"], thick)
+        self.assertEqual(self.plan.resultat, results)
+
     def test_each_pad_reference_has_one_column_section_and_its_own_governing_member(self):
         for typ, model in (("pelarsula",{}),("vaggsula",{"lang":0,"lasttyp":1,"L_vagg":.5})):
             with self.subTest(typ=typ):
@@ -257,16 +278,21 @@ class TestReference(unittest.TestCase):
         canvas.line(600, 300, 1000, 1300); canvas.showPage(); canvas.save()
         drawing = self.root / "drawing.pdf"; drawing.write_bytes(source.getvalue())
         self.plan.importera_ritning(drawing)
-        self.add("VS.22", isolering=True, f_d_brott=300, f_d_bruk=60)
-        self.add("VS.28", F_vy=50)
+        self.add("VS.22", B_x=200, isolering=True, f_d_brott=300, f_d_bruk=60)
+        self.add("VS.28", B_x=200, F_vy=50)
+        self.add("VS.30", B_x=250, F_vy=50)
         self.plan.referens = {"enabled": True, "x": .04, "y": .08}
         self.plan.farggruppering = {"enabled": True, "categories": ["sultyp", "t", "b"]}
         pdf = self.plan._pdf_bytes()
         page = PdfReader(io.BytesIO(pdf)).pages[0]
         self.assertEqual(list(page.images), [])
         text = page.extract_text()
-        for caption in ("Referens", "VS.22", "Foundation", "Gäller för", "Linjelast", "(2 st)"):
+        for caption in ("Referens", "Foundation", "Gäller för", "Linjelast",
+                        "VS.22, VS.28 (2 st)", "VS.30 (1 st)"):
             self.assertIn(caption, text)
+        self.assertRegex(text, r"B\s*x\s+200 mm")
+        self.assertRegex(text, r"B\s*x\s+250 mm")
+        self.assertNotIn("200–250 mm", text)
         self.assertNotIn("Styrande för", text)
         self.assertNotIn("Utan isolering: VS.28", text)
         with patch.object(self.plan, "_pdf_bytes", return_value=pdf):

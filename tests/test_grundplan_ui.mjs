@@ -4905,6 +4905,22 @@ for (const readOnly of [false, true]) test(`Reference renders compact geometry, 
   assert.equal(ui.byClass('gp-reference-members').textContent, 'VS.22 (1 st)');
 });
 
+test('Reference displays the committed wall thickness while an edit is pending', t => {
+  const ui = setup(t);
+  referenceFixture(ui);
+  ui.tag.values.B_x = 200;
+  ui.tag.label = 'VS.22';
+  ui.data.state.tags.push({...structuredClone(ui.tag), id: 'b', label: 'VS.28'});
+  const group = ui.data.state.reference_data.groups[0];
+  group.category = 'wall';
+  group.geometry = {t: .25, b: .85};
+  ui.changed();
+  const field = tableField(ui, ui.tag.id, 'B_x');
+  field.value = '250';
+  field.dispatch('input');
+  assert.equal(elementText(ui.byClass('gp-reference-body')).match(/Bx [\d–]+ mm/)[0], 'Bx 200 mm');
+});
+
 test('Reference toggle, dragging, keyboard movement and scaling persist independently of calculations', t => {
   const ui = setup(t); referenceFixture(ui); const before = structuredClone(ui.tag);
   const accept = request => {

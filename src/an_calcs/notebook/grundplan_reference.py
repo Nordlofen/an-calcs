@@ -73,18 +73,16 @@ def exclusion_reason(tag):
 
 
 def group_key(tag, *, width=None):
+    """Include the wall thickness or column section in the reference key."""
     values = tag["values"]
     category = footing_category(tag)
     signature = [category, group_geometry(tag, width=width), line_loads(values),
                  [0 if values.get("lang") == 1 and name == "e_l_plac" else values.get(name) for name in CONDITIONS]]
-    if category != "wall":
-        # A Foundation pad reference represents one specific column section.
-        # Keep legacy groups with no upper dimensions, but never mix them with
-        # known sections or combine distinct B_x/B_y pairs into a range.
-        section = {name: values.get(name) if _finite(values.get(name)) and values[name] > 0 else None
-                   for name in ("B_x", "B_y")}
-        if any(value is not None for value in section.values()):
-            signature.append(section)
+    section_fields = ("B_x",) if category == "wall" else ("B_x", "B_y")
+    section = {name: values.get(name) if _finite(values.get(name)) and values[name] > 0 else None
+               for name in section_fields}
+    if any(value is not None for value in section.values()):
+        signature.append(section)
     return json.dumps(_canonical(signature), sort_keys=True, separators=(",", ":"))
 
 

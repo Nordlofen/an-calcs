@@ -1564,9 +1564,12 @@ nya valet **Sultyp** i färggrupperingen skiljer mellan:
 - Väggsula m. beräkningsmodell pelarsula.
 - Pelarsula.
 
-Referens grupperar väggsulor efter **t och bₓ** (samt eget bᵧ när det används).
-Väggsulor med pelarsulemodell grupperas dessutom efter **bᵧ och L_stöd** när
-laster anges som linjelast. Rena pelarsulor grupperas efter **t, bₓ och bᵧ**.
+Referens grupperar vanliga väggsulor efter **t, bₓ och väggtjocklek Bₓ**.
+En angiven väggtjocklek redovisas som ett fast mått för hela gruppen.
+Sulor med saknad väggtjocklek kan grupperas med andra sulor som också saknar
+måttet. Väggsulor med pelarsulemodell grupperas efter **t, bₓ, bᵧ** samt
+**L_stöd** när laster anges som linjelast. Rena pelarsulor grupperas efter
+**t, bₓ och bᵧ**.
 För båda pelarsulemodellerna måste dessutom pelarens **Bₓ och Bᵧ** vara samma
 inom gruppen, oberoende av färggrupperingsvalen. Olika pelarmått ger separata
 referenser och redovisas inte som ett intervall. Äldre objekt utan pelarmått
@@ -1861,8 +1864,9 @@ sparas per projekt/fall och kan granskas även i exporterad HTML.
 Under **Geometri** i sulans popup och tabell finns **Bₓ/Bᵧ**, mått för
 konstruktionsdelen ovanför sulan. Dessa anges i **mm** och används enbart för
 visning och referensgruppindelning. De påverkar inte bärighet, egentyngd,
-sättning eller styvhet. Auto bₓ behåller pelarmåtten och räknar skilda Bₓ/Bᵧ
-som skilda referensgrupper för pelarsulemodellerna.
+sättning eller styvhet. Auto bₓ räknar referensgrupper med samma regler som
+widgeten Referens. Varje väggtjocklek Bₓ och varje pelarsektion Bₓ/Bᵧ
+räknas därmed som en egen grupp när övriga gruppmått är lika.
 Tomma värden innebär att måtten inte är definierade.
 För väggsulemodell följer Bᵧ alltid sulans bᵧ och kan inte ändras separat.
 På etiketten visas då endast Bₓ; Bᵧ visas för pelarsulemodellerna.

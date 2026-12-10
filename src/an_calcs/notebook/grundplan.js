@@ -3608,9 +3608,10 @@ function render({ model, el, readOnly = false, pdfMode = false }) {
     const prefix = {t: "t ", b: "b_x ", l: "b_y ", B_x: "B_x ", B_y: "B_y "}[category] || (category === "V" && part.kind === "special" ? "V " : "");
     return prefix + colourGroupCaption(part) + (["pad", "wall"].includes(part.kind) ? " " + part.unit : "");
   }
-  function supportLines(tags, omit = []) {
+  function supportLines(tags, omit = [], {includeDrafts = true} = {}) {
     if (!tags.length) return [];
-    const values = tags.map(tag => supportAnnotation({...tag, values:{...tag.values, ...drafts.get(tag.id)?.values}}));
+    const values = tags.map(tag => supportAnnotation(includeDrafts
+      ? {...tag, values: {...tag.values, ...drafts.get(tag.id)?.values}} : tag));
     const range = (key, optional) => {
       const nums = values.map(v => v[key]);
       if ((optional && nums.every(n => n == null)) || (!optional && nums.every(n => !n))) return null;
@@ -3818,7 +3819,8 @@ function render({ model, el, readOnly = false, pdfMode = false }) {
         info.append(line);
       }
       const memberIds = new Set(group.members.map(member => member.id));
-      for (const line of supportLines(state().tags.filter(tag => memberIds.has(tag.id)), category === "wall" ? ["B_y"] : []))
+      for (const line of supportLines(state().tags.filter(tag => memberIds.has(tag.id)),
+        category === "wall" ? ["B_y"] : [], {includeDrafts: false}))
         info.append(mathText("p", "gp-reference-geometry gp-support-details", line));
       info.append(node("p", "gp-reference-caption", "Gäller för"),
         node("p", "gp-reference-members", group.members.map(member => member.label).join(", ") + " (" + group.members.length + " st)"));
