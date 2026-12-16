@@ -279,7 +279,7 @@ class TestKontroll(unittest.TestCase):
             self.assertEqual(w["d_g"].value, 16)
             for phi, dg, minimum in [(20, 16, 41), (32, 16, 64), (12, 8, 32), (20, 32, 57)]:
                 w["phi"].value, w["d_g"].value = phi, dg
-                self.assertIn(f"Minst c/c {minimum} mm", hjalp.value)
+                self.assertIn(f"Minst c/c {minimum} mm ({minimum-phi} mm fritt)", hjalp.value)
                 for s in (minimum-0.1, minimum, minimum+1):
                     w["s"].value = s
                     self.assertEqual("anp-help-error" in hjalp._dom_classes, s < minimum)
@@ -319,6 +319,7 @@ class TestKontroll(unittest.TestCase):
             self.assertEqual((w["c"].value, w["d"].value), (100, 867.5))
             for phi, dg, a in [(20, 16, 21), (25, 16, 25), (16, 8, 20)]:
                 w["phi"].value, w["d_g"].value = phi, dg
+                self.assertIn(f"Minst {a} mm fritt (c/c {phi+a} mm)", panel._field_rows["s_v"].children[-1].value)
                 for gap in (a-1, a, a+1):
                     w["s"].value, w["s_v"].value = phi+gap, gap
                     dr = {p["namn"]: p["value"] for p in panel.calculate()["delresultat"]["items"]}

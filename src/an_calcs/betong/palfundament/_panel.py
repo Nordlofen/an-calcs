@@ -73,7 +73,7 @@ _KORT = {
     "theta": "Lutning mot horisontalplan", "theta_min": "Minsta vinkel mot dragband",
     "C_Ed": "Diagonalens tryckkraft",
     "T_SLS": "Dragkraft SLS", "n": "Stänger per lager", "lager": "Antal lager",
-    "s": "Centrumavstånd", "d": "Effektiv höjd",
+    "s": "Horisontellt centrumavstånd", "s_v": "Vertikalt fritt avstånd", "d": "Effektiv höjd",
 }
 
 _TIPS = {
@@ -86,7 +86,7 @@ _TIPS = {
     "b_y": "Pelarmått tvärs den horisontella strävan. Hela bredden antas verksam i noden.",
     "b_fund": "Väggen antas vila på hela fundamentbredden i y-led. Använd inte dragbandets remsbredd.",
     "T_SLS": "Ange kraften i samma dragband vid brukslast. Den används för sprickbredden.",
-    "s": "Fritt avstånd i samma lager: minst det största av ϕ, största ballaststorlek + 5 mm och 20 mm. EC2 8.2(2). Ballaststorleken ändras under Beräkningsinställningar.",
+    "s": "Ange c/c mellan stänger i samma lager. Fritt avstånd är c/c minus stångdiametern. Minsta fria avstånd enligt EC2 8.2(2) beror på diametern och ballaststorleken under Beräkningsinställningar.",
     "s_v": "Mät lodrätt från stångens ovansida till undersidan av nästa lager, inte centrum till centrum. Samma minsta fria mått som i sidled enligt EC2 8.2(2).",
     "d": "Från fundamentets överkant till tyngdpunkten för alla lager i dragbandet.",
     "bredd": "Modellantagande: antal stänger per lager gånger c/c. Samma b används för neutralaxeln och den effektiva dragzonen.",
@@ -115,10 +115,11 @@ def _avstand(v):
         if not isfinite(v[key]) or v[key] <= 0:
             return False, f"Ange ett positivt värde för {label}."
     phi, dg = v["phi"], v["d_g"]
-    minimum = minsta_fria(phi, dg) + (0 if vertikalt else phi)
-    ok = v[matt[0]] >= minimum
-    krav = f"{minimum:g} mm fritt" if vertikalt else f"c/c {minimum:g} mm"
-    text = f"Minst {krav} med {dg:g} mm ballast"
+    fritt = minsta_fria(phi, dg)
+    cc = fritt + phi
+    ok = v[matt[0]] >= (fritt if vertikalt else cc)
+    text = (f"Minst {fritt:g} mm fritt (c/c {cc:g} mm)" if vertikalt
+            else f"Minst c/c {cc:g} mm ({fritt:g} mm fritt)")
     return ok, ("" if ok else "För tätt. ") + text.replace(".", ",") + "."
 
 
