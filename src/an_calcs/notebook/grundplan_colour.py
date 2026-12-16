@@ -127,13 +127,6 @@ def palette_color(index):
     return PALETTE[index % len(PALETTE)]
 
 
-def background_color(color):
-    """Keep dark custom colours legible using the same pastel tint in both views."""
-    channels = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
-    weight = 1 if color.lower() in PALETTE or min(channels) >= 150 else .3
-    return "#" + "".join(f"{int(channel * weight + 255 * (1 - weight) + .5):02x}" for channel in channels)
-
-
 def selected_categories(settings):
     """Canonical order preserves colours regardless of selection order, including old projects."""
     selected = settings.get("categories") or [settings["category"], settings.get("secondary")]
@@ -145,10 +138,37 @@ def style_scope(settings):
     return "+".join(categories) + (":" + settings["phase"] if "V" in categories else "")
 
 
+def _alternate_styles(automatic, custom_slots):
+    """Keep automatic styles unless their base colour is reserved by a custom choice."""
+    size = len(PALETTE)
+    reserved = {slot % size for slot in custom_slots.values()}
+    if not reserved:
+        return {}
+    available = set(range(size)) - reserved
+    alternatives, conflicts = {}, []
+    occupied = set(custom_slots.values())
+    for key, slot in automatic.items():
+        if slot % size in reserved:
+            conflicts.append((slot, key))
+        else:
+            occupied.add(slot)
+    # When all colours are reserved, reuse the palette with distinct patterns.
+    next_slot = 0 if available else size
+    allowed = available or reserved
+    for slot, key in sorted(conflicts):
+        next_slot = max(next_slot, slot - slot % size)
+        while next_slot in occupied or next_slot % size not in allowed:
+            next_slot += 1
+        alternatives[key] = next_slot
+        next_slot += 1
+    return alternatives
+
+
 def _decorate(groups, settings):
     # Only occupied groups in the current view consume styles. Keep their plain
     # colours where possible, then fill all 12 plain slots before using patterns.
     saved = settings.get("styles", {}).get(style_scope(settings), {})
+    custom_colours = settings["colors"]
     active = [group for group in groups if group["count"] and group["kind"] not in {"special", "omitted"}]
     mapping = {}
     start = 0
@@ -156,42 +176,138 @@ def _decorate(groups, settings):
         end = start + len(PALETTE)
         retained = {group["key"]: saved[group["key"]] for group in active
                     if group["key"] in saved and start <= saved[group["key"]] < end}
-        mapping.update(retained)
         used = set(retained.values())
-        pending = [group for group in active if group["key"] not in mapping]
+        pending = [group for group in active if group["key"] not in retained]
         next_index = start
         for group in pending[:min(len(active), len(PALETTE)) - len(retained)]:
             while next_index in used:
                 next_index += 1
-            mapping[group["key"]] = next_index
+            retained[group["key"]] = next_index
             used.add(next_index)
+        mapping.update(retained)
         active = [group for group in pending if group["key"] not in mapping]
         start = end
+    palette_positions = {colour: position for position, colour in enumerate(PALETTE)}
+    custom_slots = {}
     for group in groups:
+        key = group["key"]
+        position = palette_positions.get(custom_colours.get(key, "").lower())
+        if group["count"] and group["kind"] != "omitted" and position is not None:
+            base_batch = mapping.get(key, 0) // len(PALETTE)
+            custom_slots[key] = base_batch * len(PALETTE) + position
+    alternatives = _alternate_styles({key: slot for key, slot in mapping.items() if key not in custom_colours},
+                                     custom_slots)
+    for group in groups:
+        key = group["key"]
+        index = mapping.get(key)
+        display_index = alternatives.get(key, index)
         if group["kind"] == "omitted":
-            index, color = None, "#ffffff"
+            color = "#ffffff"
         elif group["kind"] == "special":
-            index = None
-            color = settings["colors"].get(group["key"], "#d5dde1")
+            color = custom_colours.get(key, "#d5dde1")
         else:
-            index = mapping.get(group["key"])
-            color = settings["colors"].get(group["key"], palette_color(index) if index is not None else "#d5dde1")
-        batch = (index or 0) // len(PALETTE)
-        group.update(color=color, background=background_color(color), style_index=index,
+            color = custom_colours.get(key) or (palette_color(display_index) if display_index is not None else "#d5dde1")
+        # Persist the original style so the group can reclaim it if the colour is freed.
+        batch = (display_index or 0) // len(PALETTE)
+        group.update(color=color, background=color, style_index=index,
                      pattern=PATTERNS[1 + (batch - 1) % (len(PATTERNS) - 1)] if batch else "plain",
                      pattern_variant=(batch - 1) // (len(PATTERNS) - 1) if batch else 0)
 
 
 def remember_styles(tags, settings):
-    """Persist active styles and retain history only while its slots remain free."""
+    """Persist styles for occupied groups in the current grouping."""
     result = copy.deepcopy(settings)
     scope = style_scope(settings)
-    active = {group["key"]: group["style_index"] for group in group_data(tags, settings)["groups"]
-              if group["count"] and group["style_index"] is not None}
-    used = set(active.values())
-    mapping = {key: index for key, index in result["styles"].get(scope, {}).items()
-               if key not in active and index not in used}
-    result["styles"][scope] = {**mapping, **active}
+    result["styles"][scope] = {group["key"]: group["style_index"] for group in group_data(tags, settings)["groups"]
+                               if group["count"] and group["style_index"] is not None}
+    return result
+
+
+def _colour_scope(key):
+    """Find the grouping and load phase encoded in a saved colour key."""
+    try:
+        parts = json.loads(key[6:]) if key.startswith("combo:") else [key]
+    except ValueError:
+        return None
+    if not isinstance(parts, list) or not all(isinstance(part, str) for part in parts):
+        return None
+    categories, phase = [], None
+    for part in parts:
+        category, _, suffix = part.partition(":")
+        if category == "missing":
+            continue
+        if category == "V":
+            phase = suffix.split(":")[0]
+            if phase not in PHASES:
+                return None
+        categories.append("K" if category.startswith("K_") else category)
+    if not categories or any(category not in CATEGORIES for category in categories):
+        return None
+    return tuple(categories), phase
+
+
+def _memberships(data):
+    groups = {}
+    for ident, group in data["assignments"].items():
+        if group["kind"] != "omitted":
+            groups.setdefault(group["key"], set()).add(ident)
+    return groups
+
+
+def _geometry_parts(group):
+    return tuple(part["key"] for part in group.get("parts", [group])
+                 if part["key"].partition(":")[0] in {"t", "b", "l", "B_x", "B_y"})
+
+
+def update_group_colours(tags, settings, *, previous=None):
+    """Retire empty colours and carry the style of a whole group to an empty target."""
+    result = copy.deepcopy(settings)
+    selected = tuple(selected_categories(settings))
+    current_scope = (selected, settings["phase"] if "V" in selected else None)
+    scopes = {current_scope}
+    scopes.update(scope for key in result["colors"] if (scope := _colour_scope(key)) is not None)
+    # Saved automatic styles can belong to a grouping other than the one displayed.
+    for scope in result["styles"]:
+        categories, _, phase = scope.partition(":")
+        names = tuple(categories.split("+"))
+        if all(name in CATEGORIES for name in names) and ("V" not in names or phase in PHASES):
+            scopes.add((names, phase or None))
+    occupied_keys = set()
+    for categories, phase in sorted(scopes, key=lambda scope: (scope[0], scope[1] or "")):
+        # A temporarily hidden H-only group is still eligible in its own grouping.
+        scoped = {**settings, "categories": categories, "phase": phase or settings["phase"],
+                  "include_only_h": True}
+        after_data = group_data(tags, scoped)
+        after = _memberships(after_data)
+        occupied_keys.update(after)
+        scope = style_scope(scoped)
+        styles = {key: slot for key, slot in result["styles"].get(scope, {}).items() if key in after}
+        if scope in result["styles"]:
+            result["styles"][scope] = styles
+        if previous is None:
+            continue
+        old_data = group_data(previous, scoped)
+        before = _memberships(old_data)
+        emptied = {frozenset(ids): key for key, ids in before.items() if key not in after}
+        if not emptied:
+            continue
+        old_groups = {group["key"]: group for group in old_data["groups"]}
+        new_groups = {group["key"]: group for group in after_data["groups"]}
+        for key, members in after.items():
+            if key in before or (old_key := emptied.get(frozenset(members))) is None:
+                continue
+            if _geometry_parts(old_groups[old_key]) == _geometry_parts(new_groups[key]):
+                continue
+            # A saved override for a vacant target belongs to its former members.
+            if old_key in settings["colors"]:
+                result["colors"][key] = settings["colors"][old_key]
+            else:
+                result["colors"].pop(key, None)
+            slot = old_groups[old_key]["style_index"]
+            if slot is not None and not any(index == slot and other != key for other, index in styles.items()):
+                styles[key] = slot
+                result["styles"][scope] = styles
+    result["colors"] = {key: colour for key, colour in result["colors"].items() if key in occupied_keys}
     return result
 
 

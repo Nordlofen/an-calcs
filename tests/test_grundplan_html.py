@@ -54,9 +54,8 @@ class TestGrundplanHtml(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.source = self.root / "ritning.pdf"
-        Image.new("RGB", (800, 600), "white").save(self.source, save_all=True,
-                                                   append_images=[Image.new("RGB", (600, 800), "#a0c0e0")])
-        self.plan = Grundplan(self.source, sida=2, titel="Hus ÅÄÖ")
+        Image.new("RGB", (600, 800), "#a0c0e0").save(self.source)
+        self.plan = Grundplan(self.source, titel="Hus ÅÄÖ")
         self.addCleanup(self.plan.close)
 
     def tag(self, **kwargs):
@@ -83,15 +82,15 @@ class TestGrundplanHtml(unittest.TestCase):
 
     def test_sliding_snapshot_includes_selected_page_totals_and_saved_positions(self):
         self.tag(indata={"glid_x": True, "V_Ed_EQU": 120, "glid_mu": .4, "glid_L": 3})
-        self.tag(sida=2, indata={"lang": 0, "glid_x": True, "glid_y": True,
+        self.tag(indata={"lang": 0, "glid_x": True, "glid_y": True,
                                 "V_Ed_EQU": 240, "glid_mu": .4})
         self.plan.glidning = {"enabled": True, "check_x": True, "check_y": True,
                               "H_x_Ed": 180, "H_y_Ed": 120,
-                              "placements": {"2": {"symbol": {"x": .1, "y": .2, "size": 220},
+                              "placements": {"1": {"symbol": {"x": .1, "y": .2, "size": 220},
                                                     "legend": {"x": .4, "y": .5, "size": 615}}}}
         snapshot = self.snapshot()
         self.assertEqual(snapshot["state"]["sliding"], self.plan.glidning)
-        self.assertEqual(snapshot["state"]["sliding"]["placements"]["2"]["legend"]["size"], 615)
+        self.assertEqual(snapshot["state"]["sliding"]["placements"]["1"]["legend"]["size"], 615)
         self.assertEqual(snapshot["state"]["sliding_result"], self.plan.glidningsresultat)
         self.assertEqual(snapshot["state"]["sliding_result"]["x"]["H_Rd"], 240)
         self.assertEqual(snapshot["state"]["sliding_result"]["x"]["count"], 2)
@@ -105,7 +104,7 @@ class TestGrundplanHtml(unittest.TestCase):
                                 "F_vy_bruk": 70, "f_d_brott": 200, "f_d_bruk": 50,
                                 "isolerprodukt": "EPS S200, entré"})
         self.plan.berakna(ident)
-        self.tag(sida=2)
+        self.tag()
         self.plan.etikettstorlek = 150
         original = (self.source.read_bytes(), copy.deepcopy(self.plan.background),
                     self.plan._document(), self.plan.taggar, self.plan.resultat)
@@ -114,7 +113,7 @@ class TestGrundplanHtml(unittest.TestCase):
         data = page.snapshot
         self.assertEqual(len(page.scripts), 2)
         self.assertEqual(page.resources, [], "No network resources or paths may be needed to open the file")
-        self.assertEqual(data["page"], 2)
+        self.assertEqual(data["background"]["page"], 1)
         self.assertEqual(data["state"]["label_size"], 150)
         self.assertEqual(data["state"]["tags"], self.plan.taggar)
         self.assertEqual(data["state"]["tags"][0]["summary"]["styrande"], "Isolering · bruk")
@@ -125,17 +124,16 @@ class TestGrundplanHtml(unittest.TestCase):
         self.assertEqual(fields["M_insp_b"]["display_symbol"], {"base": "M", "subscript": "x"})
         self.assertEqual(fields["F_vy"]["display_symbol"], {"base": "V"})
         self.assertEqual(data["schema"]["load_groups"][0]["fields"][0]["symbol"], "V")
-        self.assertEqual([page["page"] for page in data["pages"]], [2])
         import base64
         import xml.etree.ElementTree as ET
-        for background in data["pages"]:
-            prefix, image = background["url"].split(",", 1)
-            self.assertEqual(prefix, "data:image/svg+xml;base64")
-            svg = ET.fromstring(base64.b64decode(image))
-            self.assertEqual((svg.get("width"), svg.get("height")),
-                             (f"{background['source_width']}px", f"{background['source_height']}px"))
-            self.assertTrue(svg.findall('.//{http://www.w3.org/2000/svg}image'),
-                            'An image-only source PDF keeps its embedded image inside the SVG')
+        background = data["background"]
+        prefix, image = background["url"].split(",", 1)
+        self.assertEqual(prefix, "data:image/svg+xml;base64")
+        svg = ET.fromstring(base64.b64decode(image))
+        self.assertEqual((svg.get("width"), svg.get("height")),
+                         (f"{background['source_width']}px", f"{background['source_height']}px"))
+        self.assertTrue(svg.findall('.//{http://www.w3.org/2000/svg}image'),
+                        'An image-only source PDF keeps its embedded image inside the SVG')
         self.assertIn("readOnly: true", page.scripts[1]["text"])
         self.assertEqual((self.source.read_bytes(), self.plan.background, self.plan._document(),
                           self.plan.taggar, self.plan.resultat), original)
@@ -252,7 +250,7 @@ class TestGrundplanHtml(unittest.TestCase):
         reopened = Grundplan.oppna(project)
         self.addCleanup(reopened.close)
         data = HtmlSnapshot(reopened.exportera_html(self.root / "resultat.htm").read_text()).snapshot
-        self.assertEqual(len(data["pages"]), 1)
+        self.assertEqual(data["background"]["page"], 1)
         self.assertEqual(data["state"]["tags"], plan.taggar)
 
     def test_exportfel_lamnar_befintlig_fil_och_inga_temporarfiler(self):

@@ -13,7 +13,7 @@ from .grundplan_canvas import DEFAULT_BOUNDS, validate_bounds
 
 
 def render_overlay(snapshot):
-    background = snapshot["pages"][0]
+    background = snapshot["background"]
     document = render_html(snapshot, pdf_mode=True).decode("utf-8")
     bounds = validate_bounds(snapshot["state"].get("canvas_bounds", DEFAULT_BOUNDS))
     width = background["width"] * (bounds["right"] - bounds["left"])

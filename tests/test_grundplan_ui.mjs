@@ -174,7 +174,7 @@ function setup(t, { readOnly = false, standalone = false, page = 1, pdf, pdfMode
       unit: ["B_x","B_y"].includes(name) ? "mm" : loadGroups.flatMap(group => group.fields).find(field => field.name === name)?.unit ?? (name === "V_Ed_EQU" ? "kN" : "m"),
       options: name === "lasttyp" ? [{value: 0, label: "Punktlast [kN]"}, {value: 1, label: "Linjelast [kN/m]"}] : [{ value: 0 }, { value: 1 }] })) } };
   const sent = [], transfers = [], handlers = new Map();
-  const snapshot = { state: data.state, schema: data.schema, page, pages: [data.background], pdf };
+  const snapshot = { state: data.state, schema: data.schema, background: data.background, pdf };
   const model = standalone ? createResultModel(snapshot, validateCalibration, validateLayout) : { get: name => data[name], send: (payload, _, buffers) => {
     sent.push(payload); if (buffers?.length) transfers.push({request: payload.request, buffers});
   },
@@ -3858,19 +3858,37 @@ test("custom intervals accept decimal comma with semicolons, validate boundaries
 
 test("custom colours and legend checkbox persist while status remains unchanged", t => {
   const ui = setup(t), accept = colourFixture(ui);
-  const input = ui.find(e => e.type === "color" && e.closest(".gp-colour-swatches"));
   const before = structuredClone(ui.tag);
-  input.value = "#0000ff"; input.dispatch("change"); accept(ui.sent.at(-1));
-  const key = ui.marker().dataset.colourGroup;
-  assert.equal(ui.data.state.colour_grouping.colors[key], "#0000ff");
-  assert.equal(ui.marker().style["--gp-tag-bg"], "#b3b3ff");
+  for (const color of ["#8ed3c7", "#0000ff"]) {
+    const input = ui.find(e => e.type === "color" && e.closest(".gp-colour-swatches"));
+    input.value = color; input.dispatch("change"); accept(ui.sent.at(-1));
+    const key = ui.marker().dataset.colourGroup;
+    assert.equal(ui.data.state.colour_grouping.colors[key], color);
+    assert.equal(ui.marker().style["--gp-tag-bg"], color);
+    assert.equal(ui.byClass("gp-colour-swatch").style.background, color);
+  }
   const check = ui.find(e => e.getAttribute("aria-label") === "Visa färglegend");
   check.checked = false; check.dispatch("change"); accept(ui.sent.at(-1));
   assert.equal(ui.byClass("gp-colour-legend").hidden, true);
-  assert.equal(ui.marker().style["--gp-tag-bg"], "#b3b3ff");
+  assert.equal(ui.marker().style["--gp-tag-bg"], "#0000ff");
   check.checked = true; check.dispatch("change"); accept(ui.sent.at(-1));
   assert.equal(ui.byClass("gp-colour-legend").hidden, false);
   assert.deepEqual(ui.tag, before);
+});
+
+test("choosing a palette colour moves the automatic group away from the same colour", t => {
+  const ui = setup(t);
+  ui.tag.values.t = .3;
+  const second = {...structuredClone(ui.tag), id: "tag2", values: {...ui.tag.values, t: .4}};
+  ui.data.state.tags.push(second);
+  const accept = colourFixture(ui);
+  const picker = ui.find(e => e.type === "color" && e.value === "#8dd3c7");
+  picker.value = "#ffffb3"; picker.dispatch("change"); accept(ui.sent.at(-1));
+  const marker = tag => ui.find(e => e.className.split(" ").includes("gp-tag") && e.dataset.tagId === tag.id);
+  assert.equal(marker(ui.tag).style["--gp-tag-bg"], "#ffffb3");
+  assert.equal(marker(second).style["--gp-tag-bg"], "#8dd3c7");
+  const swatches = ui.elements().filter(e => e.className === "gp-colour-swatch");
+  assert.deepEqual(swatches.map(e => e.style.background), ["#ffffb3", "#8dd3c7"]);
 });
 
 for (const readOnly of [false, true]) test(`H-only footings stay white until included and never create an inapplicable group (readOnly=${readOnly})`, t => {
@@ -4040,18 +4058,18 @@ for (const readOnly of [false, true]) test(`five insulation colours follow selec
   }
 });
 
-for (const readOnly of [false, true]) test(`load legends show occupied intervals while retaining all colour choices (readOnly=${readOnly})`, t => {
+for (const readOnly of [false, true]) test(`load legends and colour pickers show occupied intervals (readOnly=${readOnly})`, t => {
   const ui = setup(t, {readOnly, standalone: readOnly});
   Object.assign(ui.tag.values, {lang: 0, F_vy: 150});
   ui.model.get("state").tags = ui.data.state.tags;
-  colourFixture(ui, {category: "V", colors: {"V:brott:pad:2.000000000000e2:4.000000000000e2": "#c8e0d8"}});
+  colourFixture(ui, {category: "V"});
   const rows = () => ui.elements().filter(e => e.className.split(" ").includes("gp-colour-legend-row"))
     .map(row => row.children[1].textContent);
   assert.deepEqual(rows(), ["100 ≤ V < 200"]);
-  if (!readOnly) assert.equal(ui.elements().filter(e => e.type === "color").length, 4);
+  if (!readOnly) assert.equal(ui.elements().filter(e => e.type === "color").length, 1);
   ui.tag.values.F_vy = 250; ui.changed();
   assert.deepEqual(rows(), ["200 ≤ V < 400"]);
-  assert.equal(ui.marker().style["--gp-tag-bg"], "#c8e0d8", "A previously empty interval keeps its saved colour");
+  assert.equal(ui.marker().style["--gp-tag-bg"], "#8dd3c7");
   ui.data.state.tags = []; ui.model.get("state").tags = []; ui.changed();
   assert.deepEqual(rows(), []);
   assert.equal(ui.elements().filter(e => e.className === "gp-colour-legend-section").length, 0);
@@ -4812,7 +4830,7 @@ for (const readOnly of [false, true]) test(`comment widget shows only filled com
   assert.equal(ui.byClass('gp-colour-legend').hidden, true);
   const group = colourGroups(ui.data.state.tags, ui.data.state.colour_grouping).assignments.get('tag1');
   ui.data.state.colour_grouping.colors[group.key] = '#0000ff'; ui.changed();
-  assert.equal(badges()[1].style.background, '#b3b3ff', 'Custom dark colours stay readable and match the footing');
+  assert.equal(badges()[1].style.background, '#0000ff', 'The comment badge uses the chosen colour');
   assert.equal(badges()[1].style.background, ui.marker().style['--gp-tag-bg']);
   ui.data.state.tags[1].values.endast_h_stabilitet = true; ui.changed();
   rows = ui.byClass('gp-comment-table').children[1].children;

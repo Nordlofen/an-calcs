@@ -1,3 +1,4 @@
+import base64
 import copy
 import hashlib
 import importlib.util
@@ -688,51 +689,38 @@ class TestGrundplan(unittest.TestCase):
         copied[0]["values"]["b"] = 0
         self.assertGreater(self.plan.taggar[0]["values"]["b"], 0)
 
-    def test_pdf_pages_use_independent_cells_and_keys(self):
-        pdf_path = Path(self.tmp.name) / "plan.pdf"
-        first = Image.new("RGB", (400, 300), "white")
-        second = Image.new("RGB", (300, 400), "gray")
-        first.save(pdf_path, save_all=True, append_images=[second])
-        state_file = Path(self.tmp.name) / "pages.json"
-        plan = Grundplan(pdf_path, key="Sida 1", state_file=state_file)
-        self.addCleanup(plan.close)
-        self.assertEqual(plan.background["page_count"], 2)
-        ident = plan.lagg_till(0.2, 0.3, indata={"glid_x": True, "V_Ed_EQU": 100,
-                                               "glid_mu": .4, "glid_L": 3})
-        other = Grundplan(pdf_path, key="Sida 2", state_file=state_file, sida=2)
-        self.addCleanup(other.close)
-        other_id = other.lagg_till(0.8, 0.4, typ="pelarsula",
-                                  indata={"glid_x": True, "V_Ed_EQU": 240, "glid_mu": .4})
-        self.assertNotEqual(plan.background["url"], other.background["url"])
-        self.assertEqual([tag["page"] for tag in plan.taggar], [1])
-        self.assertEqual([tag["page"] for tag in other.taggar], [2])
-        self.assertEqual(plan.glidningsresultat["x"]["H_Rd"], 120)
-        self.assertEqual(other.glidningsresultat["x"]["H_Rd"], 96)
-        for operation in (lambda: plan.visa_sida(2), lambda: plan.lagg_till(.5, .5, sida=2),
-                          lambda: plan.kopiera(ident, .5, .5, sida=2)):
-            with self.assertRaisesRegex(ValueError, "en enda ritningssida"):
-                operation()
-        plan.spara()
-        other.spara()
-        for key, page, tag_id in (("Sida 1", 1, ident), ("Sida 2", 2, other_id)):
-            loaded = Grundplan(key=key, state_file=state_file)
-            self.addCleanup(loaded.close)
-            self.assertEqual(loaded.background["page"], page)
-            self.assertEqual([tag["id"] for tag in loaded.taggar], [tag_id])
-
-    def test_ui_upload_uses_page_selected_by_constructor(self):
-        pdf_path = Path(self.tmp.name) / "upload.pdf"
+    def _two_page_pdf(self):
+        pdf = Path(self.tmp.name) / "two-pages.pdf"
         Image.new("RGB", (400, 300), "white").save(
-            pdf_path, save_all=True, append_images=[Image.new("RGB", (300, 400), "gray")])
-        state_file = Path(self.tmp.name) / "empty.json"
-        empty = Grundplan(sida=2, key="Sida 2", state_file=state_file)
-        self.addCleanup(empty.close)
-        empty.spara()
-        plan = Grundplan(key="Sida 2", state_file=state_file)
-        self.addCleanup(plan.close)
-        plan._on_message(None, {"action": "drawing", "name": "upload.pdf"}, [pdf_path.read_bytes()])
-        self.assertEqual(plan.background["page"], 2)
-        self.assertEqual(plan.background["width"], 600)
+            pdf, save_all=True, append_images=[Image.new("RGB", (300, 400), "gray")])
+        return pdf
+
+    def _legacy_second_page(self):
+        pdf = self._two_page_pdf()
+        document = self.plan._document()
+        document["drawing"] = {
+            "name": pdf.name, "data": base64.b64encode(pdf.read_bytes()).decode(), "page": 2}
+        document["drawing_layout"] = {}
+        for tag in document["tags"]:
+            tag["page"] = 2
+        document["object_layout"]["order"] = [
+            key.replace("overlay:1:", "overlay:2:", 1) for key in document["object_layout"]["order"]]
+        return document
+
+    def test_import_rejects_multiple_pdf_pages_without_changing_the_project(self):
+        self.add()
+        original = self.plan._document()
+        pdf = self._two_page_pdf()
+        with self.assertRaisesRegex(ValueError, "en enda ritningssida"):
+            Grundplan(pdf)
+        with self.assertRaisesRegex(ValueError, "en enda ritningssida"):
+            self.plan.importera_ritning(pdf)
+        with patch.object(self.plan, "send") as send:
+            for draft in (False, True):
+                self.plan._on_message(None, {"action": "drawing", "name": pdf.name, "draft": draft}, [pdf.read_bytes()])
+                self.assertFalse(send.call_args.args[0]["ok"])
+                self.assertIn("en enda ritningssida", send.call_args.args[0]["error"])
+        self.assertEqual(self.plan._document(), original)
 
     def test_drawing_replacement_preserves_footings_results_and_overlays(self):
         self.add(indata={"b": .8, "F_vy": 100, "glid_x": True, "V_Ed_EQU": 80,
@@ -768,50 +756,42 @@ class TestGrundplan(unittest.TestCase):
             self.assertFalse(send.call_args.args[0]["ok"])
         self.assertEqual((self.plan._document(), self.plan.resultat, self.plan.background), original)
 
-    def test_drawing_update_keeps_selected_page_or_moves_overlays_and_footings_to_first_page(self):
-        pdf_path = Path(self.tmp.name) / "two-pages.pdf"
-        Image.new("RGB", (400, 300), "white").save(
-            pdf_path, save_all=True, append_images=[Image.new("RGB", (300, 400), "gray")])
-        plan = Grundplan(pdf_path, sida=2)
-        self.addCleanup(plan.close)
-        ident = plan.lagg_till(.2, .3)
+    def test_legacy_page_survives_reload_and_single_page_replacement(self):
+        ident = self.plan.lagg_till(.2, .3)
+        document = self._legacy_second_page()
+        self.plan._load_document(json.dumps(document).encode())
+        self.assertEqual(self.plan.background["page"], 2)
+        self.assertEqual(self.plan._tag(ident)["page"], 2)
+        self.assertEqual(self.plan.background["source_width"], 600)
         position = {"x": .1, "y": .7, "size": 190}
-        plan.glidning = {"placements": {"2": {"symbol": position}}}
-        plan.importera_ritning(pdf_path)
-        self.assertEqual(plan.background["page"], 2)
-        plan.importera_ritning(self.path)
-        self.assertEqual(plan.background["page"], 1)
-        self.assertEqual(plan._tag(ident)["page"], 1)
-        self.assertEqual((plan._tag(ident)["x"], plan._tag(ident)["y"]), (.2, .3))
-        self.assertEqual(plan.glidning["placements"], {"1": {"symbol": position}})
-        restored = Grundplan.oppna(plan.spara(Path(self.tmp.name) / "single-page.json"))
+        self.plan.glidning = {"placements": {"2": {"symbol": position}}}
+        with self.assertRaisesRegex(ValueError, "en enda ritningssida"):
+            self.plan.kopiera(ident, .5, .5, sida=1)
+        self.plan.importera_ritning(self.path)
+        self.assertEqual(self.plan.background["page"], 1)
+        self.assertEqual(self.plan._tag(ident)["page"], 1)
+        self.assertEqual((self.plan._tag(ident)["x"], self.plan._tag(ident)["y"]), (.2, .3))
+        self.assertEqual(self.plan.glidning["placements"], {"1": {"symbol": position}})
+        restored = Grundplan.oppna(self.plan.spara(Path(self.tmp.name) / "single-page.json"))
         self.addCleanup(restored.close)
-        self.assertEqual(restored._document(), plan._document())
+        self.assertEqual(restored._document(), self.plan._document())
 
     def test_old_multi_page_project_is_rejected_without_losing_current_data(self):
-        pdf_path = Path(self.tmp.name) / "old.pdf"
-        Image.new("RGB", (400, 300), "white").save(
-            pdf_path, save_all=True, append_images=[Image.new("RGB", (300, 400), "gray")])
-        plan = Grundplan(pdf_path)
-        self.addCleanup(plan.close)
-        plan.lagg_till(.2, .3)
+        plan = self.plan
+        self.add()
         before = plan._document()
-        old = copy.deepcopy(before)
+        old = self._legacy_second_page()
         extra = copy.deepcopy(old["tags"][0])
-        extra.update(id="other-page", page=2)
+        extra.update(id="other-page", page=1)
         old["tags"].append(extra)
         with self.assertRaisesRegex(ValueError, "separat projekt per sida"):
             plan._load_document(json.dumps(old).encode())
         self.assertEqual(plan._document(), before)
 
     def test_copies_stay_on_the_selected_page_and_restore_positions(self):
-        pdf_path = Path(self.tmp.name) / "copy.pdf"
-        Image.new("RGB", (400, 300), "white").save(
-            pdf_path, save_all=True, append_images=[Image.new("RGB", (300, 400), "gray")]
-        )
-        plan = Grundplan(pdf_path, sida=2)
-        self.addCleanup(plan.close)
+        plan = self.plan
         original = plan.lagg_till(0.2, 0.3)
+        plan._load_document(json.dumps(self._legacy_second_page()).encode())
         plan.berakna(original)
         same_page = plan.kopiera(original, 0.7, 0.8)
         explicit_page = plan.kopiera(original, 0.4, 0.5, sida=2)

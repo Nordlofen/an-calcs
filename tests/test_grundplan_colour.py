@@ -16,7 +16,7 @@ if HAS_NOTEBOOK:
     from pypdf import PdfReader
     import pypdfium2 as pdfium
     from an_calcs.notebook import Grundplan
-    from an_calcs.notebook.grundplan_colour import DEFAULT_SETTINGS, validate_settings, group_data, background_color, PALETTE, remember_styles
+    from an_calcs.notebook.grundplan_colour import DEFAULT_SETTINGS, validate_settings, group_data, PALETTE, remember_styles
 
 
 @unittest.skipUnless(HAS_NOTEBOOK, "Installera an-calcs[notebook] för färggrupperingstesterna.")
@@ -90,6 +90,35 @@ class TestGrundplanColour(unittest.TestCase):
         self.assertEqual(len(saved["styles"]["V:brott"]), 2)
         self.assertTrue(all(g["pattern"] == "plain" for g in data["groups"]))
 
+    def test_manual_palette_colour_takes_precedence_over_a_saved_automatic_style(self):
+        tags = [{"id": str(i), "values": {"t": i + 1}} for i in range(4)]
+        settings = remember_styles(tags, validate_settings({}))
+        original = group_data(tags, settings)["assignments"]
+        settings["colors"] = {original["0"]["key"]: PALETTE[1].upper(),
+                              original["2"]["key"]: PALETTE[1]}
+        settings = validate_settings(settings)
+        groups = group_data(tags, settings)["assignments"]
+        self.assertEqual(groups["0"]["color"], PALETTE[1])
+        self.assertEqual(groups["2"]["color"], PALETTE[1])
+        self.assertEqual(groups["1"]["color"], PALETTE[0])
+        self.assertEqual(groups["3"]["color"], original["3"]["color"])
+        self.assertEqual(group_data(tags, remember_styles(tags, settings))["assignments"], groups)
+
+    def test_automatic_groups_use_only_free_palette_colours_until_all_are_reserved(self):
+        tags = [{"id": str(i), "values": {"t": i + 1}} for i in range(15)]
+        settings = validate_settings({})
+        original = group_data(tags, settings)["groups"]
+        settings["colors"] = {group["key"]: colour for group, colour in zip(original, PALETTE)}
+        for saved_count, automatic_colours in ((12, PALETTE[:3]), (11, [PALETTE[-1]] * 4)):
+            with self.subTest(saved_count=saved_count):
+                settings["colors"] = {group["key"]: colour
+                                      for group, colour in zip(original[:saved_count], PALETTE)}
+                groups = group_data(tags, settings)["groups"]
+                self.assertEqual([group["color"] for group in groups[:saved_count]], PALETTE[:saved_count])
+                self.assertEqual([group["color"] for group in groups[saved_count:]], automatic_colours)
+                self.assertEqual(len({(group["color"], group["pattern"], group["pattern_variant"])
+                                      for group in groups}), len(groups))
+
     def test_saved_styles_survive_added_smaller_values_deletion_switching_and_reload(self):
         first = self.add(t=.3)
         second = self.add(t=.4)
@@ -108,7 +137,66 @@ class TestGrundplanColour(unittest.TestCase):
         groups = group_data(restored.taggar, restored.farggruppering)["assignments"]
         self.assertEqual(groups[first]["color"], "#123456")
         self.assertEqual(groups[third]["style_index"], 2)
-        self.assertEqual(restored.farggruppering["styles"]["t"][original[second]["key"]], 1)
+        self.assertNotIn(original[second]["key"], restored.farggruppering["styles"]["t"])
+
+    def test_entire_wall_group_keeps_its_automatic_colour_after_bulk_change(self):
+        first = self.add(t=.3, b=1.1)
+        second = self.add(t=.3, b=1.1)
+        self.add(t=.25, b=.7)
+        self.plan.farggruppering = {"enabled": True, "categories": ["sultyp", "t", "b", "l"]}
+
+        def assigned():
+            return group_data(self.plan.taggar, self.plan.farggruppering)["assignments"]
+
+        old = assigned()[first]
+        scope = "sultyp+t+b+l"
+        self.plan.farggruppering = {"styles": {scope: {old["key"]: 6}}}
+        original = self.plan._document()
+        with patch.object(self.plan, "send"):
+            self.plan._on_message(None, {"action": "bulk_update", "ids": [first, second],
+                                         "values": {"t": .4}}, [])
+        groups = assigned()
+        self.assertEqual(groups[first]["key"], groups[second]["key"])
+        self.assertNotEqual(groups[first]["key"], old["key"])
+        self.assertEqual(groups[first]["color"], PALETTE[6])
+        self.assertNotIn(old["key"], self.plan.farggruppering["styles"][scope])
+        self.plan.angra()
+        self.assertEqual(self.plan._document(), original)
+        self.plan.gor_om()
+        self.assertEqual(assigned()[first]["color"], PALETTE[6])
+        restored = Grundplan.oppna(self.plan.spara(self.folder / "whole-group.json"))
+        self.addCleanup(restored.close)
+        self.assertEqual(group_data(restored.taggar, restored.farggruppering)["assignments"], assigned())
+
+    def test_custom_colour_follows_a_whole_group_but_an_active_target_takes_precedence(self):
+        first = self.add(t=.3)
+        second = self.add(t=.3)
+        target = self.add(t=.5)
+        self.plan.farggruppering = {"enabled": True}
+
+        def assigned():
+            return group_data(self.plan.taggar, self.plan.farggruppering)["assignments"]
+
+        original, destination = assigned()[first]["key"], assigned()[target]["key"]
+        self.plan.farggruppering = {"colors": {original: "#123456", destination: "#abcdef"}}
+        legacy = self.plan._document()
+        legacy["colour_grouping"]["colors"]["t:4.000000000000e-1"] = "#0000ff"
+        self.plan._load_document(json.dumps(legacy).encode())
+        self.assertEqual(self.plan.farggruppering["colors"], {original: "#123456", destination: "#abcdef"})
+        self.plan.uppdatera(first, indata={"t": .35})
+        split = assigned()[first]["key"]
+        self.assertEqual(self.plan.farggruppering["colors"], {original: "#123456", destination: "#abcdef"})
+        self.plan.uppdatera(first, indata={"t": .3})
+        self.plan.uppdatera_flera([first, second], indata={"t": .4})
+        moved = assigned()[first]["key"]
+        self.assertEqual(self.plan.farggruppering["colors"], {moved: "#123456", destination: "#abcdef"})
+        self.assertNotIn(split, self.plan.farggruppering["styles"]["t"])
+        self.plan.uppdatera_flera([first, second], indata={"t": .5})
+        self.assertEqual(self.plan.farggruppering["colors"], {destination: "#abcdef"})
+        self.assertEqual(assigned()[first]["color"], "#abcdef")
+        for ident in (first, second, target):
+            self.plan.ta_bort(ident)
+        self.assertEqual(self.plan.farggruppering["colors"], {})
 
     def test_changed_load_intervals_reclaim_retired_colours_before_patterns(self):
         tags = [{"id": "w" + str(i), "values": {"lang": 1, "V_Ed_EQU": value}}
@@ -294,21 +382,24 @@ class TestGrundplanColour(unittest.TestCase):
         self.assertIn("Med isolering · inget bidrag", text)
         self.assertNotIn("Utan isolering", text, "All four empty groups are omitted")
 
-    def test_load_legend_exports_only_populated_intervals_and_keeps_saved_colours(self):
+    def test_load_legend_exports_only_populated_intervals_and_drops_empty_colour_choices(self):
         ident = self.add(lang=0, F_vy=150)
         self.plan.farggruppering = {"enabled": True, "category": "V"}
         groups = group_data(self.plan.taggar, self.plan.farggruppering)["groups"]
         self.plan.farggruppering = {"colors": {groups[2]["key"]: "#c8e0d8"}}
+        self.assertEqual(self.plan.farggruppering["colors"], {})
         text = PdfReader(io.BytesIO(self.plan._pdf_bytes())).pages[0].extract_text()
         self.assertIn("100 ≤ V < 200", text)
         for empty in ("V < 100", "200 ≤ V < 400", "V ≥ 400"):
             self.assertNotIn(empty, text)
+        self.plan.farggruppering = {"colors": {groups[1]["key"]: "#123456"}}
         self.plan.uppdatera(ident, indata={"F_vy": 250})
         text = PdfReader(io.BytesIO(self.plan._pdf_bytes())).pages[0].extract_text()
         self.assertIn("200 ≤ V < 400", text)
         self.assertNotIn("100 ≤ V < 200", text)
         data = group_data(self.plan.taggar, self.plan.farggruppering)
-        self.assertEqual(data["assignments"][ident]["color"], "#c8e0d8")
+        self.assertEqual(data["assignments"][ident]["color"], PALETTE[0])
+        self.assertEqual(self.plan.farggruppering["colors"], {})
 
     def test_load_phase_is_input_action_without_self_weight_and_h_only_uses_equ(self):
         pad = self.add(lang=0, F_vy=150, F_vy_bruk=80, V_Ed_EQU=250)
@@ -523,7 +614,7 @@ class TestGrundplanColour(unittest.TestCase):
         with pdfium.PdfDocument(content) as pdf:
             image = pdf[0].render(scale=96 / 72).to_pil().convert("RGB")
         actual = image.getpixel((156, 157))
-        expected = tuple(int(background_color("#0000ff")[i:i + 2], 16) for i in (1, 3, 5))
+        expected = (0, 0, 255)
         self.assertTrue(all(abs(a - b) < 3 for a, b in zip(actual, expected)), (actual, expected))
         dot = image.getpixel((160, 136))
         self.assertTrue(dot[1] > dot[0] and dot[1] > dot[2], "Green result status remains visible")
@@ -561,6 +652,11 @@ class TestGrundplanColour(unittest.TestCase):
                   for phase in ("brott", "bruk", "EQU")]
         self.plan.lagg_till(.4, .4, typ="pelarsula", indata={"t": .25, "b": .6, "F_vy": 100.5})
         cases += [remember_styles(self.plan.taggar[::-1], settings) for settings in cases[:15]]
+        thickness = remember_styles(self.plan.taggar, validate_settings({"category": "t"}))
+        occupied = [group for group in group_data(self.plan.taggar, thickness)["groups"]
+                    if group["count"] and group["kind"] == "geometry"]
+        cases.append({**thickness, "colors": {occupied[0]["key"]: PALETTE[1]}})
+        cases.append({**thickness, "colors": {group["key"]: colour for group, colour in zip(occupied, PALETTE)}})
         # Old intervals and group deletions can leave sparse historic indices.
         for settings in cases[:15]:
             groups = group_data(self.plan.taggar, settings)["groups"]

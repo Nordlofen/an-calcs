@@ -1,6 +1,8 @@
+import base64
 import copy
 import importlib.util
 import io
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -186,12 +188,14 @@ class TestGrundplanPdf(unittest.TestCase):
         self.assertIn('"leader": {"enabled": false', html)
         self.assertIn('"end_handle": {"x": -0.08', html)
 
-    def drawing(self):
+    def drawing(self, source_page=1):
         source = self.root / "original.pdf"
         canvas = Canvas(str(source), pagesize=(500, 700))
-        for index, size in enumerate(((500, 700), (700, 500), (600, 600))):
+        for page, size in enumerate(((500, 700), (700, 500), (600, 600)), start=1):
+            if source_page is not None and page != source_page:
+                continue
             canvas.setPageSize(size)
-            canvas.drawString(70, 180, f"ORIGINAL {index + 1}")
+            canvas.drawString(70, 180, f"ORIGINAL {page}")
             canvas.rect(60, 150, 100, 150)
             canvas.showPage()
         canvas.save()
@@ -285,7 +289,7 @@ class TestGrundplanPdf(unittest.TestCase):
         self.assertIn("96 kN", text)
 
     def test_heading_subtitle_and_date_overlay_pdf_without_any_footings(self):
-        plan = self.plan(self.drawing(), sida=2)
+        plan = self.plan(self.drawing(source_page=2))
         subtitle = "Kontroller: allmänna bärighetsekvationen, isolering och H-stabilitet i X-led"
         plan.lagg_till_rubrik("Hus 1 – X_g", underrubrik="Revision A\n" + subtitle, x=.1, y=.1, bredd=1000)
         plan.lagg_till_datum("26/10/08", x=.7, y=.1)
@@ -395,9 +399,14 @@ class TestGrundplanPdf(unittest.TestCase):
                                               images[1].crop((900, 500, 1200, 750))).getbbox())
 
     def test_selected_page_retains_vector_text_and_page_format_without_changing_project(self):
-        source = self.drawing()
+        source = self.drawing(source_page=None)
         original = source.read_bytes()
-        plan = self.plan(source, sida=2)
+        plan = self.plan()
+        document = plan._document()
+        document["drawing"] = {"name": source.name, "data": base64.b64encode(original).decode(), "page": 2}
+        document["drawing_layout"] = {}
+        document["object_layout"] = {}
+        plan._load_document(json.dumps(document).encode())
         first = self.tag(plan, littera="VS ÅÄÖ")
         self.tag(plan, littera="PS2")
         plan.berakna(first)

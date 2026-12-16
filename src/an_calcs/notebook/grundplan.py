@@ -37,7 +37,8 @@ from .grundplan_loads import (read_loads, line_loads, bearing_load_length, load_
 from .grundplan_sliding import (FIELDS as SLIDING_FIELDS, NAMES as SLIDING_NAMES,
                                DEFAULT_SETTINGS, DEFAULT_PLACEMENT, contribution, project_results, validate_settings,
                                groups as sliding_groups, grouped_results, validate_membership, overlay_identity, overlay_kinds)
-from .grundplan_colour import DEFAULT_SETTINGS as DEFAULT_COLOUR, validate_settings as validate_colour, remember_styles
+from .grundplan_colour import (DEFAULT_SETTINGS as DEFAULT_COLOUR, validate_settings as validate_colour,
+                               remember_styles, update_group_colours)
 from .grundplan_history import History, history_command
 from .grundplan_width import propose as propose_widths
 from .grundplan_settlement import (validate_profile, evaluate as settlement_result,
@@ -307,7 +308,7 @@ def _calibration(value, background):
     return {"start": points[0], "end": points[1], "length_m": length}
 
 
-def _render_source(data, filename, page=1, *, fallback_page=False):
+def _render_source(data, filename, page=1, *, single_page=False):
     """Vektorvisa PDF i den befintliga koordinatramen; normalisera rasterbilder."""
     if not data or len(data) > _MAX_FILE_BYTES:
         raise ValueError("Ritningen måste vara mellan 1 byte och 40 MB.")
@@ -318,8 +319,8 @@ def _render_source(data, filename, page=1, *, fallback_page=False):
             raise ImportError("PDF kräver pypdfium2. Installera notebook-tilläggen.") from exc
         with pdfium.PdfDocument(data) as document:
             count = len(document)
-            if fallback_page and page > count:
-                page = 1
+            if single_page and count != 1:
+                raise ValueError("Välj en PDF med en enda ritningssida.")
             _page_number(page, count)
             pdf_page = document[page - 1]
             try:
@@ -333,12 +334,9 @@ def _render_source(data, filename, page=1, *, fallback_page=False):
         return {"url": svg_preview(data, page, preview_width, preview_height),
                 "width": preview_width, "height": preview_height,
                 "width_pt": width, "height_pt": height,
-                "name": Path(filename).name, "page": page, "page_count": count}
+                "name": Path(filename).name, "page": page}
     else:
-        if fallback_page and page > 1:
-            page = 1
         _page_number(page, 1)
-        count = 1
         with Image.open(io.BytesIO(data)) as source:
             if source.format not in {"PNG", "JPEG", "WEBP", "TIFF", "BMP"}:
                 raise ValueError("Välj PDF, PNG, JPEG, WebP, TIFF eller BMP.")
@@ -358,7 +356,6 @@ def _render_source(data, filename, page=1, *, fallback_page=False):
         "height": img.height,
         "name": Path(filename).name,
         "page": page,
-        "page_count": count,
     }
 
 
@@ -522,9 +519,8 @@ class Grundplan(anywidget.AnyWidget):
     _STATE_FILE = None
 
     def __init__(self, ritning=None, *, key=None, state_file=None, sida=1, titel="Grundplan", underrubrik=_DEFAULT_SUBTITLE):
-        if isinstance(sida, bool) or not isinstance(sida, int) or sida < 1:
+        if type(sida) is not int or sida < 1:
             raise ValueError("Sida måste vara ett positivt heltal.")
-        self._initial_page = sida
         # Preserve existing drawing paths; a plain positional name is a project key.
         if key is None and isinstance(ritning, str) and not Path(ritning).suffix and not any(c in ritning for c in "/\\"):
             key, ritning = ritning, None
@@ -549,6 +545,7 @@ class Grundplan(anywidget.AnyWidget):
         self._contours = contour_settings({}, [])
         self._gliding = copy.deepcopy(DEFAULT_SETTINGS)
         self._colour = copy.deepcopy(DEFAULT_COLOUR)
+        self._colour_tags = None
         self._table_view = copy.deepcopy(_TABLE_DEFAULTS)
         self._layout = copy.deepcopy(_LAYOUT_DEFAULTS)
         self._insulation_widget = copy.deepcopy(_INSULATION_WIDGET_DEFAULTS)
@@ -574,11 +571,14 @@ class Grundplan(anywidget.AnyWidget):
             projects = self._read_state_file()["projects"] if self._key is not None else {}
             if self._key in projects:
                 self._load_document(json.dumps(projects[self._key], ensure_ascii=False, allow_nan=False).encode("utf-8"))
-            elif ritning is not None:
-                path = Path(ritning)
-                if path.stat().st_size > _MAX_FILE_BYTES:
-                    raise ValueError("Ritningen får vara högst 40 MB.")
-                self._set_source(path.read_bytes(), path.name, sida)
+            else:
+                if sida != 1:
+                    raise ValueError("Välj en PDF med en enda ritningssida.")
+                if ritning is not None:
+                    path = Path(ritning)
+                    if path.stat().st_size > _MAX_FILE_BYTES:
+                        raise ValueError("Ritningen får vara högst 40 MB.")
+                    self._set_source(path.read_bytes(), path.name)
         except Exception:
             self.close()
             raise
@@ -703,18 +703,26 @@ class Grundplan(anywidget.AnyWidget):
                             "keys": sorted(key for key in state["projects"] if isinstance(key, str) and key)})
         return choices
 
-    def _publish(self):
+    def _publish(self, *, transfer_colours=True):
         self._object_layout = object_layout(self._object_layout, self._tags, self._text_objects, self.background.get("page"), prune=True, stability_kinds=overlay_kinds(self._gliding))
         # Never accept client state as calculation evidence.
+        tags = self.taggar
+        colour_tags = [{name: tag[name] for name in ("id", "footing_type", "values", "settlement") if name in tag}
+                       for tag in tags]
+        if not transfer_colours or colour_tags != self._colour_tags:
+            previous = self._colour_tags if transfer_colours and (
+                self._colour["enabled"] or self._colour["styles"] or self._colour["colors"]) else None
+            self._colour = update_group_colours(colour_tags, self._colour, previous=previous)
+        self._colour_tags = colour_tags
         if self._colour["enabled"]:
-            self._colour = remember_styles(self.taggar, self._colour)
+            self._colour = remember_styles(colour_tags, self._colour)
         self._contours = contour_settings(self._contours, self._tags, prune=True)
         self._history.observe(self)
         state = {
             "history": self._history.state,
             "title": self._title,
             "subtitle": self._subtitle,
-            "tags": self.taggar,
+            "tags": tags,
             "soil_profile": self.jordprofil,
             "settlement_display": self.sattningsvisning,
             "common_foundations": self.gemensamma_fundament,
@@ -747,12 +755,12 @@ class Grundplan(anywidget.AnyWidget):
 
     def _set_source(self, data, filename, page=None):
         # Validate/render first; a failed replacement must leave the project intact.
-        rendered = _render_source(data, filename, self._initial_page if page is None else page,
-                                  fallback_page=page is None and bool(self.background))
+        rendered = _render_source(data, filename, 1 if page is None else page, single_page=True)
         previous_page = self.background.get("page")
         layout = drawing_layout(self._drawing_layout if self.background else {}, rendered)
-        placements = self._gliding["placements"].get(str(self.background.get("page")), {})
-        self._gliding["placements"] = {str(rendered["page"]): placements} if placements else {}
+        for group in (self._gliding, *self._gliding["groups"]):
+            placements = group["placements"].get(str(previous_page))
+            group["placements"] = {str(rendered["page"]): placements} if placements else {}
         for tag in self._tags:
             tag["page"] = rendered["page"]
         self._placement_locks = {
@@ -766,13 +774,11 @@ class Grundplan(anywidget.AnyWidget):
         self._object_layout = {"scales": {key.replace(f"overlay:{previous_page}:", f"overlay:{rendered['page']}:", 1): value for key, value in self._object_layout["scales"].items()},
                                "order": [key.replace(f"overlay:{previous_page}:", f"overlay:{rendered['page']}:", 1) for key in self._object_layout["order"]]}
         self.background = self._drawing_background(rendered, layout)
-        self._initial_page = rendered["page"]
 
     def importera_ritning(self, fil, *, sida=None):
         """Importera eller ersätt ritningen; behåll sulor och relativa placeringar.
 
-        Mätkalibreringen återställs. Utan sida används den tidigare sidan om
-        den finns, annars sida 1. Beräkningar och eventuell placeringskö behålls.
+        PDF-underlaget ska innehålla en ritningssida. Mätkalibreringen återställs.
         """
         path = Path(fil)
         if path.stat().st_size > _MAX_FILE_BYTES:
@@ -783,10 +789,9 @@ class Grundplan(anywidget.AnyWidget):
     def _view_page(self, sida=None):
         if not self.background:
             raise ValueError("Öppna en ritning först.")
-        page = _page_number(self.background["page"] if sida is None else sida,
-                            self.background["page_count"])
-        if page != self.background["page"]:
-            raise ValueError(f"Varje Grundplan gäller en enda ritningssida. Öppna den andra sidan i en ny cell med egen key och sida={page}.")
+        page = self.background["page"]
+        if sida is not None and (type(sida) is not int or sida != page):
+            raise ValueError("Varje Grundplan gäller en enda ritningssida.")
         return page
 
     def _tag(self, tagg):
@@ -1606,7 +1611,7 @@ class Grundplan(anywidget.AnyWidget):
     def glidning(self, changes):
         if not isinstance(changes, dict):
             raise ValueError("Glidning anges som en dict med inställningar.")
-        settings = validate_settings({**self._gliding, **changes}, self.background.get("page_count"), coordinate_bounds=COORDINATE_BOUNDS)
+        settings = validate_settings({**self._gliding, **changes}, coordinate_bounds=COORDINATE_BOUNDS)
         for tag in self._tags: validate_membership(copy.deepcopy(tag["values"]), settings)
         old_groups = {group["id"]:group for group in sliding_groups(self._gliding)}
         for group in sliding_groups(settings):
@@ -1692,7 +1697,7 @@ class Grundplan(anywidget.AnyWidget):
         settings = validate_colour(settings, coordinate_bounds=COORDINATE_BOUNDS)
         self._guard_overlay_position("colour", self._colour["legend"], settings["legend"])
         self._colour = settings
-        self._publish()
+        self._publish(transfer_colours=False)
 
     @property
     def tabellvy(self):
@@ -1874,12 +1879,6 @@ class Grundplan(anywidget.AnyWidget):
     def underrubrik(self, value):
         self._set_heading(self._title, value)
 
-    def visa_sida(self, sida):
-        """Sidbyte ersätts av en separat Grundplan med egen key och sida."""
-        if not self._source:
-            raise ValueError("Öppna en ritning först.")
-        self._view_page(sida)
-
     @property
     def kalibrering(self):
         """Mätverktygets referensmått och två relativa ritningspunkter."""
@@ -2022,7 +2021,7 @@ class Grundplan(anywidget.AnyWidget):
             "drawing": {
                 "name": self._filename,
                 "data": base64.b64encode(self._source).decode("ascii"),
-                "page": self.background.get("page", self._initial_page),
+                "page": self.background.get("page", 1),
             },
             "tags": [
                 {**{key: copy.deepcopy(tag[key]) for key in
@@ -2116,7 +2115,6 @@ class Grundplan(anywidget.AnyWidget):
             raise ValueError("Öppna en ritning först.")
         from .grundplan_html import render_html
 
-        pages = [self._drawing_background(_render_source(self._source, self._filename, self.background["page"]), self._drawing_layout)]
         return render_html({
             "state": {"title": self._title, "subtitle": self._subtitle,
                       "label_size": self._label_size, "calibration": self.kalibrering, "tags": self.taggar,
@@ -2134,8 +2132,7 @@ class Grundplan(anywidget.AnyWidget):
                       "text_objects": self.textobjekt, "placement_locks": self.placeringslas,
                       "canvas_bounds": self.ritningsram, "drawing_layout": self.ritningsunderlag, "object_layout": self.objektlayout},
             "schema": {"fields": copy.deepcopy(_FIELDS), "load_groups": copy.deepcopy(LOAD_GROUPS)},
-            "pages": pages,
-            "page": self.background.get("page", 1),
+            "background": self.background,
             "pdf": {"filename": Path(self._filename).stem + "_med_etiketter.pdf",
                     "data": base64.b64encode(self._pdf_bytes()).decode("ascii")},
         })
@@ -2203,7 +2200,7 @@ class Grundplan(anywidget.AnyWidget):
         comment_widget = _comment_widget(document.get("comment_widget", {}), coordinate_bounds=COORDINATE_BOUNDS)
         reference_widget = validate_reference(document.get("reference_widget", {}), coordinate_bounds=COORDINATE_BOUNDS)
         text_objects = validate_text_objects(document.get("text_objects", []), coordinate_bounds=COORDINATE_BOUNDS)
-        gliding = validate_settings(document.get("sliding", {}), rendered.get("page_count", 0), coordinate_bounds=COORDINATE_BOUNDS)
+        gliding = validate_settings(document.get("sliding", {}), coordinate_bounds=COORDINATE_BOUNDS)
         if any(int(page) != rendered.get("page") for group in sliding_groups(gliding) for page in group["placements"]):
             raise ValueError("Projektet har glidningssymboler på flera ritningssidor. Använd ett separat projekt per sida.")
         tags = document["tags"]
@@ -2215,8 +2212,8 @@ class Grundplan(anywidget.AnyWidget):
             if not isinstance(ident, str) or not ident or len(ident) > 80 or ident in ids:
                 raise ValueError("Projektet innehåller ogiltiga eller upprepade tagg-id.")
             ids.add(ident)
-            page = _page_number(saved["page"], rendered.get("page_count", 0))
-            if page != rendered.get("page"):
+            page = saved["page"]
+            if type(page) is not int or page != rendered.get("page"):
                 raise ValueError("Projektet har sulor på flera ritningssidor. Använd ett separat projekt per sida.")
             for name in ("x", "y"):
                 if not valid_coordinate(saved[name], name, COORDINATE_BOUNDS):
@@ -2335,8 +2332,7 @@ class Grundplan(anywidget.AnyWidget):
         self._auto_bx_preview = None
         self._details = details_by_id
         self.background = rendered
-        self._initial_page = drawing["page"]
-        self._publish()
+        self._publish(transfer_colours=False)
 
     def _restore_history_calculations(self, before):
         self._auto_bx_preview = None
@@ -2442,8 +2438,6 @@ class Grundplan(anywidget.AnyWidget):
                 self.ta_bort(content["id"])
             elif action == "delete_all":
                 reply["deleted"] = self.ta_bort_samtliga()
-            elif action == "page":
-                self.visa_sida(content["page"])
             elif action == "label_size":
                 self.etikettstorlek = content["value"]
             elif action == "contours":
@@ -2520,7 +2514,7 @@ class Grundplan(anywidget.AnyWidget):
                 updated = bool(self._source)
                 if content.get("draft"):
                     source = bytes(buffers[0])
-                    rendered = _render_source(source, content["name"], self._initial_page, fallback_page=bool(self.background))
+                    rendered = _render_source(source, content["name"], single_page=True)
                     layout = drawing_layout(self._drawing_layout if self.background else {}, rendered)
                     preview = {"token": uuid.uuid4().hex, "source": source, "name": content["name"],
                                "page": rendered["page"], "layout": layout,

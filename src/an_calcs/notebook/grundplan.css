@@ -98,10 +98,10 @@
 .an-grundplan .gp-footing-soil summary { font-weight: 700; cursor: pointer; }
 .an-grundplan .gp-tag-settlement { display: block; border-top: 1px solid #d4e0e1; margin-top: 6px; padding-top: 5px; }
 .an-grundplan .gp-tag-soil { display: block; margin-top: 6px; padding-top: 5px; border-top: 1px solid #d4e0e1; white-space: normal; }
-.an-grundplan .gp-tag-soil-heading, .an-grundplan .gp-tag-soil-source { display: block; color: var(--gp-muted); font-size: .9em; }
+.an-grundplan .gp-tag-soil-heading, .an-grundplan .gp-tag-soil-source { display: block; font-size: .9em; }
 .an-grundplan .gp-tag-soil-layers { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 2px 0; max-width: 340px; }
 .an-grundplan .gp-tag-soil-layers > span { white-space: nowrap; }
-.an-grundplan .gp-tag-soil-layers > span:not(:last-child)::after { content: " ·"; color: var(--gp-muted); }
+.an-grundplan .gp-tag-soil-layers > span:not(:last-child)::after { content: " ·"; }
 .an-grundplan .gp-settlement-grid { display: grid; grid-template-columns: max-content max-content; gap: 2px 12px; text-align: left; }
 .an-grundplan .gp-settlement-result { border-bottom: 1px solid var(--gp-line); padding: 10px 0; margin-bottom: 12px; }
 .an-grundplan .gp-copy-arguments { display: block; width: calc(100% - 32px); margin: 0 16px 12px; font-family: monospace; }
@@ -161,7 +161,7 @@
   transform-origin: 10px 10px; touch-action: none; user-select: none; cursor: grab;
   text-align: left; display: grid; gap: 2px; white-space: nowrap; padding: 7px 11px 7px 19px;
   background: var(--gp-tag-bg); border: 1px solid #8da4aa; box-shadow: var(--gp-tag-shadow);
-  border-radius: 7px; font-size: 11px;
+  border-radius: 7px; font-size: 11px; color: #000;
 }
 .an-grundplan .gp-legend-item {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px; white-space: nowrap;
@@ -180,16 +180,16 @@
 .an-grundplan .gp-tag-comment { display: inline-flex; width: 18px; height: 18px; margin-left: auto; padding-left: 3px; box-sizing: content-box; color: #19343d; cursor: pointer; flex: none; }
 .an-grundplan .gp-tag-comment:focus-visible { outline: 2px solid var(--gp-accent); outline-offset: 2px; border-radius: 3px; }
 .an-grundplan .gp-tag-comment svg { width: 100%; height: 100%; }
-.an-grundplan .gp-tag-insulation { display: inline-flex; align-items: center; gap: 5px; font-size: 9px; font-weight: 400; color: var(--gp-muted); }
+.an-grundplan .gp-tag-insulation { display: inline-flex; align-items: center; gap: 5px; font-size: 9px; font-weight: 400; }
 .an-grundplan .gp-tag-insulation svg { display: block; flex-shrink: 0; width: 22px; height: 13px; color: #244951; }
 .an-grundplan .gp-governing { font-size: 10px; }
 .an-grundplan .gp-tag-loads { border-top: 1px solid #d4e0e1; margin-top: 3px; padding-top: 4px; display: grid; gap: 3px; font-size: 10px; }
 .an-grundplan .gp-tag-load-row { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 6px; }
-.an-grundplan .gp-tag-load-row strong { font-size: 10px; color: var(--gp-muted); }
+.an-grundplan .gp-tag-load-row strong { font-size: 10px; }
 .an-grundplan .gp-tag-load-values { display: flex; flex-wrap: wrap; gap: 2px 10px; max-width: 235px; }
 .an-grundplan .gp-tag-load-values > span { white-space: nowrap; }
 .an-grundplan .gp-tag-sliding { display: grid; gap: 3px; border-top: 1px solid #d4e0e1; padding-top: 4px; margin-top: 3px; }
-.an-grundplan .gp-tag-sliding strong.gp-tag-sliding-heading { font-size: 10px; color: var(--gp-muted); }
+.an-grundplan .gp-tag-sliding strong.gp-tag-sliding-heading { font-size: 10px; }
 .an-grundplan .gp-tag-sliding-grid { display: grid; grid-template-columns: auto auto; gap: 16px; font-size: 9px; }
 .an-grundplan .gp-tag-sliding-inputs, .an-grundplan .gp-tag-sliding-capacities { display: grid; grid-template-columns: auto auto; align-content: start; align-items: baseline; gap: 2px 9px; }
 .an-grundplan .gp-tag-sliding .gp-math sub { font-size: .65em; }
@@ -563,7 +563,7 @@
 .an-grundplan .gp-contour-editor select { max-width: 100%; min-width: 220px; padding: 7px; border: 1px solid var(--gp-line); border-radius: 5px; background: white; color: var(--gp-ink); }
 
 .an-grundplan .gp-load-adjusted { display: block; font-size: .9em; font-weight: 400; padding: 2px 0; }
-.an-grundplan .gp-load-original { font-size: .85em; font-weight: 400; opacity: .8; }
+.an-grundplan .gp-load-original { font-size: .85em; font-weight: 400; }
 .an-grundplan .gp-tag-load-values { font-weight: 400; }
 
 .an-grundplan .gp-tag-support { display: block; font-size: inherit; }

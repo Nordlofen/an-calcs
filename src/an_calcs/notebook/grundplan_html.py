@@ -22,7 +22,7 @@ def render_html(snapshot, *, pdf_mode=False):
     pdf_css = pdf_script = ""
     if pdf_mode:
         bounds = validate_bounds(snapshot["state"].get("canvas_bounds", DEFAULT_BOUNDS))
-        width, height = snapshot["pages"][0]["width"], snapshot["pages"][0]["height"]
+        width, height = snapshot["background"]["width"], snapshot["background"]["height"]
         width *= bounds["right"] - bounds["left"]
         height *= bounds["bottom"] - bounds["top"]
         pdf_css = f'''

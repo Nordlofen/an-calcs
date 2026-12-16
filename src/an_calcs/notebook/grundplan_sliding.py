@@ -36,7 +36,7 @@ def _finite(value):
             and math.isfinite(value))
 
 
-def validate_settings(settings, page_count=None, *, coordinate_bounds=DEFAULT_BOUNDS):
+def validate_settings(settings, *, coordinate_bounds=DEFAULT_BOUNDS):
     if not isinstance(settings, dict) or set(settings) - set(DEFAULT_SETTINGS):
         raise ValueError("Ogiltiga inställningar för glidningskontroll.")
     result = {**copy.deepcopy(DEFAULT_SETTINGS), **copy.deepcopy(settings)}
@@ -63,7 +63,7 @@ def validate_settings(settings, page_count=None, *, coordinate_bounds=DEFAULT_BO
     for group in groups:
         if not isinstance(group, dict) or set(group) - fields or type(group.get("id")) is not int or not 1 <= group["id"] < 1000000000 or group["id"] in ids:
             raise ValueError("Stabilitetsgruppernas id måste vara unika.")
-        checked = validate_settings({k:v for k,v in group.items() if k != "id"}, page_count, coordinate_bounds=coordinate_bounds)
+        checked = validate_settings({k:v for k,v in group.items() if k != "id"}, coordinate_bounds=coordinate_bounds)
         if checked["name"].casefold() in names:
             raise ValueError("Stabilitetsgruppernas namn måste vara unika.")
         ids.add(group["id"]); names.add(checked["name"].casefold())
@@ -74,7 +74,7 @@ def validate_settings(settings, page_count=None, *, coordinate_bounds=DEFAULT_BO
         raise ValueError("Ogiltiga placeringar för glidningskontroll.")
     for page, placements in result["placements"].items():
         if (not isinstance(page, str) or not page.isdecimal() or str(int(page)) != page
-                or int(page) < 1 or (page_count is not None and int(page) > page_count)):
+                or int(page) < 1):
             raise ValueError("Glidningssymbolens sida finns inte i ritningen.")
         if not isinstance(placements, dict) or set(placements) - {"symbol", "legend"}:
             raise ValueError("Ogiltig glidningsplacering.")

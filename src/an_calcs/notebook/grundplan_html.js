@@ -4,7 +4,7 @@ export function createResultModel(snapshot, validateCalibration, validateLayout)
   const data = {
     state: { ...snapshot.state },
     schema: snapshot.schema,
-    background: snapshot.pages.find(page => page.page === snapshot.page) || snapshot.pages[0],
+    background: snapshot.background,
     pdf: snapshot.pdf,
   };
   const emit = (name, ...args) => {

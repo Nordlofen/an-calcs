@@ -60,15 +60,31 @@ const COLOUR_INSULATION_GROUPS = [
 ];
 const colourNumberKey = value => {const [m, e] = value.toExponential(12).split("e"); return m + "e" + Number(e);};
 const colourPalette = index => COLOUR_PALETTE[index % COLOUR_PALETTE.length];
-const colourBackground = color => {
-  const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
-  const weight = COLOUR_PALETTE.includes(color.toLowerCase()) || Math.min(...channels) >= 150 ? 1 : .3;
-  return "#" + channels.map(channel => Math.floor(channel * weight + 255 * (1 - weight) + .5).toString(16).padStart(2, "0")).join("");
-};
 const colourStyleScope = settings => selectedColourCategories(settings).join("+")
   + (selectedColourCategories(settings).includes("V") ? ":" + settings.phase : "");
+function alternateStyles(automatic, customSlots) {
+  const size = COLOUR_PALETTE.length;
+  const reserved = new Set(customSlots.map(slot => slot % size));
+  if (!reserved.size) return {};
+  const available = new Set(COLOUR_PALETTE.map((_, slot) => slot).filter(slot => !reserved.has(slot)));
+  const occupied = new Set(customSlots), alternatives = {}, conflicts = [];
+  for (const [key, slot] of automatic) {
+    if (reserved.has(slot % size)) conflicts.push([key, slot]);
+    else occupied.add(slot);
+  }
+  // When all colours are reserved, reuse the palette with distinct patterns.
+  let nextSlot = available.size ? 0 : size;
+  const allowed = available.size ? available : reserved;
+  for (const [key, slot] of conflicts.sort((a, b) => a[1] - b[1])) {
+    nextSlot = Math.max(nextSlot, slot - slot % size);
+    while (occupied.has(nextSlot) || !allowed.has(nextSlot % size)) nextSlot++;
+    alternatives[key] = nextSlot++;
+  }
+  return alternatives;
+}
 function decorateColourGroups(groups, settings) {
   const saved = settings.styles?.[colourStyleScope(settings)] || {};
+  const customColours = settings.colors;
   let active = groups.filter(group => group.count && !["special", "omitted"].includes(group.kind));
   const mapping = {};
   let start = 0;
@@ -76,27 +92,36 @@ function decorateColourGroups(groups, settings) {
     const end = start + COLOUR_PALETTE.length;
     const retained = Object.fromEntries(active.filter(group => saved[group.key] != null && saved[group.key] >= start && saved[group.key] < end)
       .map(group => [group.key, saved[group.key]]));
-    Object.assign(mapping, retained);
     const used = new Set(Object.values(retained));
-    const pending = active.filter(group => mapping[group.key] == null);
+    const pending = active.filter(group => retained[group.key] == null);
     let nextIndex = start;
     for (const group of pending.slice(0, Math.min(active.length, COLOUR_PALETTE.length) - used.size)) {
       while (used.has(nextIndex)) nextIndex++;
-      mapping[group.key] = nextIndex; used.add(nextIndex);
+      retained[group.key] = nextIndex; used.add(nextIndex);
     }
+    Object.assign(mapping, retained);
     active = pending.filter(group => mapping[group.key] == null);
     start = end;
   }
+  const customSlots = [];
   for (const group of groups) {
-    let index = null, color;
+    if (!group.count || group.kind === "omitted") continue;
+    const position = COLOUR_PALETTE.indexOf(customColours[group.key]?.toLowerCase());
+    if (position < 0) continue;
+    const baseBatch = Math.floor((mapping[group.key] ?? 0) / COLOUR_PALETTE.length);
+    customSlots.push(baseBatch * COLOUR_PALETTE.length + position);
+  }
+  const alternatives = alternateStyles(Object.entries(mapping).filter(([key]) => !Object.hasOwn(customColours, key)), customSlots);
+  for (const group of groups) {
+    const index = mapping[group.key] ?? null;
+    const displayIndex = alternatives[group.key] ?? index;
+    let color;
     if (group.kind === "omitted") color = "#ffffff";
-    else if (group.kind === "special") color = settings.colors[group.key] || "#d5dde1";
-    else {
-      index = mapping[group.key] ?? null;
-      color = settings.colors[group.key] || (index === null ? "#d5dde1" : colourPalette(index));
-    }
-    const batch = Math.floor((index ?? 0) / COLOUR_PALETTE.length);
-    Object.assign(group, {color, background: colourBackground(color), style_index: index,
+    else if (group.kind === "special") color = customColours[group.key] || "#d5dde1";
+    else color = customColours[group.key] || (displayIndex === null ? "#d5dde1" : colourPalette(displayIndex));
+    // Persist the original style so the group can reclaim it if the colour is freed.
+    const batch = Math.floor((displayIndex ?? 0) / COLOUR_PALETTE.length);
+    Object.assign(group, {color, background: color, style_index: index,
       pattern: batch ? COLOUR_PATTERNS[1 + (batch - 1) % (COLOUR_PATTERNS.length - 1)] : "plain",
       pattern_variant: batch ? Math.floor((batch - 1) / (COLOUR_PATTERNS.length - 1)) : 0});
   }
@@ -3672,7 +3697,7 @@ function render({ model, el, readOnly = false, pdfMode = false }) {
       : categories[0] === "isolering" ? "Fem grupper efter isolering och valda bidragsriktningar under Glidning. Isolerade sulor bidrar inte. Klicka på en färgruta för att välja färg."
         : "En färg per unikt värde. Klicka på en färgruta för att välja färg.";
     colourSwatches.replaceChildren();
-    for (const group of data.groups.filter(group => group.kind !== "omitted").filter(group => !hasV || (group.parts?.find(part => ["pad", "wall"].includes(part.kind))?.kind ?? group.kind) === kind || group.kind === "special" || group.parts?.some(part => part.kind === "special"))) {
+    for (const group of data.groups.filter(group => group.count && group.kind !== "omitted").filter(group => !hasV || (group.parts?.find(part => ["pad", "wall"].includes(part.kind))?.kind ?? group.kind) === kind || group.kind === "special" || group.parts?.some(part => part.kind === "special"))) {
       const row = node("label", "gp-colour-chip");
       const input = node("input"); input.type = "color"; input.value = group.color;
       input.setAttribute("aria-label", "Färg för " + colourGroupCaption(group) + (group.unit ? " [" + group.unit + "]" : ""));

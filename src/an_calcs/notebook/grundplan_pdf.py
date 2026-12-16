@@ -156,7 +156,7 @@ def render_pdf(source, tags, label_size, title, sliding=None, *, page_number=1, 
         background = {"page": page_number, "width": ru["canvas_width"], "height": ru["canvas_height"],
                       "source_width": preview_size[0], "source_height": preview_size[1],
                       "url": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"}
-        snapshot = {"page": page_number, "pages": [background],
+        snapshot = {"background": background,
                     "schema": {"fields": [], "load_groups": LOAD_GROUPS},
                     "state": {"contours": contours or {}, "calibration": calibration, "title": title, "subtitle": "", "label_size": label_size,
                               "settlement_display": settlement_display,

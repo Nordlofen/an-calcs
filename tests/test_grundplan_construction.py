@@ -45,7 +45,7 @@ class TestConstructionPart(unittest.TestCase):
         self.assertEqual(after, before)
         reference_after = {g['category']:g['key'] for g in self.plan.referensgrupper['groups']}
         self.assertNotEqual(reference_after['pad'],reference_before['pad'])
-        self.assertEqual(reference_after['wall'],reference_before['wall'])
+        self.assertNotEqual(reference_after['wall'],reference_before['wall'])
         self.assertEqual(self.plan._tag(self.pad)['values']['B_y'], 400)
         self.assertEqual(self.plan._tag(self.wall)['values']['B_y'], 2600)
 

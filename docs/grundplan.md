@@ -93,7 +93,7 @@ plan
 Ritningen ingår i JSON-filen; originalfilen behöver inte finnas kvar.
 
 Alternativt kan en startritning anges:
-`Grundplan("grundplan.pdf", key="Hus A", sida=2, titel="Hus A")`.
+`Grundplan("grundplan.pdf", key="Hus A", titel="Hus A")`.
 Om nyckeln redan är sparad återställs dess projekt i stället för startritningen.
 Klicka direkt i rubriken eller underrubriken överst för att ändra texten.
 **Shift + Enter** lägger till en ny rad i underrubriken; fältet växer med texten.
@@ -119,28 +119,17 @@ Text, placering och storlek sparas i projektet och följer med PDF och HTML.
 HTML visar fasta textobjekt. Flera rubriker/datum kan läggas till oberoende av varandra.
 **Enter** avslutar redigeringen. Textobjekten påverkar inte sulornas beräkningar.
 
-Varje `Grundplan` är låst till en ritningssida. En PDF med flera sidor används
-med en separat cell och egen `key` för varje sida. Ange `sida=2` när den andra
-vyn skapas; utan `sida` väljs sida 1. Detta gäller även om ritningen väljs via
-**Öppna ritning**. En sparad key återställer sin tidigare valda sida.
-Sidbyte i en befintlig vy stöds inte, och PDF/HTML-export innehåller endast
-den valda sidan. Äldre projekt med sulor eller glidningssymboler på andra
-sidor avvisas utan att den öppna vyn ändras eller projektfilen skrivs över.
+Varje `Grundplan` använder en ritning i sin Jupytercell. Välj en PDF med en
+enda sida eller en bild. Ett sparat projekt öppnas på sin sparade ritningssida
+och PDF- och HTML-exporten återger den ritningen.
 
 ```python
-# Cell 1
-plan_1 = Grundplan("grundplan.pdf", key="Hus A - sida 1", sida=1)
-plan_1
+plan = Grundplan("grundplan.pdf", key="Hus A")
+plan
 ```
 
-```python
-# Cell 2
-plan_2 = Grundplan("grundplan.pdf", key="Hus A - sida 2", sida=2)
-plan_2
-```
-
-Sökvägar avser kernelns filsystem och arbetsmapp. PDF-sidor numreras från 1.
-PNG, JPEG, WebP, TIFF (första bildrutan) och BMP stöds också.
+Sökvägar avser kernelns filsystem och arbetsmapp. Bildformaten är PNG, JPEG,
+WebP, TIFF (första bildrutan) och BMP.
 
 ## Ångra och gör om
 
@@ -491,7 +480,7 @@ plan
 ```
 
 `plan.lasteffekt_import` visar nästa stöd och aktuell placering. För
-programmatisk placering används `plan.placera_lasteffekt(x, y, sida=1)`,
+programmatisk placering används `plan.placera_lasteffekt(x, y)`,
 med relativa bildkoordinater mellan 0 och 1, där y ökar nedåt.
 
 ## Indatatabell och automatisk beräkning
@@ -751,8 +740,8 @@ till Isolering eller V · EQU. Vid dessa val uppdateras etikettfärger och
 legend direkt när rutan markeras eller avmarkeras.
 Inställningen sparas i projektet; äldre projekt får rutan avmarkerad.
 Sulmått och tjocklek får en färg per unikt indatavärde. Klicka på färgrutorna
-för att välja egna färger. Mörka färger visas med ljusare bakgrund på
-etiketten så att texten förblir läsbar. Prick och kant visar fortfarande
+för att välja egna färger. Legenden och etikettens bakgrund använder exakt
+den valda färgen. Etikettens text är svart. Prick och kant visar fortfarande
 kontrollstatus; färggrupperingen ändrar inga laster eller beräkningar.
 
 Grundpaletten är [ColorBrewer Set3 med tolv färger](https://colorbrewer2.org/#type=qualitative&scheme=Set3&n=12),
@@ -766,12 +755,17 @@ visar samma färg och mönstertyp. PDF-exporten behåller dem som vektorer.
 Tomma intervall och den neutrala gruppen **Saknar värde** tar inga färgplatser.
 Automatiska markeringar sparas separat för varje kategorikombination och lastfall.
 Aktuella gruppers färger behålls där det går vid redigering, byte av gruppering och återöppning.
-Grupper som försvunnit eller blivit tomma reserverar inga färgplatser. Nya grupper
-använder lediga grundfärger först. Finns högst tolv upptagna grupper används inga
-mönster, även om sparade tilldelningar tidigare hade skraffering. Vid fler grupper
-används alla tolv grundfärger innan nästa uppsättning får mönster.
-Tomma grupper som ännu inte tilldelats en färg visas neutralt bland färgvalen.
-Egna sparade färgval behålls och kan fortfarande ändras med färgväljaren.
+Grupper som försvunnit eller blivit tomma reserverar inga färgplatser. Den
+automatiska tilldelningen använder lediga grundfärger först och lägger till
+mönster när färgerna behöver återanvändas.
+Egna sparade färgval visas exakt och har företräde. Automatiken använder de
+standardfärger som saknar ett eget färgval i den aktuella grupperingen.
+Om alla tolv standardfärger har egna färgval skiljer automatiken grupperna
+åt med mönster. Det går att välja samma färg manuellt för flera grupper.
+
+När alla sulor i en grupp ändras tillsammans och går till en ledig
+måttkombination följer färgen med. Om målgruppen redan innehåller sulor
+gäller dess befintliga färg. Sparade färgval för grupper som töms rensas.
 
 **Isolering** visar fem grupper i legenden **Isolering och glidmotstånd**:
 
@@ -1540,7 +1534,7 @@ python -m unittest discover -s tests
 
 Notebooktesterna hoppas över om tilläggen saknas. Med tilläggen installerade
 kontrollerar de bland annat per-meter-laster, oberoende taggar,
-ogiltiga eller ändrade indata, projektets återöppning och separata vyer för PDF-sidor.
+ogiltiga eller ändrade indata, projektets återöppning och krav på ensidiga PDF-underlag.
 Isoleringstesterna omfattar olika effektiva areor i brott/bruk, egentyngd,
 styrande kontroll, saknade värden och import av äldre projekt.
 Interaktionerna kan testas med `node tests/test_grundplan_ui.mjs`.
@@ -1651,7 +1645,7 @@ ryms inom gruppgränsen minimeras sammanlagd bₓ; bland likvärdiga bredder
 minimeras underskridandet av den undre U-gränsen. Undre gränsen är ett mål
 och får aldrig göra en i övrigt möjlig tilldelning omöjlig.
 
-Gruppgränsen avser hela projektets referensgrupper, även andra ritningssidor.
+Gruppgränsen avser hela projektets referensgrupper.
 Omarkerade, låsta och överhoppade sulor behåller sina indata och deras
 befintliga grupper räknas med. Kandidater använder exakt samma gruppnyckel
 som Referens-widgeten: sultyp, relevanta gruppmått, lasttyp och jord-/

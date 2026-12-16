@@ -231,7 +231,7 @@ class TestContours(unittest.TestCase):
                 plan.placera_sulkontur(ident, {"kind":"pad", "center":{"x":.12+column*.18,"y":.6}, "angle_deg":column*15})
         plan.farggruppering = {"enabled":True, "categories":["t"], "show_legend":False}
         plan.sulkonturer = {"enabled":True, "fill_opacity":.3}
-        snapshot = {"state":plan.state,"schema":plan.schema,"pages":[plan.background],"page":1}
+        snapshot = {"state":plan.state,"schema":plan.schema,"background":plan.background}
         with sync_playwright() as runtime:
             browser = None
             for channel in (None, "chrome", "msedge"):

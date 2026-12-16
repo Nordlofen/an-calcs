@@ -626,10 +626,10 @@ plan
 Indata, resultat och relativa placeringar behålls. Kalibrera mätverktyget på
 nytt efter uppdatering; den nya ritningen sparas och följer med exporterna.
 
-Eller ange sökväg och PDF-sida direkt:
+Sökvägen kan också anges direkt i notebookcellen.
 
 ```python
-plan = Grundplan("grundplan.pdf", key="Hus A", sida=1, titel="Grundläggning")
+plan = Grundplan("grundplan.pdf", key="Hus A", titel="Grundläggning")
 plan
 ```
 
@@ -641,12 +641,11 @@ flytta den; dra i ritningen för att panorera och använd **Shift + scroll**
 eller zoomknapparna för att förstora. Shift + scroll zoomar kring muspekaren.
 Shift + vänsterdrag ritar en urvalsruta för flerredigering. Shift + drag
 eller Shift + klick lägger till omarkerade etiketter och avmarkerar markerade.
-Varje Grundplan gäller en enda ritningssida. Öppna en annan PDF-sida i en ny
-cell med egen `key` och exempelvis `sida=2`. Sparade projekt och exporter
-hör till den valda sidan. Klicka på **Littera** eller **Status / U** i tabellen
-för att sortera; ett nytt klick vänder ordningen.
-Sulverktyget avslutas efter en placering;
-klicka på den valda sulknappen igen eller tryck Escape för att avbryta.
+Varje Grundplan använder en ritning i sin Jupytercell. Välj en ensidig PDF
+eller en bild. Exporterna återger ritningen som är öppen i Grundplan.
+Klicka på **Littera** eller **Status / U** i tabellen för att sortera.
+Ett nytt klick vänder ordningen. Sulverktyget avslutas efter en placering.
+Klicka på den valda sulknappen igen eller tryck Escape för att avbryta.
 
 **Mät** kalibreras genom två klick på ett känt mått och inmatning av avståndet
 i meter. Därefter visar två klick en längd med en decimal, även efter zoom
