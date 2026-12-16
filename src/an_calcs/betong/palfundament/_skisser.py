@@ -177,8 +177,8 @@ def snitt(v):
     n, m, s, phi = _stanger(v)
     b = n*s if v["bredd"] == "auto" else _tal(v, "b_sprick")
     h, c, d = (_tal(v, k) for k in ("h", "c", "d"))
-    if d >= h or c+phi >= h or (n-1)*s+phi > b:
-        raise ValueError("Kontrollera b, h, c, d och stånggruppens bredd.")
+    if d >= h or 2*d <= h-c or (n-1)*s+phi > b:
+        raise ValueError("Kontrollera snittets höjd, bredd och armeringens placering.")
     # Principsektion: separata skalor i sid- och höjdled för läsbara mått.
     w, hojd = min(224, max(165, 255*b/h)), 142
     skala = w/b
@@ -187,7 +187,7 @@ def snitt(v):
     radie = min(max(2.6, phi*skala/2), s*skala*0.4, 4, 40/m)
     tack = max(15, min(32, hojd*c/h))
     ytterst = botten - tack - radie
-    # Lagren illustreras kring tyngdpunkten. Exakta lageravstånd är inte indata.
+    # Förstora små mellanrum så att enskilda lager går att urskilja.
     steg = min(72 / max(1, m-1), max(10, 2*hojd*(h-c-phi/2-d)/h / max(1, m-1)))
     tyngdpunkt = ytterst - (m-1)*steg/2
     bild = _Skiss(210, "Rektangulärt böjsnitt med armering, täckskikt och effektiv höjd")
@@ -214,7 +214,5 @@ def snitt(v):
     bild.pil(hoger+46, botten-tack-15, hoger+46, botten-tack)
     bild.pil(hoger+46, botten+15, hoger+46, botten)
     bild.text(hoger+57, botten-tack/2+4, "c")
-    fel = m == 1 and not math.isclose(h-c-phi/2, d, abs_tol=1e-8)
-    bild.text(176, 202, "Kontrollera d = h − c − ϕ/2" if fel else "Principsektion, ej skalenlig",
-              _ROD if fel else _KANT, 12)
+    bild.text(176, 202, f"d = {_mm(d)} mm · Ej skalenlig", _KANT, 12)
     return bild.svg()

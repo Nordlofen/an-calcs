@@ -4,6 +4,7 @@ import math
 import warnings
 from collections.abc import Mapping
 
+from ._avstand import minsta_fria
 from ._panel import _panel_falt, sektion
 
 
@@ -14,9 +15,17 @@ _BETONG = {f"C{f}/{kub}": f for f, kub in (
 _STAL = {"B500A": 500, "B500B": 500, "B500C": 500}
 _NODER = {"CCC": 1.0, "CCT": 0.85, "CTT": 0.75}
 _T_STANDARD = 150
+_INGJUTNING = 100
+_FRITT_STANDARD = 25
 _OVRE = {"field": "ovre", "equals": True}
 _MANUELL = {"field": "bredd", "equals": "manuell"}
 _DRAG = {"field": "nodtyp", "in": ["CCT", "CTT"]}
+
+
+def _effektiv_hojd(v):
+    m = v["lager"]
+    grupphojd = m * v["phi"] + ((m - 1) * v["s_v"] if m > 1 else 0)
+    return v["h"] - _INGJUTNING - grupphojd / 2
 
 
 def _falt(namn, label, default, unit="", symbol="", typ="float", **extra):
@@ -66,12 +75,14 @@ _GRUPPER = {
         _falt("n", "Antal stänger per lager", 8, "st", "n", "int"),
         _falt("lager", "Antal likadana lager", 1, "st", "m", "int"),
         _falt("s", "Centrumavstånd i breddled", 100, "mm", "s"),
+        _falt("s_v", "Fritt avstånd mellan lager", _FRITT_STANDARD, "mm", "s<sub>v</sub>"),
     ],
     "Sprickbredd i rektangulärt böjsnitt": [
         _falt("h", "Fundamenthöjd", 1000, "mm", "h"),
-        _falt("d", "Effektiv höjd till stålets tyngdpunkt", 920, "mm", "d"),
-        _falt("c", "Täckskikt till yttersta dragjärn", 70, "mm", "c",
-              help="Från dragkant till stångens yta. För ett lager gäller d = h − c − ϕ/2."),
+        _falt("d", "Effektiv höjd till stålets tyngdpunkt", 890, "mm", "d",
+              computed={"calculator": f"{__name__}:_effektiv_hojd", "fields": ["h", "phi", "lager", "s_v"]}),
+        _falt("c", "Täckskikt till yttersta dragjärn", _INGJUTNING, "mm", "c", readonly=True,
+              help="Undersidan av första lagret ligger direkt på påltoppen."),
         _falt("w_max", "Tillåten sprickbredd", 0.2, "mm", "w<sub>max</sub>"),
         _val("bredd", "Böjsnittets bredd", "auto",
              {"auto": "b = n × s", "manuell": "Ange manuellt"},
@@ -87,14 +98,17 @@ _INSTALLNINGAR = [
     _val("varaktighet", "Lastvaraktighet", "lang", {"lang": "Långtid", "kort": "Korttid"}),
     _val("sprickregel", "Sprickavstånd (7.11)", "EKS12",
          {"EKS12": "EKS 12: 7ϕ", "EC2": "EC2 rekommenderat: 3,4c"}),
+    _falt("d_g", "Största ballaststorlek", 16, "mm", "d<sub>g</sub>"),
 ]
 _FALT = [f for grupp in _GRUPPER.values() for f in grupp] + _INSTALLNINGAR
-_PX = [f["name"] for f in _FALT]
+_PX_UTAN_LAGERAVSTAND = [f["name"] for f in _FALT if f["name"] != "s_v"]
+_PX = [*_PX_UTAN_LAGERAVSTAND, "s_v"]
 _ALDRE_AREOR = {"tvardrag": "A_str", "tvardrag_h": "A_str_h"}
 _MINIMI = ["b_tot", "A_s_extra", "sigma_s_lim"]
 # Tidigare angavs nodarea och strävbredd i stället för sidmått.
+_PX_UTAN_BALLAST = _PX[:_PX.index("d_g")]
 _PX_MED_AREA = [*_PX[:_PX.index("typ")], "b_eff", "C_h", "A_0", "N_Ed", "tvardrag_h",
-                *_PX[_PX.index("T_Ed"):]]
+                *_PX_UTAN_BALLAST[_PX.index("T_Ed"):]]
 _PX_MED_DIAGONAL = _PX_MED_AREA.copy()
 _PX_MED_DIAGONAL.insert(_PX_MED_AREA.index("ovre"), "tvardrag")
 _PX_MED_MINIMI = _PX_MED_DIAGONAL.copy()
@@ -131,11 +145,12 @@ def _aldre_nod(px):
 
 def _indata(px):
     if isinstance(px, (list, tuple)):
-        for tidigare in (_PX_MED_AREA, _PX_MED_DIAGONAL, _PX_MED_MINIMI, _ALDRE_PX):
+        for tidigare in (_PX_MED_AREA, _PX_MED_DIAGONAL, _PX_UTAN_BALLAST, _PX_UTAN_LAGERAVSTAND,
+                         _PX_MED_MINIMI, _ALDRE_PX):
             if len(px) == len(tidigare):
                 # Samma längd: äldre listor har tvardrag före kryssrutan ovre.
                 if tidigare is _PX_MED_DIAGONAL and isinstance(px[_PX.index("ovre")], bool):
-                    break
+                    continue
                 px = dict(zip(tidigare, px))
                 break
     if isinstance(px, Mapping):
@@ -161,9 +176,22 @@ def _indata(px):
     else:
         raise ValueError("Ange en dictionary eller hela listan enligt panel_schema['px'].")
 
+    # Äldre direkta anrop med manuella snittmått ska gå att reproducera.
+    v["auto_d"] = "s_v" in v or "d" not in v
+    if v["auto_d"]:
+        v.setdefault("s_v", _FRITT_STANDARD)
+        v["c"] = _INGJUTNING
     poster = []
     for f in _FALT:
         key, label = f["name"], f["label"]
+        if key == "s_v" and (not v["auto_d"] or v["lager"] == 1):
+            v.pop(key, None)
+            continue
+        if key == "d" and v["auto_d"]:
+            v["d"] = _effektiv_hojd(v)
+            if 2 * v["d"] <= v["h"] - _INGJUTNING:
+                raise ValueError("Armeringen ryms inte ovanför påltoppen. Kontrollera h, lager och fritt avstånd.")
+            continue
         villkor = f.get("visible_if", {})
         if villkor and not all(v.get(c["field"]) in c.get("in", [c.get("equals")])
                                for c in villkor.get("all", [villkor])):
@@ -186,7 +214,7 @@ def _indata(px):
                 tal = float(val.replace(",", ".") if isinstance(val, str) else val)
             except (TypeError, ValueError, OverflowError) as exc:
                 raise ValueError(f"{label} ({key}): ange ett tal.") from exc
-            noll = key in ("T_Ed", "T_SLS")
+            noll = key in ("T_Ed", "T_SLS", "s_v")
             if not math.isfinite(tal) or tal < 0 or (not noll and tal == 0):
                 raise ValueError(f"{label} ({key}): ange ett ändligt tal {'≥' if noll else '>'} 0.")
             if f["type"] == "int" and not tal.is_integer():
@@ -217,9 +245,9 @@ _SYMBOLER = {
     "R_Ed": "R_{Ed}", "C_Ed": "C_{Ed}", "t": "t",
     "b_x": "b_x", "b_y": "b_y", "b_fund": "b_{fund}", "C_h": "C_h", "N_Ed": "N_{Ed}",
     "T_Ed": "T_{Ed}", "T_SLS": "T_{SLS}", "phi": r"\phi",
-    "n": "n", "lager": "m", "s": "s", "h": "h", "d": "d", "c": "c",
+    "n": "n", "lager": "m", "s": "s", "s_v": "s_v", "h": "h", "d": "d", "c": "c",
     "w_max": "w_{max}", "b_sprick": "b",
-    "gamma_c": r"\gamma_C", "gamma_s": r"\gamma_S", "alpha_cc": r"\alpha_{cc}",
+    "gamma_c": r"\gamma_C", "gamma_s": r"\gamma_S", "alpha_cc": r"\alpha_{cc}", "d_g": "d_g",
 }
 
 
@@ -296,7 +324,7 @@ _INDATAGRUPPER = {
     "Fackverksgeometri": ("h", "d", "t", "u"),
     "Undre nod": ("nodtyp", "a_0", "theta", "theta_min", "R_Ed", "C_Ed"),
     "Övre nod": ("ovre", "typ", "b_x", "b_y", "b_fund", "C_h", "N_Ed"),
-    "Dragbandsarmering (ULS)": ("T_Ed", "phi", "n", "lager", "s"),
+    "Dragbandsarmering (ULS)": ("T_Ed", "phi", "n", "lager", "s", "s_v", "d_g"),
     "Sprickbredd (SLS)": ("T_SLS", "c", "w_max", "bredd", "b_sprick",
                          "vidhaftning", "varaktighet", "sprickregel"),
 }
@@ -321,6 +349,10 @@ def _grupp(rubrik, *listor):
 
 def _nodtryck(v, fcd, nu, mellan, slut, ekv):
     ac, at = v["t"] / 2, v["u"] / 2
+    if v["auto_d"]:
+        mellan.append(_post("d", "d", v["d"], "mm", "Effektiv höjd till stålets tyngdpunkt"))
+        formel = r"d=h-c-\phi/2" if v["lager"] == 1 else r"d=h-c-\frac{m\cdot\phi+(m-1)\cdot s_v}{2}"
+        ekv.append(_ekv(formel, "Dragbandets tyngdpunkt"))
     mellan.extend([
         _post("a_c", "a_c", ac, "mm", "Från överkant fundament till övre nodcentrum"),
         _post("a_t", "a_t", at, "mm", "Från påltopp till undre nodcentrum"),
@@ -381,6 +413,22 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
         _grupp("Övre nod", mellan, ekv)
 
 
+def _stangavstand(v, mellan, ekv):
+    minimum = minsta_fria(v["phi"], v["d_g"])
+    mellan.append(_post("a_min", r"a_{\min}", minimum, "mm", "Minsta fria avstånd, EC2 8.2(2)"))
+    ekv.append(_ekv(r"a_{\min}=\max(\phi,d_g+5\,\mathrm{mm},20\,\mathrm{mm})", "EC2 8.2(2)"))
+    riktningar = [("h", "Horisontellt", v["s"] - v["phi"], r"s-\phi")]
+    if "s_v" in v:
+        riktningar.append(("v", "Vertikalt", v["s_v"], "s_v"))
+    elif v["lager"] > 1:
+        mellan.append(_post("status_av", "Vertikalt", "Ej kontrollerat", "", "Lageravstånd saknas"))
+    for led, namn, fritt, uttryck in riktningar:
+        status = "Uppfyller" if fritt >= minimum else "Uppfyller inte"
+        mellan.append(_post("a_" + led, "a_" + led, fritt, "mm", namn + " fritt avstånd"))
+        mellan.append(dict(_post("status_a" + led, namn, status, "", ""), show_equals=False))
+        ekv.append(_ekv(rf"a_{led}={uttryck}\ge a_{{\min}}", namn + " fritt avstånd"))
+
+
 def _armering(v, fyd, mellan, slut, ekv):
     area = math.pi * v["phi"]**2 / 4
     As = v["n"] * v["lager"] * area
@@ -397,6 +445,7 @@ def _armering(v, fyd, mellan, slut, ekv):
         _ekv(r"A_\phi=\pi\phi^2/4,\quad A_s=n\cdot m\cdot A_\phi,\quad A_{s,ULS}=1000T_{Ed}/f_{yd}", "Dragband, 6.5.3"),
         _ekv(r"n_{ULS}=\lceil A_{s,ULS}/A_\phi\rceil,\quad \phi\ge 8\,\mathrm{mm}", "Antal och diameter, 9.8.1(3)"),
     ])
+    _stangavstand(v, mellan, ekv)
     return As
 
 
@@ -487,11 +536,15 @@ def Palfundament_kontroll(px):
     ovre=True kräver t, C_h, N_Ed och b_x i strävans riktning. Ange b_y tvärs
     strävan för typ='pelare', eller fundamentbredd b_fund för typ='vagg'.
     T_Ed och T_SLS är separata dragkrafter i samma band. Ange phi, n
-    per lager, lager (1), s, d, h, c och w_max. bredd='auto' antar
+    per lager, lager (1), s, h och w_max. Fritt avstånd s_v mellan lika lager
+    är förvalt till 25 mm. Panelen använder c=100 mm och beräknar d automatiskt.
+    Äldre anrop med d och c utan s_v använder angivna mått. bredd='auto' antar
     b=n*s för hela böjsnittet, 'manuell' kräver b_sprick. Samma b
     används för neutralaxeln och effektiv dragzon. Kontrollera att remsan ryms.
     Slutresultatet visar nodtyp per tryckkontroll i LaTeX och HTML. Minimiarmering
     i hela snittet ingår inte. Minsta stångdiameter kontrolleras separat.
+    d_g (16 mm) är största ballaststorlek för panelens preliminära kontroll
+    av c/c i samma lager och fritt avstånd mellan lager.
     Inställningar: gamma_c=1.5, gamma_s=1.15, alpha_cc=1, vidhaftning='god'
     eller 'slat', varaktighet='lang' eller 'kort', sprickregel='EKS12'
     eller 'EC2' (avser endast k3 i 7.3.4).
@@ -539,7 +592,7 @@ def Palfundament_kontroll(px):
             "Kvadratisk påltopp och lokal projektion enligt principen i figur 6.27, utan breddökning. "
             "Motivera nodtyp och effektiv area i 3D. Nodfaktor enligt (6.60)–(6.62). "
             "Endast undre nod med dragband får 10 % höjning om alla lokala vinklar är minst 55°. "
-            "Nodzonerna antas symmetriska och undre nodcentrum ligger i dragbandets tyngdpunkt. "
+            "Nodhöjden u anges separat. Fackverkshöjden mäts till dragbandets tyngdpunkt. "
             "Strävorna kontrolleras inte i fält. "
             + ("Övre nod: jämnt tryck mot båda ytorna. Hela bredden i y-led antas verksam."
                if v["ovre"] else "Övre nod har inte kontrollerats.")
@@ -572,7 +625,7 @@ Palfundament_kontroll.panel_schema = {
     "title": "Pålfundament: nodtryck och dragbandsarmering",
     "px": _PX,
     "preserve_state_fields": [*_ALDRE_AREOR, *_ALDRE_AREOR.values(), "b", *_MINIMI],
-    "blocks": {"ID": {"visa": False, "rader": 40}, "DR": {"visa": False, "rader": 50},
+    "blocks": {"ID": {"visa": False, "rader": 40}, "DR": {"visa": False, "rader": 60},
                "EKV": {"visa": False, "rader": 35}, "SR": {"visa": True, "rader": 30}},
     "fields": [_panel_falt(f) for f in _FALT],
     "sections": [

@@ -175,7 +175,7 @@ px = dict(
     a_0=270, u=80, t=150, theta=56.31, theta_min=56.31,
     R_Ed=1200, C_Ed=1442.22,
     T_Ed=800, T_SLS=560, phi=20, n=8, lager=1, s=100,
-    h=1000, d=920, c=70, w_max=0.2, bredd="auto",
+    h=1000, w_max=0.2, bredd="auto",
 )
 details = Palfundament_kontroll(px)
 ```
@@ -186,7 +186,12 @@ Ingen global jämviktslösning ingår. Kontrollera att krafterna kommer från
 samma lastfall per gränstillstånd och att dragbandets SLS-modell är motiverad.
 
 - **Geometri:** Symmetriska nodzoner ger `a_c=t/2` och `a_t=u/2`.
-  Undre nodcentrum antas ligga i dragbandets tyngdpunkt: `z=d-a_c`.
+  Fackverkshöjden mäts till dragbandets tyngdpunkt: `z=d-a_c`.
+  Panelen antar 100 mm ingjutning och att första lagret ligger på påltoppen
+  (`c=100`). Med `m` lika lager blir `d=h-c-(m*phi+(m-1)*s_v)/2`.
+  Vid flera lager anges fritt vertikalt avstånd `s_v` (förval 25 mm).
+  Kontrollera detta vid återläsning: panelen räknar om äldre fall med dessa mått.
+  Direktanrop med explicita `d` och `c` utan `s_v` behåller äldre geometri.
   Utan övre kontroll är förvalet för `t` 150 mm.
 - **Nodtryck:** SS-EN 1992-1-1:2005, 6.5.4.
   `theta` är diagonalens lutning. `theta_min` är minsta lokala vinkel mot
@@ -202,6 +207,11 @@ samma lastfall per gränstillstånd och att dragbandets SLS-modell är motiverad
 - **Dragband:** 6.5.3 och 9.8.1. `n` är antal verksamma stångsnitt per
   likadant lager i vald riktning. `n_ULS` är antalet stänger som krävs för
   dragkraften i brottgränstillståndet. Förankring och detaljutformning verifieras separat.
+  Panelen varnar vid för litet avstånd och visar kontrollerna i Delresultat.
+  Fritt avstånd i sidled `s-phi` och mellan lager `s_v` jämförs med
+  `max(phi, d_g + 5, 20)` i mm enligt 8.2(2) med rekommenderade koefficienter.
+  Ange största ballaststorlek `d_g` under Beräkningsinställningar (förval 16 mm
+  även för äldre fall). För ett lager kontrolleras bara avståndet i sidled.
 - **Minimiarmering** i hela snittet verifieras separat. Kontrollen av
   stångdiameter för valt dragband finns kvar.
 - **Sprickbredd endast för valt dragband:** 7.3.4. Sprucket böjsnitt med

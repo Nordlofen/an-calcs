@@ -165,6 +165,13 @@ class TestKontroll(unittest.TestCase):
         ])
         self.assertEqual(len(Palfundament_kontroll({**FALL, **OVRE})["slutresultat"]["table"]["rows"]), 7)
 
+    def test_pallast_visas_inte_i_slutresultat(self):
+        cb = CalcBlock(Palfundament_kontroll(dict(FALL, **OVRE, R_Ed="1123,75")))
+        cb.SR()
+        for text in (cb.latex_sr, cb.html_sr):
+            self.assertNotIn("Angiven pållast", text)
+            self.assertNotIn("1123,75", text)
+
     def test_sprickbredd_endast_dragband(self):
         r = resultat()
         self.assertAlmostEqual(r["alpha_e"], 5.67851717)
@@ -247,7 +254,8 @@ class TestKontroll(unittest.TestCase):
             self.assertIn("Vägg", ovre.value)
             w["n"].value = 4
             w["lager"].value = 2
-            w["d"].value = 900
+            w["s_v"].value = 30
+            self.assertIn("d = 865 mm", snitt.value)
             self.assertIn("400 mm", plan.value)
             self.assertIn("b = 400 mm", snitt.value)
             self.assertEqual(snitt.value.count("<circle "), 8)
@@ -261,6 +269,68 @@ class TestKontroll(unittest.TestCase):
             self.assertIn('role="status"', undre.value)
             w["theta"].value = "60"
             self.assertIn("60°", undre.value)
+
+    def test_preliminart_avstand_i_samma_lager(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+            panel = Panel(Palfundament_kontroll, key="avstand", state_file=pathlib.Path(td) / "fall.json")
+            w = panel._field_widgets
+            hjalp = panel._field_rows["s"].children[-1]
+            self.assertTrue(w["s"].continuous_update)
+            self.assertEqual(w["d_g"].value, 16)
+            for phi, dg, minimum in [(20, 16, 41), (32, 16, 64), (12, 8, 32), (20, 32, 57)]:
+                w["phi"].value, w["d_g"].value = phi, dg
+                self.assertIn(f"Minst c/c {minimum} mm", hjalp.value)
+                for s in (minimum-0.1, minimum, minimum+1):
+                    w["s"].value = s
+                    self.assertEqual("anp-help-error" in hjalp._dom_classes, s < minimum)
+                    self.assertEqual("För tätt" in hjalp.value, s < minimum)
+            w["d_g"].value = 0
+            self.assertIn("anp-help-error", hjalp._dom_classes)
+            panel._apply_values({"s": 40})
+            self.assertIn("För tätt", hjalp.value)
+            w["d_g"].value = 8
+            self.assertNotIn("anp-help-error", hjalp._dom_classes)
+            self.assertEqual(resultat(s=40)["d_g"], 16)
+            self.assertEqual(resultat(s=40)["w_k"], resultat(s=40, d_g=8)["w_k"])
+
+    def test_avstand_och_tyngdpunkt(self):
+        auto = {k: v for k, v in FALL.items() if k not in ("c", "d")}
+        for m, sv, d in [(1, -3, 890), (2, 25, 867.5), (3, 25, 845)]:
+            details = Palfundament_kontroll(dict(auto, lager=m, s_v=sv))
+            dr = {p["namn"]: p["value"] for p in details["delresultat"]["items"]}
+            self.assertEqual((dr["d"], dr["z"]), (d, d-75))
+            self.assertEqual("a_v" in dr, m > 1)
+            self.assertEqual("status_av" in dr, m > 1)
+            self.assertEqual(dr["a_min"], 21)
+            self.assertEqual(dr["a_h"], 80)
+            if m > 1:
+                self.assertEqual(dr["a_v"], sv)
+        with self.assertRaisesRegex(ValueError, "ryms inte"):
+            Palfundament_kontroll(dict(auto, h=165, lager=2, s_v=25))
+        with self.assertRaises(ValueError):
+            Palfundament_kontroll(dict(auto, lager=2, s_v=-1))
+
+    def test_lageravstand_i_panel(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+            panel = Panel(Palfundament_kontroll, key="lager", state_file=pathlib.Path(td) / "fall.json")
+            panel._apply_values(dict(FALL, lager=2, theta="60", theta_min="60"))
+            w = panel._field_widgets
+            self.assertTrue(w["c"].disabled and w["d"].disabled)
+            self.assertEqual((w["c"].value, w["d"].value), (100, 867.5))
+            for phi, dg, a in [(20, 16, 21), (25, 16, 25), (16, 8, 20)]:
+                w["phi"].value, w["d_g"].value = phi, dg
+                for gap in (a-1, a, a+1):
+                    w["s"].value, w["s_v"].value = phi+gap, gap
+                    dr = {p["namn"]: p["value"] for p in panel.calculate()["delresultat"]["items"]}
+                    self.assertEqual(dr["a_min"], a)
+                    for key, status in (("s", "status_ah"), ("s_v", "status_av")):
+                        self.assertEqual(dr[status], "Uppfyller" if gap >= a else "Uppfyller inte")
+                        self.assertEqual("anp-help-error" in panel._field_rows[key].children[-1]._dom_classes, gap < a)
+                    self.assertEqual(dr["d"], 900-phi-gap/2)
+            w["lager"].value = 1
+            w["h"].value = 900
+            self.assertEqual(w["d"].value, 792)
+            self.assertNotIn("s_v", [p["namn"] for p in panel.calculate()["indata"]["items"]])
 
     def test_panel_och_sparat_fall(self):
         def rensa():
@@ -276,28 +346,32 @@ class TestKontroll(unittest.TestCase):
             self.assertEqual(w["theta_min"].value, "")
             self.assertIsNone(panel._sections["Beräkningsinställningar"].selected_index)
             self.assertEqual(panel._sections["Indata"].selected_index, 0)
-            for k, v in {**FALL, **OVRE}.items():
+            auto = {k: v for k, v in {**FALL, **OVRE}.items() if k not in ("c", "d")}
+            for k, v in auto.items():
                 w[k].value = "56,31" if k.startswith("theta") else v
             panel._sections["Övre nod"].selected_index = None
-            self.assertEqual(panel.calculate(), Palfundament_kontroll({**FALL, **OVRE}))
-            gammal = panel.to_px()
-            px = panel.schema["px"].copy()
+            self.assertEqual(panel.calculate(), Palfundament_kontroll(auto))
+            tidigare = Palfundament_kontroll(dict(auto, d=890, c=100))
+            self.assertEqual(Palfundament_kontroll(panel.to_px()[:-1]), tidigare)
+            px = panel.schema["px"][:-2]
+            gammal = panel.to_px()[:-2]  # Utan d_g och s_v.
+            self.assertEqual(Palfundament_kontroll(gammal), tidigare)
             px[11:17] = ["b_eff", "C_h", "A_0", "N_Ed", "tvardrag_h"]
             gammal[11:17] = [500, 800, 250000, 2400, "utan"]
             with self.assertWarnsRegex(UserWarning, "ignoreras"):
-                self.assertEqual(Palfundament_kontroll(gammal), Palfundament_kontroll(panel.to_px()))
+                self.assertEqual(Palfundament_kontroll(gammal), tidigare)
             gammal.insert(9, "med")
             px.insert(9, "tvardrag")
             with self.assertWarnsRegex(UserWarning, "tvardrag"):
-                self.assertEqual(Palfundament_kontroll(gammal), Palfundament_kontroll(panel.to_px()))
+                self.assertEqual(Palfundament_kontroll(gammal), tidigare)
             gammal[px.index("gamma_c"):px.index("gamma_c")] = [800, 0, 200]
             gammal.insert(px.index("h"), 800)
             with self.assertWarnsRegex(UserWarning, "ignoreras"):
-                self.assertEqual(Palfundament_kontroll(gammal), Palfundament_kontroll(panel.to_px()))
+                self.assertEqual(Palfundament_kontroll(gammal), tidigare)
             gammal.insert(10, 90000)
             gammal.insert(18, 60000)
             with self.assertWarnsRegex(UserWarning, "ignoreras"):
-                self.assertEqual(Palfundament_kontroll(gammal), Palfundament_kontroll(panel.to_px()))
+                self.assertEqual(Palfundament_kontroll(gammal), tidigare)
             self.assertIsInstance(panel.cb, CalcBlock)
             for render in (panel.cb.MB, panel.cb.ID, panel.cb.DR, panel.cb.EKV, panel.cb.SR):
                 render()

@@ -1,6 +1,9 @@
 """Panelpresentation för pålfundament. Ändrar inte beräkningens fältordning."""
 
 from html import escape
+from math import isfinite
+
+from ._avstand import minsta_fria
 
 
 # Som för Betongtvärsnitt: isolera panelens egna regler från andra notebookceller.
@@ -38,6 +41,11 @@ _STIL = """
 .pf .anp-field:has(.pf-unit) input { padding-right: 58px; }
 .pf .anp-input select { font-size: 13px; }
 .pf .anp-field-help { font-size: 11px; line-height: 1.35; padding-bottom: 6px; }
+.pf .anp-field:has(.anp-help-error) input {
+    border-color: var(--anp-error); box-shadow: inset 0 0 0 1px var(--anp-error);
+    color: var(--anp-error); background: color-mix(in srgb, var(--anp-error) 8%, var(--anp-field));
+}
+.pf .anp-help-error .anp-field-help { font-weight: 600; }
 .pf .anp-field-label { font-size: 13px; }
 .pf .anp-field:has(.anp-check) { grid-row: span 1; }
 @container (min-width: 801px) {
@@ -78,6 +86,9 @@ _TIPS = {
     "b_y": "Pelarmått tvärs den horisontella strävan. Hela bredden antas verksam i noden.",
     "b_fund": "Väggen antas vila på hela fundamentbredden i y-led. Använd inte dragbandets remsbredd.",
     "T_SLS": "Ange kraften i samma dragband vid brukslast. Den används för sprickbredden.",
+    "s": "Fritt avstånd i samma lager: minst det största av ϕ, största ballaststorlek + 5 mm och 20 mm. EC2 8.2(2). Ballaststorleken ändras under Beräkningsinställningar.",
+    "s_v": "Mät lodrätt från stångens ovansida till undersidan av nästa lager, inte centrum till centrum. Samma minsta fria mått som i sidled enligt EC2 8.2(2).",
+    "d": "Från fundamentets överkant till tyngdpunkten för alla lager i dragbandet.",
     "bredd": "Modellantagande: antal stänger per lager gånger c/c. Samma b används för neutralaxeln och den effektiva dragzonen.",
 }
 
@@ -96,6 +107,21 @@ _SAMMANFATTNING = {
 }
 
 
+def _avstand(v):
+    """Preliminär kontroll i båda riktningarna, EC2 8.2(2), rekommenderade värden."""
+    vertikalt = "s_v" in v
+    matt = ("s_v", "fritt avstånd") if vertikalt else ("s", "c/c")
+    for key, label in (("phi", "stångdiameter"), ("d_g", "största ballaststorlek"), matt):
+        if not isfinite(v[key]) or v[key] <= 0:
+            return False, f"Ange ett positivt värde för {label}."
+    phi, dg = v["phi"], v["d_g"]
+    minimum = minsta_fria(phi, dg) + (0 if vertikalt else phi)
+    ok = v[matt[0]] >= minimum
+    krav = f"{minimum:g} mm fritt" if vertikalt else f"c/c {minimum:g} mm"
+    text = f"Minst {krav} med {dg:g} mm ballast"
+    return ok, ("" if ok else "För tätt. ") + text.replace(".", ",") + "."
+
+
 def _panel_falt(f):
     if f["type"] == "bool":
         return dict(f, span=3)
@@ -105,6 +131,13 @@ def _panel_falt(f):
     if f["name"] == "betong":
         symbol = _STIL + symbol
     falt = dict(f, symbol=symbol, display_label=_KORT.get(f["name"], f["label"]))
+    if f["name"] in ("s", "s_v", "phi", "d_g", "h", "lager"):
+        falt["continuous_update"] = True
+    if f["name"] == "s_v":
+        falt["visible_if"] = {"field": "lager", "not_equals": 1}
+    if f["name"] in ("s", "s_v"):
+        falt["help"] = "Minsta avstånd beror på stångdiameter och ballaststorlek."
+        falt["help_check"] = {"validator": f"{__name__}:_avstand", "fields": [f["name"], "phi", "d_g"]}
     if f["name"] in _TIPS:
         falt["tooltip"] = _TIPS[f["name"]]
     return falt
