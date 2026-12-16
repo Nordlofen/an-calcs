@@ -1,6 +1,6 @@
 """Valfria Jupyter-vyer. Beräkningsmodulerna importerar aldrig detta paket."""
 
-__all__ = ["Grundplan"]
+__all__ = ["Grundplan", "Palfundament"]
 
 
 def __getattr__(name):
@@ -8,4 +8,8 @@ def __getattr__(name):
         from .grundplan import Grundplan
 
         return Grundplan
+    if name == "Palfundament":
+        from .palfundament import Palfundament
+
+        return Palfundament
     raise AttributeError(name)

@@ -142,6 +142,51 @@ upplagslängd och kontaktkraften. Under **Beräkningsinställningar** visar en
 separat skiss det valda upplagsfallet. Skisserna använder samma stöd för
 dynamiska figurer i `an-print` som Betongtvärsnitt.
 
+## Pålfundament: projektering i 3D
+
+Installera `an-calcs[notebook]`. Kör i Jupyter med WebGL 2:
+
+```python
+from an_calcs.notebook import Palfundament
+
+fund = Palfundament(titel="PF01", cc=1500, alpha_target=58)
+fund
+```
+
+Första versionen gäller två vertikala, kvadratiska pålar i x-led med lika
+reaktioner per lastfall. Ange ULS och SLS **per påle** i kN, mått i mm.
+För en centrerad pelare eller vägg med jämnt tryck placeras övre noder i
+respektive halvas tyngdpunkt: x = ±bₓ/4, y = 0, djup t/2. En vägg löper
+i y-led över hela fundamentbredden. I Plan visas båda delytorna.
+
+Fackverkshöjden före avrundning är `(cc/2 - b_x/4) * tan(alpha_target)`
+(vinkel i grader). Fundamenthöjden inkluderar t/2 och avståndet från
+underkant till dragbandets tyngdpunkt. Höjden avrundas uppåt (förval
+50 mm, 0 stänger av avrundning). Felslagning `delta` är en symmetrisk
+förskjutning utåt per påle efter höjdvalet. Faktisk vinkel och krafter
+räknas om med slutlig geometri. Pålpositioner anges från fundamentcentrum.
+Snittvyerna är ortogonala projektioner. Armeringsböjar visas schematiskt.
+
+Valda lastfall och mått är exempel. Fliken Kontroller använder den lokala
+kontrollen nedan (CCT och CCC), inte en fullständig dimensionering.
+Med `an-print` installerat ger `fund.panel("P1")` en redigerbar kopia,
+inte en dubbelriktad länk. Båda pålarna ger samma kontroll.
+
+```python
+fund.uppdatera(typ="vagg", b_x=300, R_Ed=800, R_SLS=560)
+fund.spara("PF01.json")
+fund.exportera_html("PF01.html")  # fristående resultatvy, låsta indata
+fund = Palfundament.oppna("PF01.json")
+```
+
+Gränssnittet laddar ner filer, Python-metoderna skriver till angiven sökväg.
+Beräkningen finns i `fund.details`, eller direkt via
+`an_calcs.betong.palfundament.projektering.projektera_tvapal({})`.
+Three.js 0.180.0 och Lucide 0.468.0 ingår lokalt i
+`notebook/palfundament_assets/vendor.js`. Vid ombyggnad av `vendor-entry.js`
+använd esbuild 0.25.12 med `--bundle --format=iife --global-name=PF --minify`
+och behåll licenstexterna i början av filen.
+
 ## Pålfundament: lokal kontroll
 
 ```python
