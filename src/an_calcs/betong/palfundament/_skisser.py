@@ -81,11 +81,6 @@ def undre(v):
     bild.linje(x, y, X, Y, _ROD, 3.2)
     bild.pil(X, Y, x + 0.66*langd*dx, y + 0.66*langd*dy, _ROD)
     bild.text(X, Y-13, 'C<tspan baseline-shift="sub" font-size="10">Ed</tspan>', _ROD)
-    mx, my = x + 0.53*langd*dx, y + 0.53*langd*dy
-    bild.linje(mx+dy*17, my-dx*17, mx-dy*17, my+dx*17, _ROD, 2)
-    bild.linje(mx-dy*17, my+dx*17, mx-dy*17+26, my+dx*17-15, _KANT, streck=True)
-    bild.text(mx-dy*17+29, my+dx*17-15, 'A<tspan baseline-shift="sub" font-size="10">str</tspan>',
-              _KANT, ankare="start")
     if v["nodtyp"] == "CCC":
         bild.linje(x, y, 323, y, _KANT, streck=True)
     else:
@@ -111,30 +106,38 @@ def undre(v):
 
 def ovre(v):
     """Snitt längs den övre strävan och tvärsnitt genom nodens tryckzon."""
-    t, b = _tal(v, "t"), _tal(v, "b_eff")
-    bild = _Skiss(194, "Övre CCC-nod och tryckzonens tvärsnitt")
+    vagg = v["typ"] == "vagg"
+    t, bx = _tal(v, "t"), _tal(v, "b_x")
+    b = _tal(v, "b_fund" if vagg else "b_y")
+    typ = "Vägg" if vagg else "Pelare"
+    bild = _Skiss(218, f"{typ}, övre CCC-nod och tryckzonens tvärsnitt")
+    bredd = min(116, max(64, bx * 0.184))
+    x = 75 - bredd / 2
     w = min(104, max(50, b * 0.21))
     h = min(77, max(14, w * t / b))
     y = 73 + h/2
     bild.ruta(8, 73, 179, 91)
-    bild.ruta(29, 22, 92, 51, "#dce5eb")
-    bild.ruta(29, 73, 92, h, "#ffdfd2", "none")
-    bild.linje(29, 73, 121, 73, _ROD, 2)
-    bild.pil(75, 12, 75, 67, _ROD)
-    bild.text(83, 44, 'N<tspan baseline-shift="sub" font-size="10">Ed</tspan>', _ROD, ankare="start")
-    bild.text(48, 62, "A₀", _ROD)
+    bild.text(75, 14, f'b<tspan baseline-shift="sub" font-size="10">x</tspan> = {_mm(bx)} mm', storlek=13)
+    bild.pil(x, 23, x+bredd, 23, dubbel=True)
+    bild.ruta(x, 30, bredd, 43, "#dce5eb")
+    bild.ruta(x, 73, bredd, h, "#ffdfd2", "none")
+    bild.linje(x, 73, x+bredd, 73, _ROD, 2)
+    bild.pil(75, 34, 75, 67, _ROD)
+    bild.text(83, 50, 'N<tspan baseline-shift="sub" font-size="10">Ed</tspan>', _ROD, ankare="start")
+    bild.text(58, 60, "A₀", _ROD, 12)
     bild.linje(75, y, 36, 159, _ROD, 3)
     bild.pil(180, y, 75, y, _ROD)
     bild.punkt(75, y, 4, _ROD)
-    bild.text(150, 60, 'C<tspan baseline-shift="sub" font-size="10">h</tspan>', _ROD)
+    bild.text(158, 60, 'C<tspan baseline-shift="sub" font-size="10">h</tspan>', _ROD)
     bild.ruta(265-w/2, 73, w, h, "#ffdfd2", _ROD)
     bild.pil(265-w/2, 66, 265+w/2, 66, dubbel=True)
-    bild.text(265, 55, f'b<tspan baseline-shift="sub" font-size="10">eff</tspan> = {_mm(b)} mm', storlek=13)
+    bild.text(265, 30, "Fundamentbredd" if vagg else "Pelarbredd", _KANT, 13)
+    bild.text(265, 55, f'b<tspan baseline-shift="sub" font-size="10">y</tspan> = {_mm(b)} mm', storlek=13)
     bild.pil(275+w/2, 73, 275+w/2, 73+h, dubbel=True)
     bild.text(288+w/2, y+4, "t")
     bild.text(265, 73+h+19, f"t = {_mm(t)} mm", storlek=13)
-    bild.text(96, 188, "Längdsnitt", _KANT, 13)
-    bild.text(266, 188, "Tvärsnitt vid nod", _KANT, 13)
+    bild.text(96, 204, f"{typ}, längdsnitt", _KANT, 13)
+    bild.text(266, 204, "Tvärsnitt vid nod", _KANT, 13)
     return bild.svg()
 
 

@@ -157,9 +157,7 @@ intill principskisserna. Skisserna följer inmatningen men är inte skalenliga.
 Den övre nodens skiss visas när du aktiverar kontrollen med kryssrutan.
 
 Punktunderstrukna etiketter visar en kort förklaring vid hovring eller
-tangentbordsfokus med uppdaterat `an-print`. Skisserna vid spänningstillstånd
-är exempel. Bedöm tvärspänning och sprickbildning, inte enbart strävans form.
-Välj nodtyp och ange verkliga vinklar. Spänningstillstånd väljs bara för den horisontella strävan.
+tangentbordsfokus med uppdaterat `an-print`. Välj nodtyp och ange verkliga vinklar.
 Nya fall visar endast **Slutresultat** som förval. Under **Redovisning**
 kan du visa indata, delresultat, metod och ekvationer. Sparade fall behåller
 tidigare visningsval. Med uppdaterat `an-print` visas varje kontroll på en
@@ -169,7 +167,7 @@ Direktanrop med samma beräkningsgång (exempel, inte verifierad dimensionering)
 ```python
 px = dict(
     betong="C40/50", stal="B500B", nodtyp="CCT",
-    a_0=270, u=80, theta=56.31, theta_min=56.31,
+    a_0=270, u=80, t=150, theta=56.31, theta_min=56.31,
     R_Ed=1200, C_Ed=1442.22,
     T_Ed=800, T_SLS=560, phi=20, n=8, lager=1, s=100,
     h=1000, d=920, c=70, w_max=0.2, bredd="auto",
@@ -182,19 +180,23 @@ och spänningar i MPa. Fullständigt listformat: `Palfundament_kontroll.panel_sc
 Ingen global jämviktslösning ingår. Kontrollera att krafterna kommer från
 samma lastfall per gränstillstånd och att dragbandets SLS-modell är motiverad.
 
-- **Nod och sträva:** SS-EN 1992-1-1:2005, 6.5.4 respektive 6.5.2.
+- **Geometri:** Symmetriska nodzoner ger `a_c=t/2` och `a_t=u/2`.
+  Undre nodcentrum antas ligga i dragbandets tyngdpunkt: `z=d-a_c`.
+  Utan övre kontroll är förvalet för `t` 150 mm.
+- **Nodtryck:** SS-EN 1992-1-1:2005, 6.5.4.
   `theta` är diagonalens lutning. `theta_min` är minsta lokala vinkel mot
   dragband i CCT eller CTT. Endast nodgränsen för dessa två fall höjs 10 %
   vid minst 55°. Välj nodtyp och motivera effektiv rektangel i strävans plan.
   Diagonalen kontrolleras endast vid pålnoden med `A_2 = a_0 (a_0 sin θ + u cos θ)`,
-  inte i fält. Äldre `tvardrag`, `A_str` och `A_str_h` ignoreras vid omräkning.
-  För övre CCC-nod och horisontell sträva ange även `ovre=True`, `t`, `b_eff`,
-  `C_h`, `A_0`, `N_Ed` och `tvardrag_h` (`"med"` för sprucken tryckzon med
-  tvärdrag, `"utan"` för tryck eller noll tvärspänning). Bedöm om arean
-  `A_str_h = b_eff t` är verksam längs hela den horisontella strävan.
+  inte i fält. För övre CCC-nod ange `ovre=True`, `t`, `C_h`, `N_Ed`, `b_x` längs
+  strävan och `b_y` tvärs strävan för pelare. För `typ="vagg"` ange väggtjocklek
+  `b_x` och fundamentbredd `b_fund` i stället för separat `b_y`.
+  Endast nodens två tryckytor kontrolleras: `A_0=b_x b_y` och `A_h=b_y t`.
+  Äldre fall läses med uppdaterat `an-print` som motsvarande rektangulär pelare
+  med `b_y=b_eff` och `b_x=A_0/b_eff`. Kontrollera måtten vid omräkning.
 - **Dragband:** 6.5.3 och 9.8.1. `n` är antal verksamma stångsnitt per
-  likadant lager i vald riktning. `n_ULS` är antal för kraftkravet, inte
-  en färdig armeringslösning. Förankring och detaljutformning verifieras separat.
+  likadant lager i vald riktning. `n_ULS` är antalet stänger som krävs för
+  dragkraften i brottgränstillståndet. Förankring och detaljutformning verifieras separat.
 - **Minimiarmering** i hela snittet verifieras separat. Kontrollen av
   stångdiameter för valt dragband finns kvar.
 - **Sprickbredd endast för valt dragband:** 7.3.4. Sprucket böjsnitt med
