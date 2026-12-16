@@ -162,6 +162,9 @@ Nya fall visar endast **Slutresultat** som förval. Under **Redovisning**
 kan du visa indata, delresultat, metod och ekvationer. Sparade fall behåller
 tidigare visningsval. Med uppdaterat `an-print` visas varje kontroll på en
 egen LaTeX-rad i notebooken. HTML-exporten behåller resultattabellen.
+Indata, delresultat och ekvationer har samma gruppordning: material,
+fackverksgeometri, undre nod, eventuell övre nod, dragbandsarmering (ULS)
+och sprickbredd (SLS). Grupperna visas med linjer och underrubriker.
 Direktanrop med samma beräkningsgång (exempel, inte verifierad dimensionering):
 
 ```python

@@ -291,6 +291,34 @@ def _oversikt(slut, v):
             "highlight": [i for i, rad in enumerate(rader) if rad[-1] == "Uppfyller inte"]}
 
 
+_INDATAGRUPPER = {
+    "Material": ("betong", "stal", "gamma_c", "gamma_s", "alpha_cc"),
+    "Fackverksgeometri": ("h", "d", "t", "u"),
+    "Undre nod": ("nodtyp", "a_0", "theta", "theta_min", "R_Ed", "C_Ed"),
+    "Övre nod": ("ovre", "typ", "b_x", "b_y", "b_fund", "C_h", "N_Ed"),
+    "Dragbandsarmering (ULS)": ("T_Ed", "phi", "n", "lager", "s"),
+    "Sprickbredd (SLS)": ("T_SLS", "c", "w_max", "bredd", "b_sprick",
+                         "vidhaftning", "varaktighet", "sprickregel"),
+}
+
+
+def _gruppera_indata(indata, ovre):
+    poster = {post["namn"]: post for post in indata}
+    if not ovre:
+        del poster["ovre"]
+    return [dict(poster[namn], grupp=grupp)
+            for grupp, namnlista in _INDATAGRUPPER.items() for namn in namnlista if namn in poster]
+
+
+def _grupp(rubrik, *listor):
+    """Märk delresultat och ekvationer som tillkommit sedan förra gruppen."""
+    for poster in listor:
+        for post in reversed(poster):
+            if "grupp" in post:
+                break
+            post["grupp"] = rubrik
+
+
 def _nodtryck(v, fcd, nu, mellan, slut, ekv):
     ac, at = v["t"] / 2, v["u"] / 2
     mellan.extend([
@@ -299,6 +327,7 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
         _post("z", "z", v["d"] - ac, "mm", "Fackverkshöjd"),
     ])
     ekv.append(_ekv(r"a_c=t/2,\quad a_t=u/2,\quad z=d-a_c", "Symmetriska nodzoner"))
+    _grupp("Fackverksgeometri", mellan, ekv)
     ki = _NODER[v["nodtyp"]]
     k0 = 1.10 if v.get("theta_min", 0) >= 55 else 1.0
     rd = k0 * ki * nu * fcd
@@ -326,6 +355,7 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
 
     tryck("1", "Påltopp", v["R_Ed"], v["a_0"]**2, rd)
     tryck("2", "Diagonal vid pålnod", v["C_Ed"], area_diag, rd)
+    _grupp("Undre nod", mellan, ekv)
     if v["ovre"]:
         vagg = v["typ"] == "vagg"
         by = v["b_fund"] if vagg else v["b_y"]
@@ -348,6 +378,7 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
         ])
         tryck("h", "Horisontellt tryck i övre nod", v["C_h"], area_hor, nu * fcd)
         tryck("0", "Tryck under vägg" if vagg else "Tryck under pelare", v["N_Ed"], area, nu * fcd)
+        _grupp("Övre nod", mellan, ekv)
 
 
 def _armering(v, fyd, mellan, slut, ekv):
@@ -492,9 +523,12 @@ def Palfundament_kontroll(px):
              "Material, 3.1.6, 3.2.7 och (6.57N)"),
     ]
     slut = []
+    _grupp("Material", mellan, ekv)
     _nodtryck(v, fcd, nu, mellan, slut, ekv)
     As = _armering(v, fyd, mellan, slut, ekv)
+    _grupp("Dragbandsarmering (ULS)", mellan, ekv)
     _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv)
+    _grupp("Sprickbredd (SLS)", mellan, ekv)
     metod = [
         {"rubrik": "Modell", "text": (
             "SS-EN 1992-1-1:2005, ett dragband i en riktning och en vertikal påle. "
@@ -526,7 +560,7 @@ def Palfundament_kontroll(px):
     ]
     return {
         "metodbeskrivning": {"title": "Metodbeskrivning", "items": metod},
-        "indata": {"title": "Indata", "items": indata},
+        "indata": {"title": "Indata", "items": _gruppera_indata(indata, v["ovre"])},
         "delresultat": {"title": "Delresultat", "items": mellan},
         "slutresultat": {"title": "Slutresultat", "items": slut, "table": _oversikt(slut, v)},
         "ekvationer": {"title": "Ekvationer", "items": ekv},

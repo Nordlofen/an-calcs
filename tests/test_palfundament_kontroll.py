@@ -35,6 +35,19 @@ def resultat(**andra):
 
 
 class TestKontroll(unittest.TestCase):
+    def test_samma_grupper_i_hela_redovisningen(self):
+        for val in ({}, OVRE, dict(OVRE, typ="vagg", b_fund=900)):
+            details = Palfundament_kontroll({**FALL, **val})
+            namn = ["Material", "Fackverksgeometri", "Undre nod",
+                    "Dragbandsarmering (ULS)", "Sprickbredd (SLS)"]
+            if val:
+                namn.insert(3, "Övre nod")
+            for block in ("indata", "delresultat", "ekvationer"):
+                grupper = [item["grupp"] for item in details[block]["items"]]
+                self.assertEqual(list(dict.fromkeys(grupper)), namn)
+                self.assertEqual(grupper, sorted(grupper, key=namn.index))
+            self.assertFalse(any("grupp" in p for p in details["slutresultat"]["items"]))
+
     def test_nod_vinkel_och_strava(self):
         r = resultat(theta=49.44, theta_min=55)
         self.assertAlmostEqual(r["a_2"], 270 * math.sin(math.radians(49.44)) + 80 * math.cos(math.radians(49.44)))
