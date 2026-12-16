@@ -67,24 +67,15 @@ _GRUPPER = {
         _falt("s", "Centrumavstånd i breddled", 100, "mm", "s"),
     ],
     "Sprickbredd i rektangulärt böjsnitt": [
-        _falt("b", "Snittbredd för neutralaxeln", 800, "mm", "b"),
         _falt("h", "Fundamenthöjd", 1000, "mm", "h"),
         _falt("d", "Effektiv höjd till stålets tyngdpunkt", 920, "mm", "d"),
         _falt("c", "Täckskikt till yttersta dragjärn", 70, "mm", "c",
               help="Från dragkant till stångens yta. För ett lager gäller d = h − c − ϕ/2."),
         _falt("w_max", "Tillåten sprickbredd", 0.2, "mm", "w<sub>max</sub>"),
-        _val("bredd", "Bredd för effektiv betongarea", "auto",
-             {"auto": "Förslag: n × s", "manuell": "Ange manuellt"},
-             help="Bedöm att bredden ryms och motsvarar dragzonen. Förslaget är ingen EC2-regel."),
-        _falt("b_sprick", "Vald bredd kring dragbandet", 800, "mm",
-              "b<sub>sprick</sub>", visible_if=_MANUELL),
-    ],
-    "Minimiarmering i hela snittet": [
-        _falt("b_tot", "Total rektangulär snittbredd", 800, "mm", "b<sub>tot</sub>"),
-        _falt("A_s_extra", "Övrig verksam dragarmering", 0, "mm²", "A<sub>s,extra</sub>",
-              help="Endast för minimikraven. Samma riktning och nivå, utöver valt band."),
-        _falt("sigma_s_lim", "Tillåten stålspänning vid uppsprickning", 0, "MPa",
-              "σ<sub>s,lim</sub>", help="Ange bedömt värde för (7.1), högst stålets sträckgräns."),
+        _val("bredd", "Böjsnittets bredd", "auto",
+             {"auto": "b = n × s", "manuell": "Ange manuellt"},
+             help="Samma bredd i tryck- och dragzon. Kontrollera att remsan ryms i fundamentet."),
+        _falt("b_sprick", "Vald snittbredd", 800, "mm", "b", visible_if=_MANUELL),
     ],
 }
 _INSTALLNINGAR = [
@@ -99,19 +90,31 @@ _INSTALLNINGAR = [
 _FALT = [f for grupp in _GRUPPER.values() for f in grupp] + _INSTALLNINGAR
 _PX = [f["name"] for f in _FALT]
 _ALDRE_AREOR = {"tvardrag": "A_str", "tvardrag_h": "A_str_h"}
+_MINIMI = ["b_tot", "A_s_extra", "sigma_s_lim"]
+# Äldre listor hade separat neutralaxelbredd före h och minimifält före gamma_c.
+_PX_MED_MINIMI = [*_PX[:_PX.index("h")], "b", *_PX[_PX.index("h"):_PX.index("gamma_c")],
+                  *_MINIMI, *_PX[_PX.index("gamma_c"):]]
 _ALDRE_PX = []
-for _namn in _PX:
+for _namn in _PX_MED_MINIMI:
     _ALDRE_PX.append(_namn)
     if _namn in _ALDRE_AREOR:
         _ALDRE_PX.append(_ALDRE_AREOR[_namn])
 _STANDARD = {f["name"]: f["default"] for f in _INSTALLNINGAR}
-_STANDARD.update(ovre=False, bredd="auto", lager=1, A_s_extra=0)
+_STANDARD.update(ovre=False, bredd="auto", lager=1)
 
 
 def _indata(px):
-    if isinstance(px, (list, tuple)) and len(px) == len(_ALDRE_PX):
-        px = dict(zip(_ALDRE_PX, px))
+    if isinstance(px, (list, tuple)):
+        for tidigare in (_PX_MED_MINIMI, _ALDRE_PX):
+            if len(px) == len(tidigare):
+                px = dict(zip(tidigare, px))
+                break
     if isinstance(px, Mapping):
+        if any(k in px for k in ["b", *_MINIMI]):
+            warnings.warn("Äldre b och minimifält ignoreras. Gemensam remsbredd används i böjsnittet. "
+                          "Minimiarmering kontrolleras separat.",
+                          UserWarning, stacklevel=3)
+            px = {k: v for k, v in px.items() if k not in _MINIMI and k != "b"}
         if any(k in px for k in _ALDRE_AREOR.values()):
             warnings.warn("A_str och A_str_h är nu delresultat. Angivna areor ignoreras; "
                           "kontrollerna utgår från konstant tvärsnitt.", UserWarning, stacklevel=3)
@@ -148,22 +151,19 @@ def _indata(px):
                 tal = float(val.replace(",", ".") if isinstance(val, str) else val)
             except (TypeError, ValueError, OverflowError) as exc:
                 raise ValueError(f"{label} ({key}): ange ett tal.") from exc
-            noll = key in ("A_s_extra", "T_Ed", "T_SLS")
+            noll = key in ("T_Ed", "T_SLS")
             if not math.isfinite(tal) or tal < 0 or (not noll and tal == 0):
                 raise ValueError(f"{label} ({key}): ange ett ändligt tal {'≥' if noll else '>'} 0.")
             if f["type"] == "int" and not tal.is_integer():
                 raise ValueError(f"{label}: ange ett heltal.")
             visat = v[key] = int(tal) if f["type"] == "int" else tal
-        poster.append(_post(key, _SYMBOLER.get(key, label), visat, f["unit"], label))
+        poster.append(_post(key, _SYMBOLER.get(key, label), visat, f["unit"],
+                            label if key in _SYMBOLER else ""))
 
     if not 0.8 <= v["alpha_cc"] <= 1 or min(v["gamma_s"], v["gamma_c"]) < 1:
         raise ValueError("Ange 0,8 ≤ αcc ≤ 1 och partialkoefficienter ≥ 1.")
     if v["theta"] > 90 or v.get("theta_min", 0) > 180:
         raise ValueError("Strävans lutning får vara högst 90° och minsta nodvinkeln högst 180°.")
-    if v["sigma_s_lim"] > _STAL[v["stal"]]:
-        raise ValueError("sigma_s_lim får inte överstiga f_yk.")
-    if v["b"] > v["b_tot"]:
-        raise ValueError("Snittbredden b får inte överstiga b_tot.")
     if v["n"] < 2 or v["s"] <= v["phi"]:
         raise ValueError("Ange minst två stänger per lager med c/c större än stångdiametern.")
     djup = v["h"] - v["d"]
@@ -180,14 +180,15 @@ _SYMBOLER = {
     "R_Ed": "R_{Ed}", "C_Ed": "C_{Ed}", "t": "t",
     "b_eff": "b_{eff}", "C_h": "C_h", "A_0": "A_0", "N_Ed": "N_{Ed}",
     "T_Ed": "T_{Ed}", "T_SLS": "T_{SLS}", "phi": r"\phi",
-    "n": "n", "lager": "m", "s": "s", "b": "b", "h": "h", "d": "d", "c": "c",
-    "w_max": "w_{max}", "b_sprick": "b_{sprick}", "b_tot": "b_{tot}",
-    "A_s_extra": "A_{s,extra}", "sigma_s_lim": r"\sigma_{s,lim}",
+    "n": "n", "lager": "m", "s": "s", "h": "h", "d": "d", "c": "c",
+    "w_max": "w_{max}", "b_sprick": "b",
     "gamma_c": r"\gamma_C", "gamma_s": r"\gamma_S", "alpha_cc": r"\alpha_{cc}",
 }
 
 
-def _post(namn, latex, value, unit, etikett, decimals=3):
+def _post(namn, latex, value, unit, etikett, decimals=None):
+    if decimals is None:
+        decimals = 0 if isinstance(value, (int, float)) and float(value).is_integer() else 3
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError(f"Ogiltigt numeriskt resultat för {namn}.")
     return {"namn": namn, "latex": latex, "value": value,
@@ -199,11 +200,41 @@ def _ekv(latex, etikett):
     return {"latex": latex, "etikett": etikett}
 
 
-def _kontroll(namn, etikett, last, grans):
+def _kontroll(namn, etikett, last, grans, enhet):
+    eta = _post("eta_" + namn, rf"\eta_{{{namn}}}", last / grans, "", etikett)
+    eta["jamforelse"] = [last, grans, enhet]
     return [
-        _post("eta_" + namn, rf"\eta_{{{namn}}}", last / grans, "", etikett),
+        eta,
         _post("status_" + namn, etikett, "Uppfyller" if last <= grans else "Uppfyller inte", "", etikett),
     ]
+
+
+def _oversikt(slut, v):
+    """En rad per kontroll. Avrunda endast visningen, aldrig kontrollvillkoret."""
+    data = {post["namn"]: post["value"] for post in slut}
+    rader = []
+    for post in slut:
+        if "jamforelse" not in post:
+            continue
+        krav, grans, enhet = post["jamforelse"]
+        antal = {"MPa": 2, "mm²": 1, "mm": 3}[enhet]
+        procent = 100 * post["value"]
+        andel = f"{procent:.1f}".replace(".", ",") + " %"
+        if procent > 100 and andel == "100,0 %":
+            andel = "> 100 %"
+        status = data[post["namn"].replace("eta_", "status_")]
+        def tal(x):
+            text = f"{x:.{antal}f}".replace(".", ",")
+            return text.rstrip("0").rstrip(",") if post["namn"] == "eta_phi" else text
+
+        rader.append([post["etikett"], tal(krav), tal(grans), enhet, andel, status])
+    noter = [f"Dragband: {v['n'] * v['lager']} st Ø{v['phi']:g}. Kraftkrav i ULS: minst {data['n_ULS']} st."]
+    if not v["ovre"]:
+        noter.append("Övre nod och horisontell sträva ej kontrollerade.")
+    noter.append("Minimiarmering och förankring verifieras separat.")
+    return {"headers": ["Kontroll", "Behov", "Gräns / valt", "Enhet", "Utnyttjande", "Status"],
+            "rows": rader, "notes": noter,
+            "highlight": [i for i, rad in enumerate(rader) if rad[-1] == "Uppfyller inte"]}
 
 
 def _nodtryck(v, fcd, nu, mellan, slut, ekv):
@@ -232,7 +263,7 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
     def tryck(key, label, kraft, area, gräns):
         sigma = 1000 * kraft / area
         mellan.append(_post("sigma_" + key, rf"\sigma_{{Ed,{key}}}", sigma, "MPa", label))
-        slut.extend(_kontroll(key, label, sigma, gräns))
+        slut.extend(_kontroll(key, label, sigma, gräns, "MPa"))
 
     def strava(key, label, kraft, area, tvardrag):
         med = tvardrag == "med"
@@ -266,53 +297,31 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
         slut.append(_post("status_ovre", "Övre nod och sträva", "Ej kontrollerade", "", "Valfri kontroll"))
 
 
-def _armering(v, fyk, fyd, fctm, mellan, slut, ekv):
+def _armering(v, fyd, mellan, slut, ekv):
     area = math.pi * v["phi"]**2 / 4
     As = v["n"] * v["lager"] * area
     krav = 1000 * v["T_Ed"] / fyd
-    total = As + v["A_s_extra"]
-    b, h = v["b_tot"], v["h"]
-    # Rektangulärt snitt i ren böjning före sprickbildning, EC2 7.3.2(2).
-    k = 1.0 - 0.35 * min(1.0, max(0.0, (h - 300) / 500))
-    Act = b * h / 2
-    min_langs = max(0.26 * fctm / fyk, 0.0013) * b * v["d"]
-    min_sprick = 0.4 * k * fctm * Act / v["sigma_s_lim"]
-    mellan.extend([
-        _post("A_phi", r"A_{\phi}", area, "mm²", "En stång"),
-        _post("A_ct", "A_{ct}", Act, "mm²", "Dragen betong före uppsprickning"),
-        _post("k", "k", k, "", "Egenspänningar, 7.3.2(2)"),
-        _post("k_c", "k_c", 0.4, "", "Ren böjning, 7.3.2(2)"),
-    ])
+    mellan.append(_post("A_phi", r"A_{\phi}", area, "mm²", "En stång"))
     slut.extend([
         _post("A_s_req", "A_{s,ULS}", krav, "mm²", "Erforderligt i valt band"),
         _post("n_ULS", "n_{ULS}", math.ceil(krav / area), "st", "Minst antal stänger totalt i bandet, enbart ULS", 0),
         _post("A_s", "A_s", As, "mm²", "Inlagt i valt band"),
-        *_kontroll("ULS", "Dragband ULS", krav, As),
-        _post("A_s_tot", "A_{s,tot}", total, "mm²", "Medräknad armering i hela snittet"),
-        _post("A_s_min", "A_{s,min,9}", min_langs, "mm²", "Minsta längsarmering (9.1N)"),
-        *_kontroll("min9", "Minsta längsarmering", min_langs, total),
-        _post("A_s_min_sprick", "A_{s,min,7}", min_sprick, "mm²", "Minsta sprickarmering (7.1)"),
-        *_kontroll("min7", "Minsta sprickarmering", min_sprick, total),
-        *_kontroll("phi", "Minsta stångdiameter 8 mm", 8, v["phi"]),
+        *_kontroll("ULS", "Dragband ULS", krav, As, "mm²"),
+        *_kontroll("phi", "Stångdiameter", 8, v["phi"], "mm"),
     ])
     ekv.extend([
         _ekv(r"A_\phi=\pi\phi^2/4,\quad A_s=nmA_\phi,\quad A_{s,ULS}=1000T_{Ed}/f_{yd}", "Dragband, 6.5.3"),
         _ekv(r"n_{ULS}=\lceil A_{s,ULS}/A_\phi\rceil,\quad \phi\ge 8\,\mathrm{mm}", "Antal och diameter, 9.8.1(3)"),
-        _ekv(r"A_{s,tot}=A_s+A_{s,extra}", "Verksam armering i hela snittet"),
-        _ekv(r"A_{s,min,9}=\max(0.26 f_{ctm}/f_{yk},0.0013)b_{tot}d", "Längsarmering (9.1N)"),
-        _ekv(r"k=1-0.35\min(1,\max(0,(h-300)/500))", "7.3.2(2), h i mm"),
-        _ekv(r"A_{ct}=b_{tot}h/2,\quad A_{s,min,7}=k_c k f_{ctm} A_{ct}/\sigma_{s,lim}", "Sprickarmering (7.1)"),
-        _ekv(r"A_{s,tot}\ge\max(A_{s,min,9},A_{s,min,7})", "Båda minimikraven"),
     ])
     return As
 
 
 def _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv):
-    b, d, h = v["b"], v["d"], v["h"]
+    d, h = v["d"], v["h"]
     phi, s, c = v["phi"], v["s"], v["c"]
-    bredd = v["n"] * s if v["bredd"] == "auto" else v["b_sprick"]
-    if not (v["n"] - 1) * s + phi <= bredd <= b:
-        raise ValueError("Verksam bredd för sprickor måste rymma stånggruppen och får inte överstiga b.")
+    b = v["n"] * s if v["bredd"] == "auto" else v["b_sprick"]
+    if b < (v["n"] - 1) * s + phi:
+        raise ValueError("Snittbredden måste rymma stånggruppen.")
     Es = 200000
     alpha = Es / Ecm
     # Positiv rot till bx²/2 = alpha As (d-x), utan subtraktion av närliggande tal.
@@ -320,7 +329,7 @@ def _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv):
     hc = min(2.5 * (h - d), (h - x) / 3, h / 2)
     if h - d > hc:
         raise ValueError("Armeringens tyngdpunkt ligger utanför den effektiva dragzonen.")
-    Ac = bredd * hc
+    Ac = b * hc
     rho = As / Ac
     if not 0 < rho < 1:
         raise ValueError("Kontrollera armeringens area och effektiv betongarea.")
@@ -333,7 +342,7 @@ def _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv):
         _post("E_s", "E_s", Es, "MPa", "Stålets elasticitetsmodul"),
         _post("alpha_e", r"\alpha_e", alpha, "", "Modulkvot utan krypning"),
         _post("x", "x", x, "mm", "Neutralaxel från tryckkant"),
-        _post("b_verksam", "b_{spr}", bredd, "mm", "Använd bredd för effektiv betongarea"),
+        _post("b_verksam", "b", b, "mm", "Gemensam bredd i böjsnittet"),
         _post("h_c_eff", "h_{c,eff}", hc, "mm", "Effektiv dragzonshöjd"),
         _post("A_c_eff", "A_{c,eff}", Ac, "mm²", "Effektiv betongarea"),
         _post("rho_eff", r"\rho_{p,eff}", rho, "", "Effektivt armeringsinnehåll", 6),
@@ -342,11 +351,12 @@ def _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv):
         _post("delta_eps", r"\Delta\varepsilon", delta, "", "Töjningsskillnad", 8),
         _post("s_grans", "s_{lim}", grans, "mm", "Gräns för (7.11)"),
     ])
+    if v["bredd"] == "auto":
+        ekv.append(_ekv(r"b=ns", "Antagen remsbredd för hela böjsnittet"))
     ekv.extend([
         _ekv(r"\alpha_e=E_s/E_{cm},\quad bx^2/2=\alpha_e A_s(d-x)", "Sprucket böjsnitt"),
-        _ekv(r"b_{spr}=ns" if v["bredd"] == "auto" else "b_{spr}=b_{sprick}", "Antagen bredd"),
         _ekv(r"h_{c,eff}=\min(2.5(h-d),(h-x)/3,h/2)", "Effektiv höjd, 7.3.2(3)"),
-        _ekv(r"A_{c,eff}=b_{spr}h_{c,eff},\quad \rho_{p,eff}=A_s/A_{c,eff}", "Slakarmering (7.10)"),
+        _ekv(r"A_{c,eff}=b h_{c,eff},\quad \rho_{p,eff}=A_s/A_{c,eff}", "Slakarmering (7.10)"),
         _ekv(r"\sigma_s=1000T_{SLS}/A_s", "Dragbandets stålspänning"),
         _ekv(r"\Delta\varepsilon=\frac{\max(\sigma_s-k_t f_{ctm}(1/\rho_{p,eff}+\alpha_e),0.6\sigma_s)}{E_s}", "Töjningsskillnad (7.9)"),
         _ekv(r"s_{lim}=5(c+\phi/2)", "Stångavstånd, 7.3.4(3)"),
@@ -373,7 +383,7 @@ def _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv):
     mellan.append(_post("s_r_max", "s_{r,max}", sr, "mm", "Sprickavstånd (7.11)" if s <= grans else "Sprickavstånd (7.14)"))
     slut.extend([
         _post("w_k", "w_k", wk, "mm", "Beräknad sprickbredd" if s <= grans else "Övre gräns för sprickbredd", 4),
-        *_kontroll("w", "Sprickbredd i dragband", wk, v["w_max"]),
+        *_kontroll("w", "Sprickbredd SLS" if s <= grans else "Sprickbredd SLS, övre gräns", wk, v["w_max"], "mm"),
     ])
     ekv.append(_ekv(r"w_k=s_{r,max}\Delta\varepsilon\le w_{max}", "Sprickbredd (7.8)"))
 
@@ -393,10 +403,11 @@ def Palfundament_kontroll(px):
     Konstant tvärsnitt antas i fält: A_str = a_0 (a_0 sin θ + u cos θ)
     och A_str_h = b_eff t. Areorna redovisas under Delresultat.
     T_Ed och T_SLS är separata dragkrafter i samma band. Ange phi, n
-    per lager, lager (1), s, b, d, h, c och w_max. bredd='auto' antar
-    n*s för A_c,eff, 'manuell' kräver b_sprick. b används för neutralaxeln.
-    Minimireglerna avser b_tot och samma d. Ange sigma_s_lim enligt (7.1)
-    samt ev. A_s_extra (0) i hela snittet utöver bandet.
+    per lager, lager (1), s, d, h, c och w_max. bredd='auto' antar
+    b=n*s för hela böjsnittet, 'manuell' kräver b_sprick. Samma b
+    används för neutralaxeln och effektiv dragzon. Kontrollera att remsan ryms.
+    Slutresultatet sammanfattar kontrollerna i en tabell. Minimiarmering
+    i hela snittet ingår inte. Minsta stångdiameter kontrolleras separat.
     Inställningar: gamma_c=1.5, gamma_s=1.15, alpha_cc=1, vidhaftning='god'
     eller 'slat', varaktighet='lang' eller 'kort', sprickregel='EKS12'
     eller 'EC2' (avser endast k3 i 7.3.4).
@@ -429,7 +440,7 @@ def Palfundament_kontroll(px):
     ]
     slut = []
     _nodtryck(v, fcd, nu, mellan, slut, ekv)
-    As = _armering(v, fyk, fyd, fctm, mellan, slut, ekv)
+    As = _armering(v, fyd, mellan, slut, ekv)
     _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv)
     metod = [
         {"rubrik": "Modell", "text": (
@@ -446,15 +457,15 @@ def Palfundament_kontroll(px):
             "Verifiera att arean är verksam längs hela strävan. Fältkontrollen görs utan nodhöjning."
         )},
         {"rubrik": "Dragband", "text": (
-            "Minimikraven jämförs med verksam armering över hela det rektangulära snittet i vald riktning. "
-            "Ren böjning före uppsprickning, k enligt EC2 7.3.2(2), effektiv draghållfasthet lika med fctm. "
+            "Minimiarmering i hela snittet kontrolleras inte. "
             "C-byglar med tillräckliga skänklar förutsätts. Förankring enligt 8.4 och 9.8.1, "
             "spjälkning, armeringens placering och övrig detaljutformning verifieras separat."
         )},
         {"rubrik": "Sprickbredd endast för dragband", "text": (
             "Lastorsakad sprickbildning, sprucket enkelarmerat böjsnitt utan normalkraft. "
             "Ingen krypreduktion. Lika lager samlas i tyngdpunkten och antas verka inom effektiv dragzon. "
-            "Kontrollera stånglägen och verksam bredd i plan. Förslaget n gånger c/c är ett modellantagande. "
+            "Samma remsbredd används för tryck- och dragzon. Kontrollera utbredningen i plan. "
+            "Förslaget n gånger c/c är ett modellantagande. "
             "EC2:s rekommenderade koefficienter används om inte annat anges. Valet EKS 12 avser endast "
             "sprickavstånd. Kontrollera tillämplig nationell bilaga. Resultaten avser enskilda kontroller."
         )},
@@ -463,7 +474,7 @@ def Palfundament_kontroll(px):
         "metodbeskrivning": {"title": "Metodbeskrivning", "items": metod},
         "indata": {"title": "Indata", "items": indata},
         "delresultat": {"title": "Delresultat", "items": mellan},
-        "slutresultat": {"title": "Slutresultat", "items": slut},
+        "slutresultat": {"title": "Slutresultat", "items": slut, "table": _oversikt(slut, v)},
         "ekvationer": {"title": "Ekvationer", "items": ekv},
     }
 
@@ -471,7 +482,9 @@ def Palfundament_kontroll(px):
 Palfundament_kontroll.panel_schema = {
     "title": "Pålfundament: nodtryck, strävor och dragbandsarmering",
     "px": _PX,
-    "preserve_state_fields": list(_ALDRE_AREOR.values()),
+    "preserve_state_fields": [*_ALDRE_AREOR.values(), "b", *_MINIMI],
+    "blocks": {"ID": {"visa": False, "rader": 40}, "DR": {"visa": False, "rader": 50},
+               "EKV": {"visa": False, "rader": 35}, "SR": {"visa": True, "rader": 30}},
     "fields": [_panel_falt(f) for f in _FALT],
     "sections": [
         {"title": "Indata", "collapsible": True, "collapsed": False, "columns": 1,

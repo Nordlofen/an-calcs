@@ -21,8 +21,8 @@ from an_print.calcblock import CalcBlock
 FALL = dict(
     betong="C40/50", stal="B500B", nodtyp="CCT", a_0=270, u=80,
     theta=56.31, theta_min=56.31, R_Ed=1200, C_Ed=1442.22, tvardrag="med",
-    T_Ed=800, T_SLS=560, phi=20, n=8, s=100, b=800, h=1000, d=920,
-    c=70, w_max=0.2, b_tot=800, sigma_s_lim=200,
+    T_Ed=800, T_SLS=560, phi=20, n=8, s=100, h=1000, d=920,
+    c=70, w_max=0.2,
 )
 OVRE = dict(ovre=True, t=150, b_eff=500, C_h=800, A_0=250000, N_Ed=2400,
             tvardrag_h="utan")
@@ -56,20 +56,19 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(r["eta_hor"], 0.4)
         self.assertNotIn("sigma_0", resultat(N_Ed=float("nan")))
 
-    def test_hela_snittet_och_valt_band(self):
+    def test_resultattabell_och_valt_band(self):
         r = resultat()
         self.assertAlmostEqual(r["A_s_req"], 1840)
         self.assertEqual(r["n_ULS"], 6)
         self.assertAlmostEqual(r["A_s"], 800 * math.pi)
-        self.assertAlmostEqual(r["A_s_min"], 1342.89608, 4)
-        self.assertAlmostEqual(r["A_s_min_sprick"], 1824.58707, 4)
-        stort = resultat(b_tot=1600, A_s_extra=1300)
-        self.assertAlmostEqual(stort["A_s_min"], 2 * r["A_s_min"])
-        self.assertEqual(resultat(b_tot=1600)["status_min7"], "Uppfyller inte")
-        self.assertEqual(stort["status_min7"], "Uppfyller")
-        self.assertEqual(stort["w_k"], r["w_k"])
-        self.assertEqual(resultat(h=550, d=470)["k"], 0.825)
-        self.assertEqual(resultat(h=300, d=250, c=40)["k"], 1)
+        self.assertNotIn("A_s_min", r)
+        self.assertNotIn("status_min7", r)
+        tabell = Palfundament_kontroll(FALL)["slutresultat"]["table"]
+        self.assertEqual(len(tabell["rows"]), 6)
+        self.assertEqual(tabell["highlight"], [2, 5])
+        self.assertEqual(tabell["rows"][2][-1], "Uppfyller inte")
+        self.assertIn("Minimiarmering", tabell["notes"][-1])
+        self.assertEqual(len(Palfundament_kontroll({**FALL, **OVRE})["slutresultat"]["table"]["rows"]), 9)
 
     def test_sprickbredd_endast_dragband(self):
         r = resultat()
@@ -89,7 +88,12 @@ class TestKontroll(unittest.TestCase):
         r = resultat(n=4, lager=2, d=900)
         self.assertEqual(r["b_verksam"], 400)
         self.assertEqual(r["A_s"], resultat()["A_s"])
-        self.assertEqual(resultat(n=4, bredd="manuell", b_sprick=500)["b_verksam"], 500)
+        manuellt = resultat(n=4, lager=2, d=900, bredd="manuell", b_sprick=500)
+        self.assertLess(manuellt["x"], r["x"])
+        for fall, b in ((r, 400), (manuellt, 500)):
+            self.assertEqual(fall["b_verksam"], b)
+            self.assertAlmostEqual(b * fall["x"]**2 / 2, fall["alpha_e"] * fall["A_s"] * (900 - fall["x"]))
+            self.assertAlmostEqual(fall["A_c_eff"], b * fall["h_c_eff"])
         self.assertIn("k_3", resultat(s=400, n=2))
         glest = resultat(s=401, n=2, bredd="manuell", b_sprick=800)
         self.assertNotIn("k_3", glest)
@@ -97,8 +101,8 @@ class TestKontroll(unittest.TestCase):
 
     def test_ogiltiga_indata(self):
         for andra in (dict(theta=""), dict(theta_min=None), dict(u=0), dict(tvardrag=""),
-                      dict(n=3.5), dict(s=101), dict(lager=0), dict(ovre=True),
-                      dict(sigma_s_lim=501), dict(bredd="manuell", b_sprick=600),
+                      dict(n=3.5), dict(s=20), dict(lager=0), dict(ovre=True),
+                      dict(bredd="manuell", b_sprick=600),
                       dict(T_SLS=math.inf), dict(nodtyp=""), dict(d=980), dict(d=890), dict(kryptal=2)):
             with self.subTest(andra=andra), self.assertRaises(ValueError):
                 resultat(**andra)
@@ -129,7 +133,9 @@ class TestKontroll(unittest.TestCase):
                 self.assertIn("<svg ", label)
                 self.assertIn("Flaskformad", label)
             grupper = panel.schema["sections"][0]["sections"]
-            self.assertEqual(len(grupper), 6)
+            self.assertEqual(len(grupper), 5)
+            self.assertTrue({"b", "b_tot", "A_s_extra", "sigma_s_lim"}.isdisjoint(w))
+            self.assertEqual([k for k, block in panel._block_widgets.items() if block["visa"].value], ["SR"])
             for grupp in grupper:
                 self.assertEqual(panel._sections[grupp["title"]].selected_index, 0)
             panel._sections["Material"].selected_index = None
@@ -148,12 +154,14 @@ class TestKontroll(unittest.TestCase):
             w["lager"].value = 2
             w["d"].value = 900
             self.assertIn("400 mm", plan.value)
+            self.assertIn("b = 400 mm", snitt.value)
             self.assertEqual(snitt.value.count("<circle "), 8)
             for widget in (undre, ovre, plan, snitt):
                 self.assertIsNotNone(ET.fromstring(widget.value).find("{*}svg"))
             w["bredd"].value = "manuell"
             w["b_sprick"].value = 500
             self.assertIn("500 mm", plan.value)
+            self.assertIn("b = 500 mm", snitt.value)
             w["theta"].value = "fel"
             self.assertIn('role="status"', undre.value)
             w["theta"].value = "60"
@@ -178,6 +186,11 @@ class TestKontroll(unittest.TestCase):
             panel._sections["Övre nod och horisontell sträva"].selected_index = None
             self.assertEqual(panel.calculate(), Palfundament_kontroll({**FALL, **OVRE}))
             gammal = panel.to_px()
+            px = panel.schema["px"]
+            gammal[px.index("gamma_c"):px.index("gamma_c")] = [800, 0, 200]
+            gammal.insert(px.index("h"), 800)
+            with self.assertWarnsRegex(UserWarning, "ignoreras"):
+                self.assertEqual(Palfundament_kontroll(gammal), Palfundament_kontroll(panel.to_px()))
             gammal.insert(10, 90000)
             gammal.insert(18, 60000)
             with self.assertWarnsRegex(UserWarning, "ignoreras"):
@@ -185,7 +198,8 @@ class TestKontroll(unittest.TestCase):
             self.assertIsInstance(panel.cb, CalcBlock)
             for render in (panel.cb.MB, panel.cb.ID, panel.cb.DR, panel.cb.EKV, panel.cb.SR):
                 render()
-            self.assertIn("w_k", panel.cb.latex_sr)
+            self.assertIn("Sprickbredd SLS", panel.cb.latex_sr)
+            self.assertIn("<table", panel.cb.html_sr)
             w["bredd"].value = "manuell"
             w["b_sprick"].value = 750
             w["ovre"].value = False

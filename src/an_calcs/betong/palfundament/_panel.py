@@ -66,8 +66,7 @@ _KORT = {
     "C_Ed": "Diagonalens tryckkraft", "tvardrag": "Spänningstillstånd",
     "tvardrag_h": "Spänningstillstånd",
     "T_SLS": "Dragkraft SLS", "n": "Stänger per lager", "lager": "Antal lager",
-    "s": "Centrumavstånd", "d": "Effektiv höjd", "bredd": "Verksam bredd",
-    "b_tot": "Total snittbredd", "sigma_s_lim": "Stålspänning vid uppsprickning",
+    "s": "Centrumavstånd", "d": "Effektiv höjd",
 }
 
 _TVARDRAG = (
@@ -103,24 +102,21 @@ _TIPS = {
     "t": "Hela tryckzonens höjd, inte avståndet till nodcentrum.",
     "b_eff": "Bredd tvärs den horisontella strävan i plan. Arean är bredden gånger t.",
     "T_SLS": "Ange kraften i samma dragband vid brukslast. Den används för sprickbredden.",
-    "b": "Bredd för neutralaxeln. Dragzonens bredd väljs separat.",
-    "bredd": "Förslaget n × s avser ett lager, oavsett antal lager.",
-    "b_tot": "Hela snittets bredd, även utanför dragbandet.",
+    "bredd": "Modellantagande: antal stänger per lager gånger c/c. Samma b används för neutralaxeln och den effektiva dragzonen.",
 }
 
 _FIGURER = {
     "Undre nod och diagonal": ("undre", ["a_0", "u", "theta", "nodtyp"]),
     "Övre nod och horisontell sträva": ("ovre", ["t", "b_eff"]),
     "Dragband i vald riktning": ("plan", ["n", "s", "phi", "lager", "bredd", "b_sprick"]),
-    "Sprickbredd i rektangulärt böjsnitt": ("snitt", ["n", "s", "phi", "lager", "b", "h", "c", "d"]),
+    "Sprickbredd i rektangulärt böjsnitt": ("snitt", ["n", "s", "phi", "lager", "bredd", "b_sprick", "h", "c", "d"]),
 }
 _SAMMANFATTNING = {
     "Material": ["betong", "stal"],
     "Undre nod och diagonal": ["nodtyp", "a_0", "R_Ed"],
     "Övre nod och horisontell sträva": ["t", "b_eff", "C_h"],
     "Dragband i vald riktning": ["n", "phi", "T_Ed"],
-    "Sprickbredd i rektangulärt böjsnitt": ["b", "h", "w_max"],
-    "Minimiarmering i hela snittet": ["b_tot", "sigma_s_lim"],
+    "Sprickbredd i rektangulärt böjsnitt": ["bredd", "b_sprick", "h", "w_max"],
 }
 
 

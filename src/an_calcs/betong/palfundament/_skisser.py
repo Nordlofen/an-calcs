@@ -172,7 +172,8 @@ def plan(v):
 
 def snitt(v):
     n, m, s, phi = _stanger(v)
-    b, h, c, d = (_tal(v, k) for k in ("b", "h", "c", "d"))
+    b = n*s if v["bredd"] == "auto" else _tal(v, "b_sprick")
+    h, c, d = (_tal(v, k) for k in ("h", "c", "d"))
     if d >= h or c+phi >= h or (n-1)*s+phi > b:
         raise ValueError("Kontrollera b, h, c, d och stånggruppens bredd.")
     # Principsektion: separata skalor i sid- och höjdled för läsbara mått.

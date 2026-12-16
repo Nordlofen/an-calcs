@@ -151,7 +151,7 @@ from an_print import Panel
 panel = Panel(Palfundament_kontroll, key="Pålrad 1")
 ```
 
-De sex avsnitten under **Indata** kan fällas ihop var för sig utan att
+De fem avsnitten under **Indata** kan fällas ihop var för sig utan att
 kontrollerna stängs av. På breda skärmar visas upp till tre fält i bredd
 intill principskisserna. Skisserna följer inmatningen men är inte skalenliga.
 Den övre nodens skiss visas när du aktiverar kontrollen med kryssrutan.
@@ -159,9 +159,10 @@ Den övre nodens skiss visas när du aktiverar kontrollen med kryssrutan.
 Punktunderstrukna etiketter visar en kort förklaring vid hovring eller
 tangentbordsfokus med uppdaterat `an-print`. Skisserna vid spänningstillstånd
 är exempel. Bedöm tvärspänning och sprickbildning, inte enbart strävans form.
-Välj nodtyp och spänningstillstånd. Ange verkliga vinklar och
-tillåten stålspänning vid uppsprickning. Nollvärden i dessa
-obligatoriska mått är inte giltiga. Övriga visade förval är exempel.
+Välj nodtyp och spänningstillstånd. Ange verkliga vinklar.
+Nya fall visar endast **Slutresultat** som förval. Under **Redovisning**
+kan du visa indata, delresultat, metod och ekvationer. Sparade fall behåller
+tidigare visningsval. Resultattabellen kräver uppdaterat `an-print`.
 Direktanrop med samma beräkningsgång (exempel, inte verifierad dimensionering):
 
 ```python
@@ -170,8 +171,7 @@ px = dict(
     a_0=270, u=80, theta=56.31, theta_min=56.31,
     R_Ed=1200, C_Ed=1442.22, tvardrag="med",
     T_Ed=800, T_SLS=560, phi=20, n=8, lager=1, s=100,
-    b=800, h=1000, d=920, c=70, w_max=0.2, bredd="auto",
-    b_tot=800, A_s_extra=0, sigma_s_lim=200,
+    h=1000, d=920, c=70, w_max=0.2, bredd="auto",
 )
 details = Palfundament_kontroll(px)
 ```
@@ -195,14 +195,15 @@ samma lastfall per gränstillstånd och att dragbandets SLS-modell är motiverad
 - **Dragband:** 6.5.3 och 9.8.1. `n` är antal verksamma stångsnitt per
   likadant lager i vald riktning. `n_ULS` är antal för kraftkravet, inte
   en färdig armeringslösning. Förankring och detaljutformning verifieras separat.
-- **Minimiarmering:** (9.1N) och (7.1) jämförs separat med bandets area
-  plus `A_s_extra` i hela det rektangulära snittet med bredd `b_tot`.
-  Ren böjning, samma effektiva höjd, dragzon före uppsprickning halva höjden.
-  Ange `sigma_s_lim` enligt 7.3.2(2), inte stålspänningen från brukslasten.
+- **Minimiarmering** i hela snittet verifieras separat. Kontrollen av
+  stångdiameter för valt dragband finns kvar.
 - **Sprickbredd endast för valt dragband:** 7.3.4. Sprucket böjsnitt med
-  bredd `b`, tyngdpunkt på djup `d`, ingen krypreduktion. För effektiv
-  betongarea föreslås `n*s` (modellantagande) eller `bredd="manuell"` med
-  `b_sprick`. Bedöm utbredning och lager i verklig dragzon. `c` mäts till
+  samma bredd i tryckzon, neutralaxelberäkning och effektiv dragzon.
+  Förvalet är `n*s` per lager (modellantagande, inte en EC2-regel).
+  Med `bredd="manuell"` styr `b_sprick` hela böjsnittet.
+  Tidigare separat `b` används inte längre, vilket kan ändra resultaten.
+  Kontrollera remsans utbredning i plan. Tyngdpunkten ligger på djup `d`,
+  ingen krypreduktion ingår. `c` mäts till
   yttersta dragjärnets yta. Över gränsavståndet i (7.11) används (7.14).
   EC2:s rekommenderade värden och analytiska uttryck i tabell 3.1 används.
   `sprickregel="EKS12"` (förval) använder 7ϕ enligt EKS 12 avd. D 22 §
