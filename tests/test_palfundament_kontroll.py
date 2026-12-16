@@ -20,7 +20,7 @@ from an_print.calcblock import CalcBlock
 
 FALL = dict(
     betong="C40/50", stal="B500B", nodtyp="CCT", a_0=270, u=80,
-    theta=56.31, theta_min=56.31, R_Ed=1200, C_Ed=1442.22, tvardrag="med",
+    theta=56.31, theta_min=56.31, R_Ed=1200, C_Ed=1442.22,
     T_Ed=800, T_SLS=560, phi=20, n=8, s=100, h=1000, d=920,
     c=70, w_max=0.2,
 )
@@ -41,12 +41,12 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(r["a_2"], 270 * math.sin(math.radians(49.44)) + 80 * math.cos(math.radians(49.44)))
         self.assertAlmostEqual(r["sigma_1"], 1200000 / 270**2)
         self.assertAlmostEqual(r["sigma_Rd"], 20.944)
-        self.assertAlmostEqual(r["sigma_Rd_diag"], 13.44)
-        self.assertEqual(r["status_diag"], "Uppfyller inte")
+        self.assertAlmostEqual(r["sigma_2"], 1442220 / (270 * r["a_2"]))
+        self.assertTrue({"A_str", "sigma_Rd_diag", "sigma_diag", "eta_diag", "status_diag"}.isdisjoint(r))
         self.assertEqual(resultat(theta_min=54.999)["k_0"], 1)
         self.assertEqual(resultat(nodtyp="CCC", theta_min=70)["k_0"], 1)
         self.assertEqual(resultat(nodtyp="CTT")["k_i"], 0.75)
-        self.assertEqual(resultat(tvardrag="utan")["status_diag"], "Uppfyller")
+        self.assertEqual(resultat(C_Ed=1800)["status_2"], "Uppfyller inte")
 
     def test_ovre_utan_vinkelhojning(self):
         r = resultat(**OVRE)
@@ -54,6 +54,7 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(r["sigma_h"], 800000 / 75000)
         self.assertAlmostEqual(r["sigma_0"], 9.6)
         self.assertAlmostEqual(r["eta_hor"], 0.4)
+        self.assertAlmostEqual(resultat(**dict(OVRE, tvardrag_h="med"))["sigma_Rd_hor"], 13.44)
         self.assertNotIn("sigma_0", resultat(N_Ed=float("nan")))
 
     def test_resultattabell_och_valt_band(self):
@@ -64,11 +65,12 @@ class TestKontroll(unittest.TestCase):
         self.assertNotIn("A_s_min", r)
         self.assertNotIn("status_min7", r)
         tabell = Palfundament_kontroll(FALL)["slutresultat"]["table"]
-        self.assertEqual(len(tabell["rows"]), 6)
-        self.assertEqual(tabell["highlight"], [2, 5])
-        self.assertEqual(tabell["rows"][2][-1], "Uppfyller inte")
+        self.assertEqual(len(tabell["rows"]), 5)
+        self.assertEqual(tabell["highlight"], [4])
+        self.assertEqual(tabell["rows"][4][-1], "Uppfyller inte")
+        self.assertIn("Diagonalen kontrolleras endast vid pålnoden.", tabell["notes"])
         self.assertIn("Minimiarmering", tabell["notes"][-1])
-        self.assertEqual(len(Palfundament_kontroll({**FALL, **OVRE})["slutresultat"]["table"]["rows"]), 9)
+        self.assertEqual(len(Palfundament_kontroll({**FALL, **OVRE})["slutresultat"]["table"]["rows"]), 8)
 
     def test_sprickbredd_endast_dragband(self):
         r = resultat()
@@ -80,7 +82,7 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(r["w_k"], 0.23826976)
         self.assertEqual(r["status_w"], "Uppfyller inte")
         self.assertEqual(resultat(T_SLS=0)["w_k"], 0)
-        self.assertEqual(resultat(u=120, tvardrag="utan", **OVRE)["w_k"], r["w_k"])
+        self.assertEqual(resultat(u=120, **OVRE)["w_k"], r["w_k"])
         self.assertAlmostEqual(resultat(sprickregel="EC2")["s_r_max"], r["s_r_max"] + 98)
         self.assertGreater(resultat(T_SLS=800)["delta_eps"], resultat(T_SLS=800, varaktighet="kort")["delta_eps"])
 
@@ -100,23 +102,23 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(glest["s_r_max"], 1.3 * (1000 - glest["x"]))
 
     def test_ogiltiga_indata(self):
-        for andra in (dict(theta=""), dict(theta_min=None), dict(u=0), dict(tvardrag=""),
+        for andra in (dict(theta=""), dict(theta_min=None), dict(u=0), dict(OVRE, tvardrag_h=""),
                       dict(n=3.5), dict(s=20), dict(lager=0), dict(ovre=True),
                       dict(bredd="manuell", b_sprick=600),
                       dict(T_SLS=math.inf), dict(nodtyp=""), dict(d=980), dict(d=890), dict(kryptal=2)):
             with self.subTest(andra=andra), self.assertRaises(ValueError):
                 resultat(**andra)
 
-    def test_konstant_stravarea(self):
+    def test_nodarea_och_horisontell_stravarea(self):
         px = {**FALL, **OVRE, "theta": 30, "u": 100}
         details = Palfundament_kontroll(px)
         self.assertTrue({"A_str", "A_str_h"}.isdisjoint(i["namn"] for i in details["indata"]["items"]))
         dr = {i["namn"]: i["value"] for i in details["delresultat"]["items"]}
-        self.assertAlmostEqual(dr["A_str"], 270 * (135 + 50 * math.sqrt(3)))
+        self.assertAlmostEqual(dr["A_2"], 270 * (135 + 50 * math.sqrt(3)))
         self.assertEqual(dr["A_str_h"], 75000)
-        self.assertEqual(dr["sigma_diag"], dr["sigma_2"])
         self.assertEqual(dr["sigma_hor"], dr["sigma_h"])
-        self.assertNotEqual(dr["sigma_Rd_diag"], dr["sigma_Rd"])
+        self.assertNotIn("A_str", dr)
+        self.assertNotIn("A_{str}", str(details["ekvationer"]))
         self.assertNotIn("A_str_h", resultat())
         with self.assertWarnsRegex(UserWarning, "ignoreras"):
             self.assertEqual(Palfundament_kontroll(dict(px, A_str=90000, A_str_h=60000)), details)
@@ -125,13 +127,12 @@ class TestKontroll(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
             panel = Panel(Palfundament_kontroll, key="skisser", state_file=pathlib.Path(td) / "fall.json")
             w = panel._field_widgets
-            self.assertTrue({"A_str", "A_str_h"}.isdisjoint(w))
-            for key in ("tvardrag", "tvardrag_h"):
-                label = panel._field_rows[key].children[0].value
-                self.assertIn("(6.55)", label)
-                self.assertIn("(6.56)", label)
-                self.assertIn("<svg ", label)
-                self.assertIn("Flaskformad", label)
+            self.assertTrue({"tvardrag", "A_str", "A_str_h"}.isdisjoint(w))
+            label = panel._field_rows["tvardrag_h"].children[0].value
+            self.assertIn("(6.55)", label)
+            self.assertIn("(6.56)", label)
+            self.assertIn("<svg ", label)
+            self.assertIn("Flaskformad", label)
             grupper = panel.schema["sections"][0]["sections"]
             self.assertEqual(len(grupper), 5)
             self.assertTrue({"b", "b_tot", "A_s_extra", "sigma_s_lim"}.isdisjoint(w))
@@ -186,7 +187,11 @@ class TestKontroll(unittest.TestCase):
             panel._sections["Övre nod och horisontell sträva"].selected_index = None
             self.assertEqual(panel.calculate(), Palfundament_kontroll({**FALL, **OVRE}))
             gammal = panel.to_px()
-            px = panel.schema["px"]
+            px = panel.schema["px"].copy()
+            gammal.insert(9, "med")
+            px.insert(9, "tvardrag")
+            with self.assertWarnsRegex(UserWarning, "tvardrag"):
+                self.assertEqual(Palfundament_kontroll(gammal), Palfundament_kontroll(panel.to_px()))
             gammal[px.index("gamma_c"):px.index("gamma_c")] = [800, 0, 200]
             gammal.insert(px.index("h"), 800)
             with self.assertWarnsRegex(UserWarning, "ignoreras"):
@@ -199,6 +204,12 @@ class TestKontroll(unittest.TestCase):
             for render in (panel.cb.MB, panel.cb.ID, panel.cb.DR, panel.cb.EKV, panel.cb.SR):
                 render()
             self.assertIn("Sprickbredd SLS", panel.cb.latex_sr)
+            self.assertIn(r"\sigma_{Ed,2}", panel.cb.latex_sr)
+            self.assertNotIn(r"\sigma_{Ed,diag}", panel.cb.latex_sr)
+            self.assertNotIn("Diagonal i fält", panel.cb.html_sr)
+            self.assertIn(r"\textbf{Uppfyller inte}", panel.cb.latex_sr)
+            self.assertIn(r"w_k = ", panel.cb.latex_sr)
+            self.assertIn(r"\eta =", panel.cb.latex_sr)
             self.assertIn("<table", panel.cb.html_sr)
             w["bredd"].value = "manuell"
             w["b_sprick"].value = 750

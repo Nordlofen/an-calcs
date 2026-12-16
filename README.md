@@ -159,17 +159,18 @@ Den övre nodens skiss visas när du aktiverar kontrollen med kryssrutan.
 Punktunderstrukna etiketter visar en kort förklaring vid hovring eller
 tangentbordsfokus med uppdaterat `an-print`. Skisserna vid spänningstillstånd
 är exempel. Bedöm tvärspänning och sprickbildning, inte enbart strävans form.
-Välj nodtyp och spänningstillstånd. Ange verkliga vinklar.
+Välj nodtyp och ange verkliga vinklar. Spänningstillstånd väljs bara för den horisontella strävan.
 Nya fall visar endast **Slutresultat** som förval. Under **Redovisning**
 kan du visa indata, delresultat, metod och ekvationer. Sparade fall behåller
-tidigare visningsval. Resultattabellen kräver uppdaterat `an-print`.
+tidigare visningsval. Med uppdaterat `an-print` visas varje kontroll på en
+egen LaTeX-rad i notebooken. HTML-exporten behåller resultattabellen.
 Direktanrop med samma beräkningsgång (exempel, inte verifierad dimensionering):
 
 ```python
 px = dict(
     betong="C40/50", stal="B500B", nodtyp="CCT",
     a_0=270, u=80, theta=56.31, theta_min=56.31,
-    R_Ed=1200, C_Ed=1442.22, tvardrag="med",
+    R_Ed=1200, C_Ed=1442.22,
     T_Ed=800, T_SLS=560, phi=20, n=8, lager=1, s=100,
     h=1000, d=920, c=70, w_max=0.2, bredd="auto",
 )
@@ -185,13 +186,12 @@ samma lastfall per gränstillstånd och att dragbandets SLS-modell är motiverad
   `theta` är diagonalens lutning. `theta_min` är minsta lokala vinkel mot
   dragband i CCT eller CTT. Endast nodgränsen för dessa två fall höjs 10 %
   vid minst 55°. Välj nodtyp och motivera effektiv rektangel i strävans plan.
-  Modellen antar konstant tvärsnitt: `A_str = a_0 (a_0 sin θ + u cos θ)`
-  och `A_str_h = b_eff t`. Båda är delresultat. Bedöm om hela arean är
-  verksam längs respektive sträva. Äldre manuella areor används inte vid
-  omräkning, vilket kan ändra resultaten för sparade fall.
-  `tvardrag="med"` avser sprucken tryckzon med tvärdrag, `"utan"` frånvaro
-  av tvärdrag. För övre CCC-kontroll ange även `ovre=True`, `t`, `b_eff`,
-  `C_h`, `A_0`, `N_Ed` och `tvardrag_h`.
+  Diagonalen kontrolleras endast vid pålnoden med `A_2 = a_0 (a_0 sin θ + u cos θ)`,
+  inte i fält. Äldre `tvardrag`, `A_str` och `A_str_h` ignoreras vid omräkning.
+  För övre CCC-nod och horisontell sträva ange även `ovre=True`, `t`, `b_eff`,
+  `C_h`, `A_0`, `N_Ed` och `tvardrag_h` (`"med"` för sprucken tryckzon med
+  tvärdrag, `"utan"` för tryck eller noll tvärspänning). Bedöm om arean
+  `A_str_h = b_eff t` är verksam längs hela den horisontella strävan.
 - **Dragband:** 6.5.3 och 9.8.1. `n` är antal verksamma stångsnitt per
   likadant lager i vald riktning. `n_ULS` är antal för kraftkravet, inte
   en färdig armeringslösning. Förankring och detaljutformning verifieras separat.

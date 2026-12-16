@@ -63,7 +63,7 @@ _STIL = """
 
 _KORT = {
     "theta": "Lutning mot horisontalplan", "theta_min": "Minsta vinkel mot dragband",
-    "C_Ed": "Diagonalens tryckkraft", "tvardrag": "Spänningstillstånd",
+    "C_Ed": "Diagonalens tryckkraft",
     "tvardrag_h": "Spänningstillstånd",
     "T_SLS": "Dragkraft SLS", "n": "Stänger per lager", "lager": "Antal lager",
     "s": "Centrumavstånd", "d": "Effektiv höjd",
@@ -93,11 +93,10 @@ _STRAVSKISS = """
   </g>
 </svg>""".strip()
 _TIPS = {
-    "tvardrag": _TVARDRAG,
     "tvardrag_h": _TVARDRAG,
     "nodtyp": "I hur många riktningar förankras dragband i noden?\nCCC: ingen. CCT: en. CTT: flera.",
     "u": "Om dragbandet ligger mitt i noden är u dubbla avståndet från påltopp till dragbandets centrum.",
-    "theta": "Mät från horisontalplanet till strävan, inte från dragbandet. Vinkeln används för att beräkna strävans area.",
+    "theta": "Mät från horisontalplanet till strävan, inte från dragbandet. Vinkeln används för att beräkna diagonalens nodarea.",
     "theta_min": "Finns flera dragband i noden? Ange den minsta vinkeln mellan strävan och något av dem.",
     "t": "Hela tryckzonens höjd, inte avståndet till nodcentrum.",
     "b_eff": "Bredd tvärs den horisontella strävan i plan. Arean är bredden gånger t.",
@@ -131,7 +130,7 @@ def _panel_falt(f):
     falt = dict(f, symbol=symbol, display_label=_KORT.get(f["name"], f["label"]))
     if f["name"] in _TIPS:
         falt["tooltip"] = _TIPS[f["name"]]
-    if f["name"] in ("tvardrag", "tvardrag_h"):
+    if f["name"] == "tvardrag_h":
         falt["tooltip_svg"] = _STRAVSKISS
         falt["options"] = [dict(o, label="Med tvärdrag (6.56)") if o["value"] == "med" else o
                            for o in f["options"]]
