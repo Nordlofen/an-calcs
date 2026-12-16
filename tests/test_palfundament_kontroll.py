@@ -35,6 +35,60 @@ def resultat(**andra):
 
 
 class TestKontroll(unittest.TestCase):
+    def test_tvapalar_nod_och_dragband(self):
+        # Tvåpålsarket s. 5–8: största upplagskraft i fall 1, dragkraft i fall 3.
+        theta = math.atan2(961.6, 462.5)
+        R = 1710 * 750 / 1300
+        r = resultat(betong="C30/37", a_0=275, h=1350, d=1202, c=140, u=96, t=480.8,
+                     theta=math.degrees(theta), theta_min=64.31, R_Ed=R, C_Ed=R / math.sin(theta),
+                     T_Ed=589.06, phi=16, n=7, s=70)
+        self.assertAlmostEqual(r["z"], 961.6)
+        self.assertAlmostEqual(r["sigma_1"], 13.05, places=2)
+        self.assertAlmostEqual(r["sigma_Rd"], 16.46, places=2)
+        self.assertAlmostEqual(r["A_s_req"] / r["A_phi"], 6.74, places=2)
+        self.assertEqual(r["n_ULS"], 7)
+
+    def test_trepalar_radiell_felslagning(self):
+        # Trepålsarket: jämför pålnod, vertikalt pelartryck och ett dragband.
+        theta = math.atan2(794, 1100 / math.sqrt(3) + 100 - 125)
+        T = 1500 / math.tan(theta) / math.sqrt(3)
+        # Liksidig triangel: dragbandet ligger 30 grader från strävans projektion.
+        vinkel = math.acos(math.cos(theta) * math.cos(math.radians(30)))
+        r = resultat(betong="C35/45", nodtyp="CTT", a_0=275, u=92, t=120, d=854, c=136,
+                     theta=math.degrees(theta), theta_min=math.degrees(vinkel),
+                     R_Ed=1500, C_Ed=1500 / math.sin(theta), T_Ed=T, C_h=T, N_Ed=4500,
+                     ovre=True, typ="pelare", b_x=500, b_y=500)
+        self.assertAlmostEqual(r["z"], 794)
+        self.assertAlmostEqual(r["a_2"], 274, places=0)
+        self.assertAlmostEqual(r["sigma_1"], 19.8, places=1)
+        self.assertAlmostEqual(r["sigma_2"], 25.1, places=1)
+        self.assertAlmostEqual(r["sigma_0"], 18.0)
+        self.assertAlmostEqual(r["A_s_req"], 1530, delta=1)  # 500/1,15 i stället för 435 MPa.
+
+    def test_fyrpalar_felslagning_i_tva_riktningar(self):
+        # Fyrpålsarket s. 4–8, 15: fall b, per pålrad. Undvik avrundade vinklar.
+        L = 425 * math.sqrt(2) + 100
+        for u, z, sigma in [(80, 1085, 17.95), (120, 1065, 16.73)]:
+            with self.subTest(u=u):
+                theta = math.atan2(z, L)
+                T = 1100 * L / z / math.sqrt(2)
+                r = resultat(betong="C45/55", nodtyp="CTT", u=u, theta=math.degrees(theta),
+                             theta_min=math.degrees(math.acos(math.cos(theta) / math.sqrt(2))),
+                             R_Ed=1100, C_Ed=1100 / math.sin(theta), T_Ed=T, T_SLS=0.8 * T)
+                self.assertAlmostEqual(r["sigma_2"], sigma, places=2)
+                self.assertAlmostEqual(r["A_s_req"] / r["A_phi"], 3.7, places=1)
+                self.assertEqual(r["n_ULS"], 4)
+
+    def test_fib_61_exempel_1_3(self):
+        # S. 21–22: fib avrundar nodmåttet till 0,40 m och breddar till 0,55 m.
+        # Panelen behåller pålens bredd och räknar utan mellanavrundning.
+        r = resultat(a_0=350, u=200, theta=56, theta_min=56, R_Ed=2150, C_Ed=2580, T_Ed=1426)
+        a_fib = round(r["a_2"], -1)
+        self.assertEqual(a_fib, 400)
+        self.assertAlmostEqual(r["sigma_2"], 18.34, places=2)
+        breddad = r["sigma_2"] * 350 * r["a_2"] / (550 * a_fib)
+        self.assertAlmostEqual(breddad, 11.73, places=2)
+
     def test_samma_grupper_i_hela_redovisningen(self):
         for val in ({}, OVRE, dict(OVRE, typ="vagg", b_fund=900)):
             details = Palfundament_kontroll({**FALL, **val})
@@ -232,6 +286,8 @@ class TestKontroll(unittest.TestCase):
             self.assertIsInstance(panel.cb, CalcBlock)
             for render in (panel.cb.MB, panel.cb.ID, panel.cb.DR, panel.cb.EKV, panel.cb.SR):
                 render()
+            self.assertIn(r"A_s=n\cdot m\cdot A_\phi", panel.cb.latex_ekv)
+            self.assertIn("n&middot; m&middot;", panel.cb.html_ekv)
             self.assertIn("Sprickbredd SLS", panel.cb.latex_sr)
             self.assertIn(r"\sigma_{Ed,2}", panel.cb.latex_sr)
             self.assertNotIn(r"\sigma_{Ed,diag}", panel.cb.latex_sr)

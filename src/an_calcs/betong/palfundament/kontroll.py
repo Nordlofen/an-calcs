@@ -394,7 +394,7 @@ def _armering(v, fyd, mellan, slut, ekv):
         *_kontroll("phi", "Stångdiameter", 8, v["phi"], "mm"),
     ])
     ekv.extend([
-        _ekv(r"A_\phi=\pi\phi^2/4,\quad A_s=nmA_\phi,\quad A_{s,ULS}=1000T_{Ed}/f_{yd}", "Dragband, 6.5.3"),
+        _ekv(r"A_\phi=\pi\phi^2/4,\quad A_s=n\cdot m\cdot A_\phi,\quad A_{s,ULS}=1000T_{Ed}/f_{yd}", "Dragband, 6.5.3"),
         _ekv(r"n_{ULS}=\lceil A_{s,ULS}/A_\phi\rceil,\quad \phi\ge 8\,\mathrm{mm}", "Antal och diameter, 9.8.1(3)"),
     ])
     return As
