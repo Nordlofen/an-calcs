@@ -142,6 +142,61 @@ upplagslängd och kontaktkraften. Under **Beräkningsinställningar** visar en
 separat skiss det valda upplagsfallet. Skisserna använder samma stöd för
 dynamiska figurer i `an-print` som Betongtvärsnitt.
 
+## Pålfundament: lokal kontroll
+
+```python
+from an_calcs.betong.palfundament import Palfundament_kontroll
+from an_print import Panel
+
+panel = Panel(Palfundament_kontroll, key="Pålrad 1")
+```
+
+Välj nodtyp och spänningstillstånd. Ange verkliga vinklar, styrande
+strävarea och tillåten stålspänning vid uppsprickning. Nollvärden i dessa
+obligatoriska mått är inte giltiga. Övriga visade förval är exempel.
+Direktanrop med samma beräkningsgång (exempel, inte verifierad dimensionering):
+
+```python
+px = dict(
+    betong="C40/50", stal="B500B", nodtyp="CCT",
+    a_0=270, u=80, theta=56.31, theta_min=56.31,
+    R_Ed=1200, C_Ed=1442.22, tvardrag="med", A_str=90000,
+    T_Ed=800, T_SLS=560, phi=20, n=8, lager=1, s=100,
+    b=800, h=1000, d=920, c=70, w_max=0.2, bredd="auto",
+    b_tot=800, A_s_extra=0, sigma_s_lim=200,
+)
+details = Palfundament_kontroll(px)
+```
+
+Ange positiva kraftbelopp i kN, vinklar i grader, längder i mm, areor i mm²
+och spänningar i MPa. Fullständigt listformat: `Palfundament_kontroll.panel_schema["px"]`.
+Ingen global jämviktslösning ingår. Kontrollera att krafterna kommer från
+samma lastfall per gränstillstånd och att dragbandets SLS-modell är motiverad.
+
+- **Nod och sträva:** SS-EN 1992-1-1:2005, 6.5.4 respektive 6.5.2.
+  `theta` är diagonalens lutning. `theta_min` är minsta lokala vinkel mot
+  dragband i CCT eller CTT. Endast nodgränsen för dessa två fall höjs 10 %
+  vid minst 55°. Välj nodtyp och motivera effektiv rektangel i strävans plan.
+  `A_str` är styrande area vinkelrät mot strävan, inte automatiskt nodarean.
+  `tvardrag="med"` avser sprucken tryckzon med tvärdrag, `"utan"` frånvaro
+  av tvärdrag. För övre CCC-kontroll ange även `ovre=True`, `t`, `b_eff`,
+  `C_h`, `A_0`, `N_Ed`, `A_str_h` och `tvardrag_h`.
+- **Dragband:** 6.5.3 och 9.8.1. `n` är antal verksamma stångsnitt per
+  likadant lager i vald riktning. `n_ULS` är antal för kraftkravet, inte
+  en färdig armeringslösning. Förankring och detaljutformning verifieras separat.
+- **Minimiarmering:** (9.1N) och (7.1) jämförs separat med bandets area
+  plus `A_s_extra` i hela det rektangulära snittet med bredd `b_tot`.
+  Ren böjning, samma effektiva höjd, dragzon före uppsprickning halva höjden.
+  Ange `sigma_s_lim` enligt 7.3.2(2), inte stålspänningen från brukslasten.
+- **Sprickbredd endast för valt dragband:** 7.3.4. Sprucket böjsnitt med
+  bredd `b`, tyngdpunkt på djup `d`, ingen krypreduktion. För effektiv
+  betongarea föreslås `n*s` (modellantagande) eller `bredd="manuell"` med
+  `b_sprick`. Bedöm utbredning och lager i verklig dragzon. `c` mäts till
+  yttersta dragjärnets yta. Över gränsavståndet i (7.11) används (7.14).
+  EC2:s rekommenderade värden och analytiska uttryck i tabell 3.1 används.
+  `sprickregel="EKS12"` (förval) använder 7ϕ enligt EKS 12 avd. D 22 §
+  endast i (7.11); `"EC2"` använder 3,4c. Kontrollera projektets nationella val.
+
 ## Pelarholk
 
 `an_calcs.betong.Pelarholk` (alias `pelarholk`) löser kraftspelet för **släta

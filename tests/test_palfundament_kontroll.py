@@ -1,0 +1,136 @@
+"""Lokala kontroller, redovisning och panel för pålplintar."""
+import contextlib
+import io
+import json
+import math
+import pathlib
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT.parent / "an-print" / "src"))
+
+from an_calcs.betong.palfundament import Palfundament_kontroll
+from an_print import Panel
+from an_print.calcblock import CalcBlock
+
+
+FALL = dict(
+    betong="C40/50", stal="B500B", nodtyp="CCT", a_0=270, u=80,
+    theta=56.31, theta_min=56.31, R_Ed=1200, C_Ed=1442.22, tvardrag="med", A_str=90000,
+    T_Ed=800, T_SLS=560, phi=20, n=8, s=100, b=800, h=1000, d=920,
+    c=70, w_max=0.2, b_tot=800, sigma_s_lim=200,
+)
+OVRE = dict(ovre=True, t=150, b_eff=500, C_h=800, A_0=250000, N_Ed=2400,
+            tvardrag_h="utan", A_str_h=60000)
+
+
+def resultat(**andra):
+    details = Palfundament_kontroll({**FALL, **andra})
+    json.dumps(details, allow_nan=False)
+    return {i["namn"]: i["value"] for block in ("indata", "delresultat", "slutresultat")
+            for i in details[block]["items"]}
+
+
+class TestKontroll(unittest.TestCase):
+    def test_nod_vinkel_och_strava(self):
+        r = resultat(theta=49.44, theta_min=55)
+        self.assertAlmostEqual(r["a_2"], 270 * math.sin(math.radians(49.44)) + 80 * math.cos(math.radians(49.44)))
+        self.assertAlmostEqual(r["sigma_1"], 1200000 / 270**2)
+        self.assertAlmostEqual(r["sigma_Rd"], 20.944)
+        self.assertAlmostEqual(r["sigma_Rd_diag"], 13.44)
+        self.assertEqual(r["status_diag"], "Uppfyller inte")
+        self.assertEqual(resultat(theta_min=54.999)["k_0"], 1)
+        self.assertEqual(resultat(nodtyp="CCC", theta_min=70)["k_0"], 1)
+        self.assertEqual(resultat(nodtyp="CTT")["k_i"], 0.75)
+        self.assertEqual(resultat(tvardrag="utan")["status_diag"], "Uppfyller")
+
+    def test_ovre_utan_vinkelhojning(self):
+        r = resultat(**OVRE)
+        self.assertAlmostEqual(r["sigma_Rd_CCC"], 22.4)
+        self.assertAlmostEqual(r["sigma_h"], 800000 / 75000)
+        self.assertAlmostEqual(r["sigma_0"], 9.6)
+        self.assertAlmostEqual(r["eta_hor"], 0.5)
+        self.assertNotIn("sigma_0", resultat(N_Ed=float("nan")))
+
+    def test_hela_snittet_och_valt_band(self):
+        r = resultat()
+        self.assertAlmostEqual(r["A_s_req"], 1840)
+        self.assertEqual(r["n_ULS"], 6)
+        self.assertAlmostEqual(r["A_s"], 800 * math.pi)
+        self.assertAlmostEqual(r["A_s_min"], 1342.89608, 4)
+        self.assertAlmostEqual(r["A_s_min_sprick"], 1824.58707, 4)
+        stort = resultat(b_tot=1600, A_s_extra=1300)
+        self.assertAlmostEqual(stort["A_s_min"], 2 * r["A_s_min"])
+        self.assertEqual(resultat(b_tot=1600)["status_min7"], "Uppfyller inte")
+        self.assertEqual(stort["status_min7"], "Uppfyller")
+        self.assertEqual(stort["w_k"], r["w_k"])
+        self.assertEqual(resultat(h=550, d=470)["k"], 0.825)
+        self.assertEqual(resultat(h=300, d=250, c=40)["k"], 1)
+
+    def test_sprickbredd_endast_dragband(self):
+        r = resultat()
+        self.assertAlmostEqual(r["alpha_e"], 5.67851717)
+        self.assertAlmostEqual(r["x"], 164.21286, 4)
+        self.assertAlmostEqual(r["A_c_eff"], 160000)
+        self.assertAlmostEqual(r["delta_eps"], 0.6 * r["sigma_s"] / 200000)
+        self.assertAlmostEqual(r["s_r_max"], 356.45072, 4)
+        self.assertAlmostEqual(r["w_k"], 0.23826976)
+        self.assertEqual(r["status_w"], "Uppfyller inte")
+        self.assertEqual(resultat(T_SLS=0)["w_k"], 0)
+        self.assertEqual(resultat(A_str=30000, tvardrag="utan", **OVRE)["w_k"], r["w_k"])
+        self.assertAlmostEqual(resultat(sprickregel="EC2")["s_r_max"], r["s_r_max"] + 98)
+        self.assertGreater(resultat(T_SLS=800)["delta_eps"], resultat(T_SLS=800, varaktighet="kort")["delta_eps"])
+
+    def test_bredd_och_glest(self):
+        r = resultat(n=4, lager=2, d=900)
+        self.assertEqual(r["b_verksam"], 400)
+        self.assertEqual(r["A_s"], resultat()["A_s"])
+        self.assertEqual(resultat(n=4, bredd="manuell", b_sprick=500)["b_verksam"], 500)
+        self.assertIn("k_3", resultat(s=400, n=2))
+        glest = resultat(s=401, n=2, bredd="manuell", b_sprick=800)
+        self.assertNotIn("k_3", glest)
+        self.assertAlmostEqual(glest["s_r_max"], 1.3 * (1000 - glest["x"]))
+
+    def test_ogiltiga_indata(self):
+        for andra in (dict(theta=""), dict(theta_min=None), dict(A_str=0), dict(tvardrag=""),
+                      dict(n=3.5), dict(s=101), dict(lager=0), dict(ovre=True),
+                      dict(sigma_s_lim=501), dict(bredd="manuell", b_sprick=600),
+                      dict(T_SLS=math.inf), dict(nodtyp=""), dict(d=980), dict(d=890), dict(kryptal=2)):
+            with self.subTest(andra=andra), self.assertRaises(ValueError):
+                resultat(**andra)
+
+    def test_panel_och_sparat_fall(self):
+        def rensa():
+            Panel._LAST_VALUES.clear()
+            Panel._LAST_BY_FUNCTION.clear()
+        rensa()
+        self.addCleanup(rensa)
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+            fil = pathlib.Path(td) / "fall.json"
+            panel = Panel(Palfundament_kontroll, state_file=fil)
+            w = panel._field_widgets
+            self.assertEqual(w["theta"].value, "")
+            self.assertEqual(w["theta_min"].value, "")
+            self.assertIsNone(panel._sections["Beräkningsinställningar"].selected_index)
+            self.assertEqual(panel._sections["Indata"].selected_index, 0)
+            for k, v in {**FALL, **OVRE}.items():
+                w[k].value = "56,31" if k.startswith("theta") else v
+            self.assertEqual(panel.calculate(), Palfundament_kontroll({**FALL, **OVRE}))
+            self.assertIsInstance(panel.cb, CalcBlock)
+            for render in (panel.cb.MB, panel.cb.ID, panel.cb.DR, panel.cb.EKV, panel.cb.SR):
+                render()
+            self.assertIn("w_k", panel.cb.latex_sr)
+            w["bredd"].value = "manuell"
+            w["b_sprick"].value = 750
+            w["ovre"].value = False
+            w["nodtyp"].value = "CCC"
+            expected = panel.calculate()
+            panel._save_last_values()
+            rensa()
+            restored = Panel(Palfundament_kontroll, state_file=fil)
+            self.assertEqual(restored.calculate(), expected)
+            self.assertEqual(restored._field_widgets["theta_min"].value, "56,31")
+            self.assertNotIn("theta_min", [i["namn"] for i in expected["indata"]["items"]])
