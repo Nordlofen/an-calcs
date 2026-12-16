@@ -1,7 +1,7 @@
 // Build: see README. Local bundle for offline notebooks and HTML.
 export { WebGLRenderer, Scene, OrthographicCamera, Vector3, Color, Group,
   AmbientLight, DirectionalLight, GridHelper, BoxGeometry, SphereGeometry,
-  CylinderGeometry, MeshStandardMaterial, MeshBasicMaterial, Mesh, LineSegments,
+  CylinderGeometry, TorusGeometry, RingGeometry, MOUSE, BackSide, MeshStandardMaterial, MeshBasicMaterial, Mesh, LineSegments,
   EdgesGeometry, LineBasicMaterial, Raycaster, Vector2, CanvasTexture,
   SRGBColorSpace, RepeatWrapping } from "three";
 export { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";

@@ -20,7 +20,7 @@
 .apf header strong svg{color:var(--teal);width:29px;height:29px}
 .apf .title{flex:1;background:transparent;border:0;border-left:1px solid var(--line);padding-left:16px;font-size:16px}
 .apf .tools{margin-left:auto;gap:3px}
-.apf .main{display:grid;grid-template-columns:clamp(280px,28%,370px) minmax(0,1fr)}
+.apf .main{display:grid;grid-template-columns:clamp(310px,28%,380px) minmax(0,1fr)}
 .apf.collapsed .main{grid-template-columns:minmax(0,1fr)}
 .apf.collapsed aside{display:none}
 .apf aside{border-right:1px solid var(--line);padding:12px;min-width:0}
@@ -32,14 +32,21 @@
 .apf details:not([open]) summary svg{transform:rotate(-90deg)}
 .apf details[open] summary{background:#dfedf5}
 .apf .fields{padding:10px 6px}
-.apf .field,.apf .stats div{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:39px;font-size:13px}
-.apf .field sub{font-size:.77em}
-.apf .cell,.apf .fixed{display:flex;align-items:center;flex:0 0 44%;min-width:0;position:relative}
-.apf .fixed{padding-left:9px;font-weight:600}
+.apf .field,.apf .stats div{display:grid;grid-template-columns:minmax(0,1fr) 52px 38%;align-items:center;gap:5px;min-height:39px;font-size:13px}
+.apf .math{font:italic 16px/1.35 "Cambria Math","Times New Roman",serif;white-space:nowrap}
+.apf .math sub{font-size:.74em;vertical-align:-.25em;line-height:0}
+.apf .fields .math{text-align:right;margin-right:5px;color:#2c5364}
+.apf .field.choice{grid-template-columns:1fr 54%}
+.apf .hint{text-decoration:underline dotted #80939f;text-underline-offset:3px;cursor:help}
+.apf .cell{display:flex;align-items:center;gap:6px;min-width:0}
+.apf .apf-fixed,.apf .stats b{text-align:right;font-weight:600}
 .apf .cell :is(input,select){padding:5px 8px;background:white;border:1px solid #b8c6d0;border-radius:4px;width:100%;height:31px}
-.apf .cell input{padding-right:29px;appearance:textfield}
+.apf .cell input{text-align:right;appearance:textfield;font-variant-numeric:tabular-nums}
 .apf .cell input::-webkit-inner-spin-button{appearance:none}
-.apf .cell span{position:absolute;right:8px;pointer-events:none;color:var(--muted);font-size:12px}
+.apf .cell span{flex:0 0 24px;color:var(--muted);font-size:12px}
+.apf .advice{color:var(--teal);font-size:12px;text-align:right}
+.apf .advice.bad,.apf p.warning{color:#ae2614;font-weight:600}
+.apf input.good{border-color:var(--teal)}
 .apf input.bad{color:#aa260f;border-color:#bc3a26;background:#fff2ef}
 .apf .stats{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
 .apf .stats strong{font-size:15px;display:block;margin-bottom:5px}
@@ -50,7 +57,7 @@
 .apf .bar{border-bottom:1px solid var(--line);padding:0 8px;gap:8px}
 .apf .icon{width:32px;height:32px;padding:0}
 .apf .tabs{gap:2px;overflow:auto;scrollbar-width:thin}
-.apf .tabs button{border-radius:0;padding:11px 13px 9px;border-bottom:3px solid transparent;font-weight:500}
+.apf .tabs button{flex:none;border-radius:0;padding:11px 13px 9px;border-bottom:3px solid transparent;font-weight:500}
 .apf .tabs button.active{border-color:var(--teal);color:var(--teal);font-weight:650}
 .apf .area{height:clamp(415px,46cqw,635px);position:relative;background:linear-gradient(180deg,#fff,#f8fbfd);overflow:hidden}
 .apf .host,.apf .host canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -62,6 +69,7 @@
 .apf .legend span:before{content:"";width:21px;height:4px;border-radius:2px;background:#d83623}
 .apf .legend span+span:before{background:#1162be}
 .apf .message{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#a52d1e;background:#fff7f4}
+.apf .message.banner{top:auto;padding:7px;pointer-events:none;font-size:13px}
 .apf .busy :is(.area,.output){opacity:.5}
 .apf .layers{gap:9px 14px;flex-wrap:wrap;font-size:13px;border-block:1px solid var(--line);padding:12px 16px}
 .apf .layers label{gap:5px;white-space:nowrap}
@@ -78,11 +86,29 @@
 .apf .output tr{background:white}
 .apf .output tr.mark{background:#d9f4ed}
 .apf .output tr.fail{color:#9e291c;background:#fff0ed}
+.apf .output tr:has(button){cursor:pointer}
+.apf .output td button.math{color:inherit;padding:0 4px;display:inline}
+.apf .output td:has(button),.apf .output th:nth-child(2):has(~th:nth-child(7)){text-align:left}
+.apf .scroll{overflow-x:auto}
+.apf .calcs summary{font-size:14px}
+.apf .calcs table{table-layout:fixed;min-width:720px;white-space:normal}
+.apf .calcs :is(th,td){text-align:left;padding:7px 10px;overflow-wrap:anywhere;white-space:normal}
+.apf .calcs :is(th,td):first-child{width:32%}
+.apf .calcs :is(th,td):nth-child(3){width:17%;font-weight:600;text-align:right}
+.apf .calcs :is(th,td):last-child{width:21%;color:var(--muted)}
+.apf .calcs td.math{font-size:15px}
+.apf .calcs td:nth-child(2){font-size:12px}
+.apf .calcs td:last-child{font-size:12px}
 .apf p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.45}
 @container(max-width:1000px){
   .apf .tabs button{padding-inline:9px;font-size:13px}
   .apf .layers{gap:10px;font-size:12px}
   .apf .output :is(td,th){padding:7px}
+}
+@container(min-width:801px) and (max-width:1250px){
+  .apf .output :is(td,th){padding:7px 6px;font-size:12px}
+  .apf .output td button.math{font-size:15px}
+  .apf .tabs button{padding-inline:8px}
 }
 @container(max-width:800px){
   .apf .main{display:flex;flex-direction:column}
@@ -95,6 +121,7 @@
   .apf .area{height:clamp(310px,66cqw,430px)}
   .apf .bar{gap:1px;padding:0 4px}
   .apf .tabs button{padding:10px 6px 7px;font-size:12px}
+  .apf .results{display:grid;grid-template-columns:repeat(3,1fr)}
   .apf .layers{padding:9px 10px;gap:9px 12px}
   .apf .legend{font-size:11px;top:9px;left:10px}
   .apf .output{padding:0 6px 9px}

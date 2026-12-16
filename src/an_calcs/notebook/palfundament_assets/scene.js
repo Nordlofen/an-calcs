@@ -8,7 +8,9 @@ function scene3d(host, highlight) {
   const controls = new T.OrbitControls(camera,canvas);
   controls.minZoom = .35;
   controls.maxZoom = 7;
-  controls.enablePan = false;
+  controls.screenSpacePanning = true;
+  controls.mouseButtons.MIDDLE = T.MOUSE.PAN;
+  canvas.onmousedown=e=>{if(e.button===1) e.preventDefault()};
   const sun = new T.DirectionalLight(0xfffaf4,2.1);
   sun.position.set(3,8,5);
   scene.add(sun,new T.AmbientLight(0xffffff,1.65));
@@ -84,7 +86,19 @@ function scene3d(host, highlight) {
     box(v.b_x,col,by,0,h+col/2,0,false,'column');
     for (const sign of [-1,1]){
       const key=sign<0?'P1':'P2';
-      box(v.a_0,cover+.19*L,v.a_0,sign*cc/2,(cover-.19*L)/2,0,false,key);
+      const x=sign*cc/2;
+      if(!data.steel){
+        box(data.a,cover+.19*L,data.a,x,(cover-.19*L)/2,0,false,key);
+        continue;
+      }
+      const top=cover-v.t_pl, base=-.19*L, radius=data.spacing.dimension/2;
+      const metal={color:0x788b9d,metalness:.25,roughness:.48};
+      mesh(new T.BoxGeometry(data.a,v.t_pl,data.a),metal,V(x,top+v.t_pl/2,0),'',key);
+      for(const r of [radius,radius-v.t_p]){
+        const geo=new T.CylinderGeometry(r,r,top-base,48,1,true);
+        mesh(geo,r===radius?metal:{color:0x394857,side:T.BackSide},V(x,(base+top)/2,0),'',key);
+      }
+      mesh(new T.RingGeometry(radius-v.t_p,radius,48),metal,V(x,base,0),'',key).rotation.x=Math.PI/2;
     }
     nodes={};
     for (const [k,[x,y,z]] of Object.entries(data.nodes)){
@@ -95,15 +109,23 @@ function scene3d(host, highlight) {
     }
     for (const [i,m] of data.members.entries())
       rod(nodes[m.start],nodes[m.end],23*scale,i===3?blue:red,'M'+i);
-    // Schematic U-bars, not an anchorage design.
+    // Schematic bends only. The legs end at the selected top cover.
     for(let i=0;i<v.n;i++) for(let j=0;j<v.lager;j++){
       const depth=(i-(v.n-1)/2)*v.s, y=cover+v.phi/2+j*(v.phi+v.s_v);
-      const end=L/2-Math.min(60,v.kant_x/2)-v.phi/2-j*v.phi;
+      const r=v.phi/2, end=L/2-v.c_sida-r-j*(v.phi+v.s_v), top=h-v.c_top-r;
+      const bend=Math.min(3*v.phi,end/2,top-y);
       const steel='#52677c';
-      rod(V(-end,y,depth),V(end,y,depth),v.phi/2,steel);
-      for(const x of [-end,end]){
-        rod(V(x,y-v.phi/2,depth),V(x,Math.min(h-40,y+.32*h),depth),v.phi/2,steel);
-        group.children.at(-1).userData.bend=true;
+      if(bend<=r) continue;
+      rod(V(-end+bend,y,depth),V(end-bend,y,depth),r,steel);
+      for(const sign of [-1,1]){
+        const arc=mesh(new T.TorusGeometry(bend,r,10,14,Math.PI/2),{color:steel},
+          V(sign*(end-bend),y+bend,depth),'Armering','');
+        arc.rotation.z=sign>0?-Math.PI/2:Math.PI;
+        arc.userData.bend=true;
+        if(top>y+bend){
+          rod(V(sign*end,y+bend,depth),V(sign*end,top,depth),r,steel);
+          group.children.at(-1).userData.bend=true;
+        }
       }
     }
   }
@@ -120,14 +142,14 @@ function scene3d(host, highlight) {
       controls.enableRotate=view==='3D';
       controls.update();
     }
-    camera.lookAt(center);
+    camera.lookAt(controls.target);
     camera.updateMatrixWorld();
     let dx=0,dy=0;
     for(const x of [-1,1]) for(const y of [-1,1]) for(const z of [-1,1]){
-      const p=V(x*L/2,center.y+y*(h/2+.18*L),z*B/2).applyMatrix4(camera.matrixWorldInverse);
+      const p=V(x*L/2,y*(h/2+.18*L),z*B/2).applyQuaternion(camera.quaternion.clone().invert());
       dx=Math.max(dx,Math.abs(p.x)); dy=Math.max(dy,Math.abs(p.y));
     }
-    const heightFraction = view==='3D' && W>530 ? .86 : .77;
+    const heightFraction = view==='3D' && W>530 ? .81 : .74;
     const unit=Math.max(2*dx/(W*.79),2*dy/(H*heightFraction));
     Object.assign(camera,{left:-W*unit/2,right:W*unit/2,top:H*unit/2,bottom:-H*unit/2,far:10*span});
     camera.updateProjectionMatrix();
@@ -158,20 +180,29 @@ function scene3d(host, highlight) {
     pen.lineWidth=4;pen.lineJoin='round';pen.strokeStyle='white';pen.strokeText(text,0,0);
     pen.fillStyle=color;pen.fillText(text,0,0);pen.restore();
   }
-  function dim(p,q,offset,text){
+  function dim(p,q,offset,text,hot=false){
     let a=project(p),b=project(q);
     let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
     if(Math.cos(angle)<-.001){[a,b]=[b,a];angle=Math.atan2(b[1]-a[1],b[0]-a[0]);}
     const len=Math.hypot(b[1]-a[1],b[0]-a[0]);
-    if(len<text.length*6+12) return;
+    if(len<text.length*(W<530?5:6)+5 && !hot){
+      if(len<25) return;
+      text=text.replace(' mm','');
+    }
+    const color=hot?'#bf4800':teal;
+    if(!offset){
+      const center=project(V(0,data.h/2,0));
+      const dist=(a[0]-center[0])*(-Math.sin(angle))+(a[1]-center[1])*Math.cos(angle);
+      offset=(dist<0?-1:1)*(W<530?17:24);
+    }
     pen.save();pen.translate(...a);pen.rotate(angle);
     const s=Math.sign(offset);
     for(const [x,sign] of [[0,1],[len,-1]]){
-      line([x,0],[x,offset+4*s],teal,.8);
-      for(const t of [-1,1]) line([x,offset],[x+6*sign,offset+2*t],teal);
+      line([x,0],[x,offset+4*s],color,.8);
+      for(const t of [-1,1]) line([x,offset],[x+6*sign,offset+2*t],color);
     }
-    line([0,offset],[len,offset],teal);
-    label(len/2,offset-9*s,text);
+    line([0,offset],[len,offset],color,hot?2.3:1.2);
+    label(len/2,offset+(len<text.length*6+5?10:-9)*s,text,color);
     pen.restore();
   }
   function annotate(){
@@ -188,32 +219,70 @@ function scene3d(host, highlight) {
       if(layers.Fackverk) for(const k of ['N1','N2']){
         const [x,y]=project(nodes[k]);
         pen.fillStyle=red;pen.beginPath();pen.arc(x,y,5,0,Math.PI*2);pen.fill();
-        label(x,y-16,k,red);
       }
     }
-    if(layers['Mått']){
-      const edge=B/2, y=plan?0:-.19*L;
+    const right=camera.position.x>=controls.target.x?1:-1;
+    const near=camera.position.z>=controls.target.z?1:-1;
+    const edge=near*B/2, end=right*L/2, base=-.19*L;
+    const x=-right*v.cc/2, px=-right*cc/2, a=data.a/2;
+    const local={
+      kant_x:[V(-end,0,edge),V(x-right*a,0,edge),'eₓ',v.kant_x],
+      kant_y:[V(end,0,edge),V(end,0,near*a),'eᵧ',v.kant_y],
+      b_x:[V(-v.b_x/2,h+.17*L,0),V(v.b_x/2,h+.17*L,0),'bₓ',v.b_x],
+      b_y:[V(v.b_x/2,h+.17*L,-by/2),V(v.b_x/2,h+.17*L,by/2),'bᵧ',by],
+      a_0:[V(px-a,data.cover,0),V(px+a,data.cover,0),'a₀',data.a],
+      h_ing:[V(px,0,0),V(px,data.cover,0),'hᵢₙg',data.cover],
+      t:[V(0,h,0),V(0,h-v.t,0),'t',v.t],
+      u:[V(px,data.cover,0),V(px,data.cover+v.u,0),'u',v.u],
+      d:[V(-end,h,edge),V(-end,data.bottom,edge),'d',data.d],
+      z:[V(-end,h-v.t/2,edge),V(-end,data.bottom,edge),'z',data.z],
+    }[selected.slice(4)];
+    if(selected.startsWith('dim:')&&local){
+      const [p,q,name,val]=local;
+      dim(p,q,-36,name+' '+num(val)+' mm',true);
+    }else
+    if(layers['Mått'] || selected.startsWith('dim:')){
+      const measure=(key,p,q,offset,text)=>{
+        const hot=selected==='dim:'+key;
+        if(layers['Mått']||hot) dim(p,q,offset,text,hot);
+      };
       if(!side) {
-        dim(V(-L/2,y,edge),V(L/2,y,edge),plan?31:22,num(L)+' mm');
-        const face=plan?-edge:edge;
-        dim(V(-cc/2,0,face),V(cc/2,0,face),plan?-28:19,'c/c '+num(cc)+' mm');
+        measure('length',V(-L/2,0,edge),V(L/2,0,edge),plan?31:0,'L '+num(L)+' mm');
+        const face=plan?-edge:0;
+        const distance=selected==='dim:cc'?v.cc:cc;
+        measure('cc',V(-distance/2,base,face),V(distance/2,base,face),plan?-28:0,'c/c '+num(distance)+' mm');
       }
-      if(plan||side) dim(V(-L/2,0,B/2),V(-L/2,0,-B/2),side? (W<530?20:30):-25,num(B)+' mm');
-      if(!plan) dim(V(-L/2,0,B/2),V(-L/2,h,B/2),-22,num(h)+' mm');
+      if(!front) measure('width',V(end,0,B/2),V(end,0,-B/2),0,'B '+num(B)+' mm');
+      if(!plan) measure('h',V(-end,0,edge),V(-end,h,edge),0,'h '+num(h)+' mm');
     }
-    if(!side) for(const [i,name] of ['N3','N4'].entries()){
-      const [x,y]=project(nodes[name]), sign=i?1:-1;
-      const p=[x+sign*(narrow?12:21),y-(plan?30:narrow?43:80)];
-      line([x,y],p,'#283f54');
-      label(...p,'P'+(i+1),'#132c42');
+    if(layers.Beteckningar){
+      for(const [i,sign] of [-1,1].entries()){
+        if(side&&i===0) continue;
+        const [x,y]=project(V(sign*cc/2,plan?0:base*.78,0));
+        label(x,y+(plan?19:0),side?'P1/P2':'P'+(i+1),'#132c42');
+        if(!layers.Fackverk) continue;
+        for(const j of [1,3]){
+          const name='N'+(i+j), [nx,ny]=project(nodes[name]);
+          const dx=side?0:sign*near*(narrow?15:23);
+          const anchor=[nx+dx,ny-(narrow?18:27)];
+          line([nx,ny],anchor,'#526574',.9);
+          label(...anchor,side?'N'+j+'/N'+(j+1):name,j===1?red:blue);
+        }
+      }
     }
-    if(!plan && !side && layers.Vinklar && layers.Fackverk){
-      const [x,y]=project(nodes.N3), [x1,y1]=project(nodes.N1), [x2,y2]=project(nodes.N4);
-      const a=Math.atan2(y1-y,x1-x),b=Math.atan2(y2-y,x2-x);
-      if(Math.abs(a-b)<Math.PI){
-        pen.beginPath();pen.arc(x,y,narrow?22:34,Math.min(a,b),Math.max(a,b));
-        pen.strokeStyle=teal;pen.stroke();
-        label(x+Math.cos((a+b)/2)*56,y+Math.sin((a+b)/2)*56,num(data.angle,2)+'°');
+    if(!plan && !side && (layers.Vinklar||selected==='dim:angle') && layers.Fackverk){
+      const normal=camera.position.clone().sub(controls.target).normalize();
+      if(Math.abs(normal.z)>.28){
+        const radius=Math.min(cc*.22,data.members[0].length*.34);
+        const point=(i,r)=>{
+          const a=data.angle*Math.PI/180*i/32;
+          return project(nodes.N3.clone().add(V(r*Math.cos(a),r*Math.sin(a),0)));
+        };
+        pen.beginPath();
+        for(let i=0;i<=32;i++) pen.lineTo(...point(i,radius));
+        pen.strokeStyle=teal;pen.lineWidth=1.6;pen.stroke();
+        const [x,y]=point(16,radius);
+        label(x+near*(narrow?23:35),y,'α '+num(data.angle,2)+'°');
       }
     }
     if(!side && !plan && layers.Fackverk) for(const [i,m] of data.members.entries()){
@@ -239,7 +308,8 @@ function scene3d(host, highlight) {
       if(view==='Snitt Y'&&o.userData.bend) o.visible=false;
       if(layer==='Betong'&&o.isMesh) o.material.opacity=opacity;
       if(key){
-        const hot=key===selected||(key==='N3'&&selected==='P1')||(key==='N4'&&selected==='P2');
+        const hot=key===selected||(key==='N3'&&selected==='P1')||(key==='N4'&&selected==='P2')
+          ||(selected==='dim:cc'&&key.startsWith('P'));
         o.material.emissive.setHex(hot?0x009b70:0);
         if(key==='column'&&view==='Plan') o.visible=false;
       }

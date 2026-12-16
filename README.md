@@ -153,8 +153,8 @@ fund = Palfundament(titel="PF01", cc=1500, alpha_target=58)
 fund
 ```
 
-Första versionen gäller två vertikala, kvadratiska pålar i x-led med lika
-reaktioner per lastfall. Ange ULS och SLS **per påle** i kN, mått i mm.
+Modellen gäller två vertikala pålar i x-led med lika reaktioner per lastfall.
+Ange ULS och SLS **per påle** i kN, mått i mm utom pållängden i meter.
 För en centrerad pelare eller vägg med jämnt tryck placeras övre noder i
 respektive halvas tyngdpunkt: x = ±bₓ/4, y = 0, djup t/2. En vägg löper
 i y-led över hela fundamentbredden. I Plan visas båda delytorna.
@@ -166,6 +166,28 @@ underkant till dragbandets tyngdpunkt. Höjden avrundas uppåt (förval
 förskjutning utåt per påle efter höjdvalet. Faktisk vinkel och krafter
 räknas om med slutlig geometri. Pålpositioner anges från fundamentcentrum.
 Snittvyerna är ortogonala projektioner. Armeringsböjar visas schematiskt.
+Dra med nedtryckt mushjul för att panorera, rulla för att zooma.
+
+Under **Pålar** väljs kvadratisk betongpåle eller cirkulärt stålrör.
+Exempel: `fund.uppdatera(paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30)`.
+För stål mäts kantmått från plattan och hela den kvadratiska plattan antas
+fördela lasten. Rör, platta och infästning dimensioneras inte här.
+`h_ing` (100 mm som förval) mäts till överkant påle eller platta. Dragbandet
+ligger direkt ovanpå. Böjsnittet använder `min(n*s, B)` som modellantagande.
+Sidotäckskiktet jämförs separat med valt krav, inte ett normbestämt förval.
+
+Projekterat c/c före felslagning jämförs med riktvärden, inte bindande krav.
+En varning döljer inte modellen. Kontrollera alltid geotekniska förutsättningar.
+
+- Betong: [Hercules 4/2026, 3.3, tabell 3](https://hercules.se/wp-content/uploads/2026/03/2174-2004-brochure-hercules-betongpalehandboken-webb.pdf#page=14).
+  Ange `pallangd` och `verkningssatt` (spets, friktion eller kohesion).
+  Största tvärsnittsmåttet tolkas här konservativt som kvadratens diagonal.
+- Stål: [Ruukki 3/2014, 4.2](https://s3-eu-west-1.amazonaws.com/hsd-sites/aikab/Tillhorandehandling_RUUKKI_stalrorspalar_-_Anvisningar_for_projektering_....pdf#page=21).
+  Linjär interpolering på ytterdiameter inom respektive serie RR75–RR220
+  och RD90–RD220. Inga extrapolerade värden.
+
+Klicka på ett villkor i **Kontroller** för att öppna tillhörande rad i
+**Beräkningar**. Även offline-exporten innehåller formler och insatta värden.
 
 Valda lastfall och mått är exempel. Fliken Kontroller använder den lokala
 kontrollen nedan (CCT och CCC), inte en fullständig dimensionering.

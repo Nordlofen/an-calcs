@@ -25,7 +25,7 @@ _DRAG = {"field": "nodtyp", "in": ["CCT", "CTT"]}
 def _effektiv_hojd(v):
     m = v["lager"]
     grupphojd = m * v["phi"] + ((m - 1) * v["s_v"] if m > 1 else 0)
-    return v["h"] - _INGJUTNING - grupphojd / 2
+    return v["h"] - v.get("c", _INGJUTNING) - grupphojd / 2
 
 
 def _falt(namn, label, default, unit="", symbol="", typ="float", **extra):
@@ -180,7 +180,7 @@ def _indata(px):
     v["auto_d"] = "s_v" in v or "d" not in v
     if v["auto_d"]:
         v.setdefault("s_v", _FRITT_STANDARD)
-        v["c"] = _INGJUTNING
+        v.setdefault("c", _INGJUTNING)
     poster = []
     for f in _FALT:
         key, label = f["name"], f["label"]
@@ -188,10 +188,7 @@ def _indata(px):
             v.pop(key, None)
             continue
         if key == "d" and v["auto_d"]:
-            v["d"] = _effektiv_hojd(v)
-            if 2 * v["d"] <= v["h"] - _INGJUTNING:
-                raise ValueError("Armeringen ryms inte ovanför påltoppen. Kontrollera h, lager och fritt avstånd.")
-            continue
+            continue  # c valideras efter d; beräkna först när hela gruppen är läst.
         villkor = f.get("visible_if", {})
         if villkor and not all(v.get(c["field"]) in c.get("in", [c.get("equals")])
                                for c in villkor.get("all", [villkor])):
@@ -223,6 +220,10 @@ def _indata(px):
         poster.append(_post(key, _SYMBOLER.get(key, label), visat, f["unit"],
                             label if key in _SYMBOLER else ""))
 
+    if v["auto_d"]:
+        v["d"] = _effektiv_hojd(v)
+        if 2 * v["d"] <= v["h"] - v["c"]:
+            raise ValueError("Armeringen ryms inte ovanför påltoppen. Kontrollera h, lager och fritt avstånd.")
     if not 0.8 <= v["alpha_cc"] <= 1 or min(v["gamma_s"], v["gamma_c"]) < 1:
         raise ValueError("Ange 0,8 ≤ αcc ≤ 1 och partialkoefficienter ≥ 1.")
     if v["theta"] > 90 or v.get("theta_min", 0) > 180:
@@ -537,7 +538,7 @@ def Palfundament_kontroll(px):
     strävan för typ='pelare', eller fundamentbredd b_fund för typ='vagg'.
     T_Ed och T_SLS är separata dragkrafter i samma band. Ange phi, n
     per lager, lager (1), s, h och w_max. Fritt avstånd s_v mellan lika lager
-    är förvalt till 25 mm. Panelen använder c=100 mm och beräknar d automatiskt.
+    är förvalt till 25 mm. c är ingjutningsdjupet (förval 100 mm) vid automatiskt d.
     Äldre anrop med d och c utan s_v använder angivna mått. bredd='auto' antar
     b=n*s för hela böjsnittet, 'manuell' kräver b_sprick. Samma b
     används för neutralaxeln och effektiv dragzon. Kontrollera att remsan ryms.

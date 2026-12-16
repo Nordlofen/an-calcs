@@ -49,11 +49,51 @@ class TestProjektering(unittest.TestCase):
         self.assertEqual(b["check"]["theta_min"], b["angle"])
 
     def test_ogiltiga(self):
-        for px in [dict(alpha_target=90), dict(cc=300), dict(s=110), dict(delta=250),
+        for px in [dict(alpha_target=90), dict(cc=300), dict(s=112), dict(delta=250),
+                   dict(paltyp="stal", profil="RD75"), dict(paltyp="stal", t_p=110),
+                   dict(paltyp="stal", a_pl=210), dict(paltyp="stal", t_pl=100),
+                   dict(pallangd=0), dict(h_ing=-10), dict(c_top=1200),
                    dict(b_y=1000), dict(n=2.1), dict(R_Ed=-5), dict(R_SLS=math.nan),
                    dict(antal=4), dict(steg=-1), dict(lager=0)]:
             with self.subTest(px=px), self.assertRaises(ValueError):
                 projektera_tvapal(px)
+
+    def test_pallangd_och_avstand(self):
+        for length, k in [(9.9, 3), (10, 4), (25, 4), (25.1, 5)]:
+            for mode in ("spets", "friktion", "kohesion"):
+                px = dict(pallangd=length, verkningssatt=mode, a_0=270)
+                limit = (k + (mode == "kohesion")) * math.hypot(270, 270)
+                for diff in (-1, 0, 1):
+                    m = projektera_tvapal(dict(px, cc=limit+diff, delta=10))["modell"]
+                    self.assertAlmostEqual(m["spacing"]["minimum"], limit)
+                    self.assertEqual(m["spacing"]["ok"], diff >= 0)
+
+    def test_stal(self):
+        for profile, limit in [("RR75", 300), ("RD90", 300), ("RD220", 800), ("RR220", 800),
+                               ("RR115", 300+500*38.2/143), ("RD115", 300+500*25.4/130.2)]:
+            m = projektera_tvapal(dict(paltyp="stal", profil=profile, a_pl=350,
+                                       h_ing=120, a_0=None, pallangd=None))["modell"]
+            self.assertAlmostEqual(m["spacing"]["minimum"], limit)
+            self.assertEqual(m["width"], 850)
+            self.assertEqual(m["check"]["a_0"], 350)
+            self.assertEqual(m["bottom"], 130)
+        m = projektera_tvapal(dict(paltyp="stal", cc=799, b_x=300, delta=10))["modell"]
+        self.assertFalse(m["spacing"]["ok"])
+        self.assertEqual(m["actual_cc"], 819)
+
+    def test_remsbredd_och_forhandsvisning(self):
+        f = Palfundament(a_0=270)
+        self.addCleanup(f.close)
+        self.assertEqual(f.result["side_cover"], 25)
+        self.assertEqual(f.result["numbers"]["b_verksam"], 770)
+        self.assertEqual(f.result["numbers"]["A_c_eff"], 770*f.result["numbers"]["h_c_eff"])
+        f.uppdatera(s=120)
+        self.assertIsNone(f.details)
+        self.assertIn("warning", f.result)
+        self.assertIn("nodes", f.result)
+        self.assertNotIn("checks", f.result)
+        f.uppdatera(s=90)
+        self.assertEqual(f.result["strip"], 720)
 
     def test_widget(self):
         with tempfile.TemporaryDirectory() as td:
@@ -78,8 +118,9 @@ class TestProjektering(unittest.TestCase):
             self.assertNotIn("PF </script>", html)
 
     def test_panel(self):
-        f = Palfundament(typ="vagg", b_x=300, lager=2, delta=80)
+        f = Palfundament(typ="vagg", b_x=300, lager=2, delta=80, paltyp="stal", h_ing=130, a_pl=270)
         self.addCleanup(f.close)
         panel = f.panel("P2")
         self.addCleanup(panel.widget.close)
         self.assertEqual(panel.calculate()["slutresultat"], f.details["slutresultat"])
+        self.assertEqual(panel._field_widgets["d"].value, f.result["d"])

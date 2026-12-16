@@ -1,6 +1,8 @@
 """Interaktiv projektering av tvåpålsfundament i Jupyter."""
 
 import json
+from copy import deepcopy
+from functools import wraps
 from pathlib import Path
 
 import anywidget
@@ -20,7 +22,8 @@ class Palfundament(anywidget.AnyWidget):
     """Projektera ett symmetriskt tvåpålsfundament med en centrerad pelare eller vägg.
 
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
-    fund.details innehåller beräkningen. Alla längder i mm, krafter i kN.
+    fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
+    Välj paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30 för stålrör.
     Spara med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
     """
 
@@ -41,11 +44,18 @@ class Palfundament(anywidget.AnyWidget):
     def _calculate(self, change):
         self.details = None
         try:
-            self.details = projektera_tvapal(change["new"])
+            details = projektera_tvapal(change["new"], forhandsvisa=True)
         except (ValueError, ArithmeticError) as err:
             self.result = {"error": str(err)}
         else:
-            self.result = {**self.details["modell"], "checks": self.details["slutresultat"]["table"]["rows"]}
+            if "warning" in details["modell"]:
+                self.result = details["modell"]
+            else:
+                self.details = details
+                numbers = {p["namn"]: p["value"] for key in ("indata", "delresultat", "slutresultat")
+                           for p in details[key]["items"] if isinstance(p["value"], (int, float))}
+                self.result = dict(details["modell"], numbers=numbers,
+                                   checks=details["slutresultat"]["table"]["rows"])
         # Dolda fält eller två lika felmeddelanden kan ge oförändrat resultat.
         self.response += 1
 
@@ -63,9 +73,18 @@ class Palfundament(anywidget.AnyWidget):
         if pale not in ("P1", "P2"):
             raise ValueError("Välj P1 eller P2.")
         if self.details is None:
-            raise ValueError(self.result["error"])
-        panel = Panel(Palfundament_kontroll, key=f"{self.titel} {pale}")
+            raise ValueError(self.result.get("error") or self.result["warning"])
         values = self.result["check"].copy()
+        # Egen låst ingjutningsnivå för kopian, utan att ändra fristående paneler.
+        @wraps(Palfundament_kontroll)
+        def kontroll(px):
+            return Palfundament_kontroll(px)
+
+        kontroll.panel_schema = deepcopy(Palfundament_kontroll.panel_schema)
+        fields = {f["name"]: f for f in kontroll.panel_schema["fields"]}
+        fields["c"]["default"] = values["c"]
+        fields["d"]["computed"]["fields"].append("c")
+        panel = Panel(kontroll, key=f"{self.titel} {pale}")
         for key in ("theta", "theta_min"):
             values[key] = str(values[key])
         panel._apply_values(values)
@@ -73,7 +92,7 @@ class Palfundament(anywidget.AnyWidget):
 
     def _project(self):
         if self.details is None:
-            raise ValueError(self.result["error"])
+            raise ValueError(self.result.get("error") or self.result["warning"])
         return dict(format="palfundament-1", titel=self.titel, inputs=self.inputs)
 
     def spara(self, fil):
