@@ -20,12 +20,12 @@ from an_print.calcblock import CalcBlock
 
 FALL = dict(
     betong="C40/50", stal="B500B", nodtyp="CCT", a_0=270, u=80,
-    theta=56.31, theta_min=56.31, R_Ed=1200, C_Ed=1442.22, tvardrag="med", A_str=90000,
+    theta=56.31, theta_min=56.31, R_Ed=1200, C_Ed=1442.22, tvardrag="med",
     T_Ed=800, T_SLS=560, phi=20, n=8, s=100, b=800, h=1000, d=920,
     c=70, w_max=0.2, b_tot=800, sigma_s_lim=200,
 )
 OVRE = dict(ovre=True, t=150, b_eff=500, C_h=800, A_0=250000, N_Ed=2400,
-            tvardrag_h="utan", A_str_h=60000)
+            tvardrag_h="utan")
 
 
 def resultat(**andra):
@@ -53,7 +53,7 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(r["sigma_Rd_CCC"], 22.4)
         self.assertAlmostEqual(r["sigma_h"], 800000 / 75000)
         self.assertAlmostEqual(r["sigma_0"], 9.6)
-        self.assertAlmostEqual(r["eta_hor"], 0.5)
+        self.assertAlmostEqual(r["eta_hor"], 0.4)
         self.assertNotIn("sigma_0", resultat(N_Ed=float("nan")))
 
     def test_hela_snittet_och_valt_band(self):
@@ -81,7 +81,7 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(r["w_k"], 0.23826976)
         self.assertEqual(r["status_w"], "Uppfyller inte")
         self.assertEqual(resultat(T_SLS=0)["w_k"], 0)
-        self.assertEqual(resultat(A_str=30000, tvardrag="utan", **OVRE)["w_k"], r["w_k"])
+        self.assertEqual(resultat(u=120, tvardrag="utan", **OVRE)["w_k"], r["w_k"])
         self.assertAlmostEqual(resultat(sprickregel="EC2")["s_r_max"], r["s_r_max"] + 98)
         self.assertGreater(resultat(T_SLS=800)["delta_eps"], resultat(T_SLS=800, varaktighet="kort")["delta_eps"])
 
@@ -96,17 +96,38 @@ class TestKontroll(unittest.TestCase):
         self.assertAlmostEqual(glest["s_r_max"], 1.3 * (1000 - glest["x"]))
 
     def test_ogiltiga_indata(self):
-        for andra in (dict(theta=""), dict(theta_min=None), dict(A_str=0), dict(tvardrag=""),
+        for andra in (dict(theta=""), dict(theta_min=None), dict(u=0), dict(tvardrag=""),
                       dict(n=3.5), dict(s=101), dict(lager=0), dict(ovre=True),
                       dict(sigma_s_lim=501), dict(bredd="manuell", b_sprick=600),
                       dict(T_SLS=math.inf), dict(nodtyp=""), dict(d=980), dict(d=890), dict(kryptal=2)):
             with self.subTest(andra=andra), self.assertRaises(ValueError):
                 resultat(**andra)
 
+    def test_konstant_stravarea(self):
+        px = {**FALL, **OVRE, "theta": 30, "u": 100}
+        details = Palfundament_kontroll(px)
+        self.assertTrue({"A_str", "A_str_h"}.isdisjoint(i["namn"] for i in details["indata"]["items"]))
+        dr = {i["namn"]: i["value"] for i in details["delresultat"]["items"]}
+        self.assertAlmostEqual(dr["A_str"], 270 * (135 + 50 * math.sqrt(3)))
+        self.assertEqual(dr["A_str_h"], 75000)
+        self.assertEqual(dr["sigma_diag"], dr["sigma_2"])
+        self.assertEqual(dr["sigma_hor"], dr["sigma_h"])
+        self.assertNotEqual(dr["sigma_Rd_diag"], dr["sigma_Rd"])
+        self.assertNotIn("A_str_h", resultat())
+        with self.assertWarnsRegex(UserWarning, "ignoreras"):
+            self.assertEqual(Palfundament_kontroll(dict(px, A_str=90000, A_str_h=60000)), details)
+
     def test_panel_skisser_och_fallbara_avsnitt(self):
         with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
             panel = Panel(Palfundament_kontroll, key="skisser", state_file=pathlib.Path(td) / "fall.json")
             w = panel._field_widgets
+            self.assertTrue({"A_str", "A_str_h"}.isdisjoint(w))
+            for key in ("tvardrag", "tvardrag_h"):
+                label = panel._field_rows[key].children[0].value
+                self.assertIn("(6.55)", label)
+                self.assertIn("(6.56)", label)
+                self.assertIn("<svg ", label)
+                self.assertIn("Flaskformad", label)
             grupper = panel.schema["sections"][0]["sections"]
             self.assertEqual(len(grupper), 6)
             for grupp in grupper:
@@ -156,6 +177,11 @@ class TestKontroll(unittest.TestCase):
                 w[k].value = "56,31" if k.startswith("theta") else v
             panel._sections["Övre nod och horisontell sträva"].selected_index = None
             self.assertEqual(panel.calculate(), Palfundament_kontroll({**FALL, **OVRE}))
+            gammal = panel.to_px()
+            gammal.insert(10, 90000)
+            gammal.insert(18, 60000)
+            with self.assertWarnsRegex(UserWarning, "ignoreras"):
+                self.assertEqual(Palfundament_kontroll(gammal), Palfundament_kontroll(panel.to_px()))
             self.assertIsInstance(panel.cb, CalcBlock)
             for render in (panel.cb.MB, panel.cb.ID, panel.cb.DR, panel.cb.EKV, panel.cb.SR):
                 render()

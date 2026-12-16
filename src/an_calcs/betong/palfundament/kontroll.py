@@ -1,6 +1,7 @@
 """Lokala kontroller för pålplintar enligt SS-EN 1992-1-1:2005."""
 
 import math
+import warnings
 from collections.abc import Mapping
 
 from ._panel import _panel_falt, sektion
@@ -47,8 +48,6 @@ _GRUPPER = {
         _falt("R_Ed", "Pålkraft uppåt", 1200, "kN", "R<sub>Ed</sub>"),
         _falt("C_Ed", "Diagonalens tryckkraft, belopp", 1442.22, "kN", "C<sub>Ed</sub>"),
         _val("tvardrag", "Diagonal", "", _STRAVOR),
-        _falt("A_str", "Styrande area i diagonalen", 0, "mm²", "A<sub>str</sub>",
-              help="Vinkelrätt mot strävan. Ange inte nodarean utan särskild bedömning."),
     ],
     "Övre nod och horisontell sträva": [
         _falt("ovre", "Kontrollera övre CCC-nod och horisontell sträva", False, typ="bool", span=2),
@@ -58,8 +57,6 @@ _GRUPPER = {
         _falt("A_0", "Lastintroduktionsarea", 250000, "mm²", "A<sub>0</sub>", visible_if=_OVRE),
         _falt("N_Ed", "Vertikal tryckkraft", 2400, "kN", "N<sub>Ed</sub>", visible_if=_OVRE),
         _val("tvardrag_h", "Horisontell sträva", "", _STRAVOR, visible_if=_OVRE),
-        _falt("A_str_h", "Styrande area i horisontell sträva", 0, "mm²",
-              "A<sub>str,h</sub>", visible_if=_OVRE),
     ],
     "Dragband i vald riktning": [
         _falt("T_Ed", "Dragkraft ULS", 800, "kN", "T<sub>Ed</sub>"),
@@ -101,12 +98,24 @@ _INSTALLNINGAR = [
 ]
 _FALT = [f for grupp in _GRUPPER.values() for f in grupp] + _INSTALLNINGAR
 _PX = [f["name"] for f in _FALT]
+_ALDRE_AREOR = {"tvardrag": "A_str", "tvardrag_h": "A_str_h"}
+_ALDRE_PX = []
+for _namn in _PX:
+    _ALDRE_PX.append(_namn)
+    if _namn in _ALDRE_AREOR:
+        _ALDRE_PX.append(_ALDRE_AREOR[_namn])
 _STANDARD = {f["name"]: f["default"] for f in _INSTALLNINGAR}
 _STANDARD.update(ovre=False, bredd="auto", lager=1, A_s_extra=0)
 
 
 def _indata(px):
+    if isinstance(px, (list, tuple)) and len(px) == len(_ALDRE_PX):
+        px = dict(zip(_ALDRE_PX, px))
     if isinstance(px, Mapping):
+        if any(k in px for k in _ALDRE_AREOR.values()):
+            warnings.warn("A_str och A_str_h är nu delresultat. Angivna areor ignoreras; "
+                          "kontrollerna utgår från konstant tvärsnitt.", UserWarning, stacklevel=3)
+            px = {k: v for k, v in px.items() if k not in _ALDRE_AREOR.values()}
         if okanda := set(px).difference(_PX):
             raise ValueError(f"Okända indata: {okanda}.")
         v = {**_STANDARD, **px}
@@ -168,9 +177,9 @@ def _indata(px):
 
 _SYMBOLER = {
     "a_0": "a_0", "u": "u", "theta": r"\theta", "theta_min": r"\theta_{min}",
-    "R_Ed": "R_{Ed}", "C_Ed": "C_{Ed}", "A_str": "A_{str}", "t": "t",
+    "R_Ed": "R_{Ed}", "C_Ed": "C_{Ed}", "t": "t",
     "b_eff": "b_{eff}", "C_h": "C_h", "A_0": "A_0", "N_Ed": "N_{Ed}",
-    "A_str_h": "A_{str,h}", "T_Ed": "T_{Ed}", "T_SLS": "T_{SLS}", "phi": r"\phi",
+    "T_Ed": "T_{Ed}", "T_SLS": "T_{SLS}", "phi": r"\phi",
     "n": "n", "lager": "m", "s": "s", "b": "b", "h": "h", "d": "d", "c": "c",
     "w_max": "w_{max}", "b_sprick": "b_{sprick}", "b_tot": "b_{tot}",
     "A_s_extra": "A_{s,extra}", "sigma_s_lim": r"\sigma_{s,lim}",
@@ -203,15 +212,18 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
     rd = k0 * ki * nu * fcd
     lutning = math.radians(v["theta"])
     a2 = v["a_0"] * math.sin(lutning) + v["u"] * math.cos(lutning)
+    area_diag = a2 * v["a_0"]
     mellan.extend([
         _post("k_i", "k_i", ki, "", "Nodfaktor, undre nod"),
         _post("k_0", "k_0", k0, "", "Vinkelfaktor, undre nod"),
         _post("a_2", "a_2", a2, "mm", "Nodmått vinkelrätt mot diagonalen"),
-        _post("A_2", "A_2", a2 * v["a_0"], "mm²", "Diagonalens nodarea"),
+        _post("A_2", "A_2", area_diag, "mm²", "Diagonalens nodarea"),
+        _post("A_str", "A_{str}", area_diag, "mm²", "Diagonal i fält, konstant tvärsnitt"),
         _post("sigma_Rd", r"\sigma_{Rd,nod}", rd, "MPa", "Gräns vid undre nod"),
     ])
     ekv.extend([
         _ekv(r"a_2=a_0\sin\theta+u\cos\theta,\quad A_2=a_0a_2", "Lokal projektion utifrån fig. 6.27"),
+        _ekv(r"A_{str}=A_2=a_0(a_0\sin\theta+u\cos\theta)", "Modellantagande: konstant diagonalarea"),
         _ekv(r"\sigma_{Rd,nod}=k_0 k_i \nu' f_{cd}", "Undre nod, 6.5.4(4)–(5)"),
         _ekv(r"\sigma_{Ed,1}=1000R_{Ed}/a_0^2,\quad \sigma_{Ed,2}=1000C_{Ed}/A_2", "Påltopp och diagonal"),
         _ekv(r"\eta_i=\sigma_{Ed,i}/\sigma_{Rd,i}\le 1", "Kontroll per tryckyta"),
@@ -235,18 +247,21 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
         tryck(key, label, kraft, area, gräns)
 
     tryck("1", "Påltopp", v["R_Ed"], v["a_0"]**2, rd)
-    tryck("2", "Diagonal vid pålnod", v["C_Ed"], a2 * v["a_0"], rd)
-    strava("diag", "Diagonal i fält", v["C_Ed"], v["A_str"], v["tvardrag"])
+    tryck("2", "Diagonal vid pålnod", v["C_Ed"], area_diag, rd)
+    strava("diag", "Diagonal i fält", v["C_Ed"], area_diag, v["tvardrag"])
     if v["ovre"]:
+        area_hor = v["b_eff"] * v["t"]
+        mellan.append(_post("A_str_h", "A_{str,h}", area_hor, "mm²", "Horisontell sträva, konstant tvärsnitt"))
         mellan.append(_post("sigma_Rd_CCC", r"\sigma_{Rd,CCC}", nu * fcd, "MPa", "Övre nod"))
         ekv.extend([
+            _ekv(r"A_{str,h}=b_{eff}t", "Modellantagande: konstant horisontell strävarea"),
             _ekv(r"\sigma_{Rd,CCC}=\nu' f_{cd}", "Övre nod (6.60)"),
             _ekv(r"\sigma_{Ed,h}=1000 C_h/(b_{eff}t),\quad \sigma_{Ed,0}=1000 N_{Ed}/A_0",
                  "Horisontell nodsida och lastintroduktion"),
         ])
-        tryck("h", "Horisontell nodsida", v["C_h"], v["b_eff"] * v["t"], nu * fcd)
+        tryck("h", "Horisontell nodsida", v["C_h"], area_hor, nu * fcd)
         tryck("0", "Lastintroduktion", v["N_Ed"], v["A_0"], nu * fcd)
-        strava("hor", "Horisontell sträva i fält", v["C_h"], v["A_str_h"], v["tvardrag_h"])
+        strava("hor", "Horisontell sträva i fält", v["C_h"], area_hor, v["tvardrag_h"])
     else:
         slut.append(_post("status_ovre", "Övre nod och sträva", "Ej kontrollerade", "", "Valfri kontroll"))
 
@@ -372,9 +387,11 @@ def Palfundament_kontroll(px):
 
     betong (t.ex. C40/50), stal (B500A/B/C), nodtyp (CCC, CCT eller CTT),
     a_0, u, theta (lutning) och theta_min (minsta lokala sträva–dragbandsvinkel
-    utom för CCC). R_Ed, C_Ed, A_str och tvardrag ('med' för sprucken zon
+    utom för CCC). R_Ed, C_Ed och tvardrag ('med' för sprucken zon
     med tvärdrag, 'utan' för tryck eller noll tvärspänning).
-    ovre=True kräver t, b_eff, C_h, A_0, N_Ed, A_str_h och tvardrag_h.
+    ovre=True kräver t, b_eff, C_h, A_0, N_Ed och tvardrag_h.
+    Konstant tvärsnitt antas i fält: A_str = a_0 (a_0 sin θ + u cos θ)
+    och A_str_h = b_eff t. Areorna redovisas under Delresultat.
     T_Ed och T_SLS är separata dragkrafter i samma band. Ange phi, n
     per lager, lager (1), s, b, d, h, c och w_max. bredd='auto' antar
     n*s för A_c,eff, 'manuell' kräver b_sprick. b används för neutralaxeln.
@@ -425,7 +442,8 @@ def Palfundament_kontroll(px):
             "Motivera nodtyp och effektiv area i 3D. Nodfaktor enligt (6.60)–(6.62). "
             "Endast undre nod med dragband får 10 % höjning om alla lokala vinklar är minst 55°. "
             "Övre kontroll avser enbart angivna CCC-ytor med jämnt tryck. "
-            "Strävans styrande tvärsnitt kontrolleras separat i tryck utan nodhöjning."
+            "Modellantagande: varje sträva har konstant tvärsnitt lika med motsvarande nodyta. "
+            "Verifiera att arean är verksam längs hela strävan. Fältkontrollen görs utan nodhöjning."
         )},
         {"rubrik": "Dragband", "text": (
             "Minimikraven jämförs med verksam armering över hela det rektangulära snittet i vald riktning. "
@@ -453,6 +471,7 @@ def Palfundament_kontroll(px):
 Palfundament_kontroll.panel_schema = {
     "title": "Pålfundament: nodtryck, strävor och dragbandsarmering",
     "px": _PX,
+    "preserve_state_fields": list(_ALDRE_AREOR.values()),
     "fields": [_panel_falt(f) for f in _FALT],
     "sections": [
         {"title": "Indata", "collapsible": True, "collapsed": False, "columns": 1,
