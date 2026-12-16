@@ -3,6 +3,8 @@
 import math
 from collections.abc import Mapping
 
+from ._panel import _panel_falt, sektion
+
 
 _BETONG = {f"C{f}/{kub}": f for f, kub in (
     (12, 15), (16, 20), (20, 25), (25, 30), (30, 37), (35, 45), (40, 50),
@@ -451,11 +453,10 @@ def Palfundament_kontroll(px):
 Palfundament_kontroll.panel_schema = {
     "title": "Pålfundament: nodtryck, strävor och dragbandsarmering",
     "px": _PX,
-    "fields": _FALT,
+    "fields": [_panel_falt(f) for f in _FALT],
     "sections": [
         {"title": "Indata", "collapsible": True, "collapsed": False, "columns": 1,
-         "sections": [{"title": titel, "fields": [f["name"] for f in grupp], "columns": 2}
-                      for titel, grupp in _GRUPPER.items()]},
+         "sections": [sektion(titel, grupp) for titel, grupp in _GRUPPER.items()]},
         {"title": "Beräkningsinställningar", "collapsible": True, "collapsed": True,
          "fields": [f["name"] for f in _INSTALLNINGAR], "columns": 3},
     ],

@@ -7,6 +7,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -102,6 +103,41 @@ class TestKontroll(unittest.TestCase):
             with self.subTest(andra=andra), self.assertRaises(ValueError):
                 resultat(**andra)
 
+    def test_panel_skisser_och_fallbara_avsnitt(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
+            panel = Panel(Palfundament_kontroll, key="skisser", state_file=pathlib.Path(td) / "fall.json")
+            w = panel._field_widgets
+            grupper = panel.schema["sections"][0]["sections"]
+            self.assertEqual(len(grupper), 6)
+            for grupp in grupper:
+                self.assertEqual(panel._sections[grupp["title"]].selected_index, 0)
+            panel._sections["Material"].selected_index = None
+            self.assertEqual(panel._sections["Undre nod och diagonal"].selected_index, 0)
+            self.assertEqual(panel._sections["Indata"].selected_index, 0)
+            undre, ovre, plan, snitt = [r["widget"] for r in panel._figure_records]
+            self.assertIn("ej angiven", undre.value)
+            self.assertEqual(ovre.layout.display, "none")
+            w["theta"].value = "56,31"
+            self.assertIn("56,31°", undre.value)
+            w["ovre"].value = True
+            w["t"].value = 180
+            self.assertNotEqual(ovre.layout.display, "none")
+            self.assertIn("180 mm", ovre.value)
+            w["n"].value = 4
+            w["lager"].value = 2
+            w["d"].value = 900
+            self.assertIn("400 mm", plan.value)
+            self.assertEqual(snitt.value.count("<circle "), 8)
+            for widget in (undre, ovre, plan, snitt):
+                self.assertIsNotNone(ET.fromstring(widget.value).find("{*}svg"))
+            w["bredd"].value = "manuell"
+            w["b_sprick"].value = 500
+            self.assertIn("500 mm", plan.value)
+            w["theta"].value = "fel"
+            self.assertIn('role="status"', undre.value)
+            w["theta"].value = "60"
+            self.assertIn("60°", undre.value)
+
     def test_panel_och_sparat_fall(self):
         def rensa():
             Panel._LAST_VALUES.clear()
@@ -118,6 +154,7 @@ class TestKontroll(unittest.TestCase):
             self.assertEqual(panel._sections["Indata"].selected_index, 0)
             for k, v in {**FALL, **OVRE}.items():
                 w[k].value = "56,31" if k.startswith("theta") else v
+            panel._sections["Övre nod och horisontell sträva"].selected_index = None
             self.assertEqual(panel.calculate(), Palfundament_kontroll({**FALL, **OVRE}))
             self.assertIsInstance(panel.cb, CalcBlock)
             for render in (panel.cb.MB, panel.cb.ID, panel.cb.DR, panel.cb.EKV, panel.cb.SR):

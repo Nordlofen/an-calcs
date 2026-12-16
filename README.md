@@ -151,6 +151,11 @@ from an_print import Panel
 panel = Panel(Palfundament_kontroll, key="Pålrad 1")
 ```
 
+De sex avsnitten under **Indata** kan fällas ihop var för sig utan att
+kontrollerna stängs av. På breda skärmar visas upp till tre fält i bredd
+intill principskisserna. Skisserna följer inmatningen men är inte skalenliga.
+Den övre nodens skiss visas när du aktiverar kontrollen med kryssrutan.
+
 Välj nodtyp och spänningstillstånd. Ange verkliga vinklar, styrande
 strävarea och tillåten stålspänning vid uppsprickning. Nollvärden i dessa
 obligatoriska mått är inte giltiga. Övriga visade förval är exempel.
