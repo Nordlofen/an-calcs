@@ -133,6 +133,21 @@ class TestKontroll(unittest.TestCase):
         self.assertEqual((v["z"], v["sigma_0"]), (830, 8))
         self.assertEqual(v["b_verksam"], 800)
 
+    def test_nodtyp_i_slutresultat(self):
+        for nod, val in [("CCC", {}), ("CCT", OVRE), ("CTT", dict(OVRE, typ="vagg", b_fund=900))]:
+            with self.subTest(nod=nod):
+                cb = CalcBlock(Palfundament_kontroll(dict(FALL, nodtyp=nod, **val)))
+                cb.SR()
+                namn = [f"Påltopp ({nod})", f"Diagonal vid pålnod ({nod})"]
+                if val:
+                    namn += ["Horisontellt tryck i övre nod (CCC)",
+                             "Tryck under vägg (CCC)" if val["typ"] == "vagg" else "Tryck under pelare (CCC)"]
+                namn += ["Dragband ULS", "Stångdiameter", "Sprickbredd SLS"]
+                self.assertEqual([r[0] for r in cb.details["slutresultat"]["table"]["rows"]], namn)
+                for rad in namn:
+                    self.assertIn(rad, cb.html_sr)
+                    self.assertIn(r"\text{" + rad + "}", cb.latex_sr)
+
     def test_resultattabell_och_valt_band(self):
         r = resultat()
         self.assertAlmostEqual(r["A_s_req"], 1840)

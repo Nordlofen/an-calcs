@@ -348,13 +348,13 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
         _ekv(r"\eta_i=\sigma_{Ed,i}/\sigma_{Rd,i}\le 1", "Kontroll per tryckyta"),
     ])
 
-    def tryck(key, label, kraft, area, gräns):
+    def tryck(key, label, kraft, area, gräns, nodtyp):
         sigma = 1000 * kraft / area
         mellan.append(_post("sigma_" + key, rf"\sigma_{{Ed,{key}}}", sigma, "MPa", label))
-        slut.extend(_kontroll(key, label, sigma, gräns, "MPa"))
+        slut.extend(_kontroll(key, f"{label} ({nodtyp})", sigma, gräns, "MPa"))
 
-    tryck("1", "Påltopp", v["R_Ed"], v["a_0"]**2, rd)
-    tryck("2", "Diagonal vid pålnod", v["C_Ed"], area_diag, rd)
+    tryck("1", "Påltopp", v["R_Ed"], v["a_0"]**2, rd, v["nodtyp"])
+    tryck("2", "Diagonal vid pålnod", v["C_Ed"], area_diag, rd, v["nodtyp"])
     _grupp("Undre nod", mellan, ekv)
     if v["ovre"]:
         vagg = v["typ"] == "vagg"
@@ -376,8 +376,8 @@ def _nodtryck(v, fcd, nu, mellan, slut, ekv):
             _ekv(r"\sigma_{Ed,h}=1000 C_h/A_h,\quad \sigma_{Ed,0}=1000 N_{Ed}/A_0",
                  "Horisontellt och vertikalt tryck"),
         ])
-        tryck("h", "Horisontellt tryck i övre nod", v["C_h"], area_hor, nu * fcd)
-        tryck("0", "Tryck under vägg" if vagg else "Tryck under pelare", v["N_Ed"], area, nu * fcd)
+        tryck("h", "Horisontellt tryck i övre nod", v["C_h"], area_hor, nu * fcd, "CCC")
+        tryck("0", "Tryck under vägg" if vagg else "Tryck under pelare", v["N_Ed"], area, nu * fcd, "CCC")
         _grupp("Övre nod", mellan, ekv)
 
 
@@ -490,7 +490,7 @@ def Palfundament_kontroll(px):
     per lager, lager (1), s, d, h, c och w_max. bredd='auto' antar
     b=n*s för hela böjsnittet, 'manuell' kräver b_sprick. Samma b
     används för neutralaxeln och effektiv dragzon. Kontrollera att remsan ryms.
-    Slutresultatet visas i LaTeX i panelen och som tabell i HTML. Minimiarmering
+    Slutresultatet visar nodtyp per tryckkontroll i LaTeX och HTML. Minimiarmering
     i hela snittet ingår inte. Minsta stångdiameter kontrolleras separat.
     Inställningar: gamma_c=1.5, gamma_s=1.15, alpha_cc=1, vidhaftning='god'
     eller 'slat', varaktighet='lang' eller 'kort', sprickregel='EKS12'
