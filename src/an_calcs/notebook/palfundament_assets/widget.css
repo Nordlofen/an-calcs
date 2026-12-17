@@ -81,6 +81,7 @@
 .apf .stats div{min-height:33px;border-bottom:1px solid #edf1f3}
 .apf .stats b{font-size:14px;color:var(--teal);font-variant-numeric:tabular-nums}
 .apf .stats .below{color:#ae5200}
+.apf .stats .bad{color:#ae2614}
 .apf .work{min-width:0;position:sticky;top:0;align-self:start}
 .apf .bar{position:relative;border-bottom:1px solid var(--line);padding:0 8px;gap:8px}
 .apf .projection{display:flex;padding:2px;background:var(--soft);border-radius:5px;margin-right:6px}

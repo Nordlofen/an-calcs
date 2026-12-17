@@ -275,6 +275,12 @@ def _kontroll(namn, etikett, last, grans, enhet):
     ]
 
 
+def _nodvinkel(vinkel):
+    """Rekommendation för sträva mot dragband, oberoende av EC2:s nodfaktor."""
+    low, high = 45, 70
+    return dict(minimum=low, maximum=high, ok=low <= vinkel <= high)
+
+
 def _oversikt(slut, v):
     """En rad per kontroll. Avrunda endast visningen, aldrig kontrollvillkoret."""
     data = {post["namn"]: post["value"] for post in slut}
@@ -311,13 +317,28 @@ def _oversikt(slut, v):
             rf"\eta {'' if utnyttjande.startswith('>') else '='} {utnyttjande}",
             rf"\text{{{status}}}" if krav <= grans else rf"\textbf{{{status}}}",
         ])
+    if "status_vinkel" in data:
+        angle = v["theta_min"]
+        limits = _nodvinkel(angle)
+        low, high = limits["minimum"], limits["maximum"]
+        name = "Minsta nodvinkel, råd"
+        status = data["status_vinkel"]
+        digits = 10 if not limits["ok"] and round(angle, 2) in (low, high) else 2
+        text = f"{angle:.{digits}f}".rstrip("0").rstrip(".").replace(".", ",")
+        rader.append([name, text, f"{low}–{high}", "°", "", status])
+        latex_rader.append([
+            r"\text{" + name + "}",
+            r"\theta_{\min} = " + text.replace(",", "{,}") + r"^\circ",
+            rf"{low}^\circ\!-\!{high}^\circ",
+            rf"\text{{{status}}}" if limits["ok"] else rf"\textbf{{{status}}}",
+        ])
     noter = [
         f"Vald dragbandsarmering: {v['n'] * v['lager']} Ø{v['phi']:g}",
         f"Erforderlig dragbandsarmering (ULS): {data['n_ULS']} Ø{v['phi']:g}",
     ]
     return {"headers": ["Kontroll", "Behov", "Gräns / valt", "Enhet", "Utnyttjande", "Status"],
             "rows": rader, "latex_rows": latex_rader, "notes": noter,
-            "highlight": [i for i, rad in enumerate(rader) if rad[-1] == "Uppfyller inte"]}
+            "highlight": [i for i, rad in enumerate(rader) if rad[-1] in ("Uppfyller inte", "Utanför intervallet")]}
 
 
 _INDATAGRUPPER = {
@@ -583,6 +604,10 @@ def Palfundament_kontroll(px):
     _grupp("Dragbandsarmering (ULS)", mellan, ekv)
     _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv)
     _grupp("Sprickbredd (SLS)", mellan, ekv)
+    if "theta_min" in v:
+        ok = _nodvinkel(v["theta_min"])["ok"]
+        slut.append(_post("status_vinkel", r"\theta_{\min}", "Inom intervallet" if ok else
+                          "Utanför intervallet", "", "Minsta vinkel mellan sträva och dragband"))
     metod = [
         {"rubrik": "Modell", "text": (
             "SS-EN 1992-1-1:2005, ett dragband i en riktning och en vertikal påle. "

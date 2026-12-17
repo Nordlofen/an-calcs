@@ -416,9 +416,10 @@ function scene3d(host, highlight) {
         };
         pen.beginPath();
         for(let i=0;i<=32;i++) pen.lineTo(...point(i,radius));
-        pen.strokeStyle=teal;pen.lineWidth=1.6;pen.stroke();
+        const color=data.angle_check.ok?teal:'#ae2614';
+        pen.strokeStyle=color;pen.lineWidth=1.6;pen.stroke();
         const [x,y]=point(16,radius);
-        label(x+near*(narrow?23:35),y,'α '+num(data.angle,2)+'°');
+        label(x+near*(narrow?23:35),y,'α '+data.angle_label,color);
       }
     }
     if(!side && !plan && layers.Fackverk) for(const [i,m] of data.members.entries()){

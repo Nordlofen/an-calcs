@@ -143,6 +143,8 @@ class TestKontroll(unittest.TestCase):
                     namn += ["Horisontellt tryck i övre nod (CCC)",
                              "Tryck under vägg (CCC)" if val["typ"] == "vagg" else "Tryck under pelare (CCC)"]
                 namn += ["Dragband ULS", "Stångdiameter", "Sprickbredd SLS"]
+                if nod != "CCC":
+                    namn.append("Minsta nodvinkel, råd")
                 self.assertEqual([r[0] for r in cb.details["slutresultat"]["table"]["rows"]], namn)
                 for rad in namn:
                     self.assertIn(rad, cb.html_sr)
@@ -156,14 +158,21 @@ class TestKontroll(unittest.TestCase):
         self.assertNotIn("A_s_min", r)
         self.assertNotIn("status_min7", r)
         tabell = Palfundament_kontroll(FALL)["slutresultat"]["table"]
-        self.assertEqual(len(tabell["rows"]), 5)
+        self.assertEqual(len(tabell["rows"]), 6)
         self.assertEqual(tabell["highlight"], [4])
         self.assertEqual(tabell["rows"][4][-1], "Uppfyller inte")
         self.assertEqual(tabell["notes"], [
             "Vald dragbandsarmering: 8 Ø20",
             "Erforderlig dragbandsarmering (ULS): 6 Ø20",
         ])
-        self.assertEqual(len(Palfundament_kontroll({**FALL, **OVRE})["slutresultat"]["table"]["rows"]), 7)
+        self.assertEqual(len(Palfundament_kontroll({**FALL, **OVRE})["slutresultat"]["table"]["rows"]), 8)
+
+    def test_vinkelrad_avser_dragband_inte_horisontalplan(self):
+        for angle, ok in [(44.999, False), (45, True), (70, True), (70.001, False)]:
+            tab = Palfundament_kontroll(dict(FALL, theta=50, theta_min=angle))["slutresultat"]["table"]
+            self.assertEqual(tab["rows"][-1][-1], "Inom intervallet" if ok else "Utanför intervallet")
+            self.assertEqual(len(tab["rows"])-1 in tab["highlight"], not ok)
+        self.assertNotIn("status_vinkel", resultat(nodtyp="CCC"))
 
     def test_pallast_visas_inte_i_slutresultat(self):
         cb = CalcBlock(Palfundament_kontroll(dict(FALL, **OVRE, R_Ed="1123,75")))

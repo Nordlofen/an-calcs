@@ -27,6 +27,14 @@ class TestProjektering(unittest.TestCase):
         self.assertEqual(model["check"]["N_Ed"], 1600)
         self.assertAlmostEqual(model["check"]["T_SLS"], 450)
 
+    def test_faktisk_nodvinkel(self):
+        for options, ok in [(dict(alpha_target=45, steg=0), True), (dict(alpha_target=70, steg=0), True),
+                            (dict(alpha_target=45, steg=0, delta=10), False),
+                            (dict(alpha_target=70, steg=100), False), (dict(h=600), False)]:
+            case = projektera_tvapal(options)
+            self.assertEqual(case["modell"]["angle_check"]["ok"], ok)
+            self.assertEqual(case["slutresultat"]["table"]["rows"][-1][-1] == "Inom intervallet", ok)
+
     def test_vagg_och_lager(self):
         details = projektera_tvapal(dict(typ="vagg", b_x=300, b_y=None, lager=2, s_v=25))
         model = details["modell"]

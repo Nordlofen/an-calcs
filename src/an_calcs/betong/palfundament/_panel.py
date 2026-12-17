@@ -80,7 +80,7 @@ _TIPS = {
     "nodtyp": "I hur många riktningar förankras dragband i noden?\nCCC: ingen. CCT: en. CTT: flera.",
     "u": "Om dragbandet ligger mitt i noden är u dubbla avståndet från påltopp till dragbandets centrum.",
     "theta": "Mät från horisontalplanet till strävan, inte från dragbandet. Vinkeln används för att beräkna diagonalens nodarea.",
-    "theta_min": "Finns flera dragband i noden? Ange den minsta vinkeln mellan strävan och något av dem.",
+    "theta_min": "Rekommenderat 45–70°. Ange minsta vinkeln mot dragband. Vid flera dragband behöver du även kontrollera övriga vinklar separat.",
     "t": "Hela tryckzonens höjd, inte avståndet till nodcentrum.",
     "b_x": "Mått längs den horisontella strävan. För vägg anges väggens tjocklek.",
     "b_y": "Pelarmått tvärs den horisontella strävan. Hela bredden antas verksam i noden.",

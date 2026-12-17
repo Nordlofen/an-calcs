@@ -3,7 +3,7 @@
 import math
 
 from ._avstand import minsta_fria
-from .kontroll import Palfundament_kontroll, _effektiv_hojd, _INGJUTNING, _BETONG, _STAL
+from .kontroll import Palfundament_kontroll, _effektiv_hojd, _INGJUTNING, _BETONG, _STAL, _nodvinkel
 from .tvapalsfundament_teoretiskt import tvapalsfundament_teoretiskt_innan_slagning
 
 
@@ -186,6 +186,9 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     angle = math.degrees(math.atan2(z, actual_cc/2 - bx/4))
     if v["h"] is None and not v["steg"] and not v["delta"]:
         angle = v["alpha_target"]
+    # Undvik flyttalsbrus när höjden ger exakt gränsvinkel.
+    if abs(angle-round(angle)) < 1e-12 and 0 < round(angle) < 90:
+        angle = float(round(angle))
     model = tvapalsfundament_teoretiskt_innan_slagning(
         dict(top, d=actual_cc, alpha_target=angle, Rz=v["R_Ed"]))
     eq = model["krafter"]["global_equilibrium"]
@@ -212,7 +215,7 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     geometry = dict(
         length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
-        spacing=spacing, side_cover=side_cover, strip=strip, a=a, steel=steel,
+        spacing=spacing, angle_check=_nodvinkel(angle), side_cover=side_cover, strip=strip, a=a, steel=steel,
         members=rows, check=check, free=minsta_fria(v["phi"], v["d_g"]), values=v,
     )
     try:
