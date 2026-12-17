@@ -263,6 +263,47 @@ class TestProjektering(unittest.TestCase):
                     auto = dict(opts, h=None, steg=0)
                     self.assertAlmostEqual(fn(auto)["modell"]["h"]-fn(dict(auto, korg="nej"))["modell"]["h"], 12)
 
+    def test_auto_nodhojd(self):
+        for n in (2, 4):
+            for typ in ("pelare", "vagg"):
+                for paltyp in ("stal", "betong"):
+                    with self.subTest(n=n, typ=typ, paltyp=paltyp):
+                        f = Palfundament(n_p=n, typ=typ, paltyp=paltyp, h=1200, u=None)
+                        self.addCleanup(f.close)
+                        expected = 64 if n == 4 and typ == "pelare" else 44
+                        auto = f.result
+                        self.assertTrue(auto["auto_u"])
+                        self.assertEqual(auto["values"]["u"], expected)
+                        self.assertEqual(auto["cover"] + expected/2, auto["bottom"])
+                        f.uppdatera(u=expected)
+                        self.assertFalse(f.result["auto_u"])
+                        self.assertEqual(auto["numbers"], f.result["numbers"])
+                        self.assertEqual(auto["nodes"], f.result["nodes"])
+                        f.uppdatera(a_p=25, korg="nej")
+                        self.assertEqual(f.result["values"]["u"], expected)
+                        f.uppdatera(u=None)
+                        self.assertEqual(f.result["values"]["u"], expected + 2*(25-12))
+        locked = projektera_fyrapal(dict(y_s=150, h_ing=120, u=None))["modell"]
+        self.assertEqual(locked["values"]["u"], 60)
+        multi = projektera_tvapal(dict(lager=2, s_v=25, u=None))["modell"]
+        self.assertEqual(multi["values"]["u"], 89)
+        for fn in (projektera_tvapal, projektera_fyrapal):
+            with self.assertRaisesRegex(ValueError, "Undre nodhöjd"):
+                fn(dict(u=0))
+
+    def test_nodhojd_sparas(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"test.json"
+            for u in (None, 73):
+                f = Palfundament(n_p=4, u=u)
+                self.addCleanup(f.close)
+                f.spara(path)
+                g = Palfundament.oppna(path)
+                self.addCleanup(g.close)
+                self.assertEqual(g.inputs["u"], u)
+                g.uppdatera(a_p=20)
+                self.assertEqual(g.result["values"]["u"], 104 if u is None else u)
+
     def test_fritt_over_paltopp(self):
         for fn in (projektera_tvapal, projektera_fyrapal):
             for typ in ("pelare", "vagg"):
@@ -991,6 +1032,23 @@ class TestProjektering(unittest.TestCase):
             field.press("Enter")
             self.assertEqual(page.evaluate("sent.map(s=>[s.b_x,s.a_p])"),
                              [[20, 0], [200, 0], [200, 25], [220, 25]])
+            wall.uppdatera(b_x=220)
+            page.evaluate("r=>reply(3,r)", wall.result)
+            height = page.locator("[name=u]")
+            height.evaluate("e=>e.closest('details').open=true")
+            auto = page.get_by_role("checkbox", name="Automatisk undre nodhöjd", exact=True)
+            auto.check()
+            page.wait_for_function("sent.length===5")
+            self.assertIsNone(page.evaluate("sent[4].u"))
+            wall.uppdatera(u=None)
+            page.evaluate("r=>reply(4,r)", wall.result)
+            self.assertTrue(height.is_disabled())
+            self.assertEqual(height.input_value(), "94")
+            self.assertEqual(page.locator("[data-id=u] td").nth(2).text_content(), "2·(147−100)")
+            auto.uncheck()
+            page.wait_for_function("sent.length===6")
+            self.assertEqual(page.evaluate("sent[5].u"), 94)
+            self.assertTrue(height.is_enabled())
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
@@ -1003,6 +1061,8 @@ class TestProjektering(unittest.TestCase):
             self.assertIsNotNone(f.details)
             self.assertIsNone(f.result["cage"])
             self.assertEqual(f.result["bottom"], 110)
+            self.assertEqual(f.inputs["u"], 80)
+            self.assertFalse(f.result["auto_u"])
             self.assertNotIn("c_top", f.inputs)
             self.assertEqual(f.inputs["c_sida"], 45)
             self.assertNotIn("Täckskikt upptill", f._html())

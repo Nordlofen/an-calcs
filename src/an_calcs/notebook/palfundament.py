@@ -87,6 +87,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     Väggen löper längs Y över hela B. Lastfördelning och armering i Y verifieras inte.
     Palfundament(n_p=4) ger en centrerad pelare, separata band och lokal nodjämvikt.
     y_s=None använder medelvärdet av stålnivåerna. Ange y_s i mm för att låsa nivån.
+    u=None ger automatisk undre nodhöjd: dubbla avståndet från ÖK påle/plåt till
+    fackverksnoden. Ett tal anger eget mått i mm (förval 80).
     Nodareorna är modellantaganden, inte en verifiering av hela den rumsliga noden.
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
     Lås t.ex. bredden med fund.uppdatera(B=800), återgå med fund.uppdatera(B=None).

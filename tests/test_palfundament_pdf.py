@@ -39,10 +39,10 @@ class TestFundamentPdf(unittest.TestCase):
         cases = [
             ("projektering", dict(typ="vagg", korg="nej", n_k=2)),
             ("projektering", dict(n_p=4, a_p=25, h=1000)),
-            ("berakning", dict(typ="vagg", felslagning="individuell", dx_1=-40, alpha_target=45, steg=0)),
+            ("berakning", dict(typ="vagg", felslagning="individuell", dx_1=-40, alpha_target=45, steg=0, u=None)),
             ("berakning", dict(alpha_target=70, steg=0)),
-            ("berakning", dict(n_p=4, b_y=1500, korg="nej")),
-            ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40)),
+            ("berakning", dict(n_p=4, b_y=1500, korg="nej", u=None)),
+            ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40, u=None)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
                           b_x=250, cc=800, h=650, L=1600, B=1600, n=6, phi=25, s=100)),
@@ -166,6 +166,7 @@ class TestFundamentPdf(unittest.TestCase):
                     self.assertGreater(len(links), 5)
                     self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
                     text = " ".join(" ".join(page.get_text().split()) for page in report)
+                    self.assertEqual("Auto · antagen symmetri" in text, fund.inputs["u"] is None)
                     self.assertNotIn("Betong, brutto", text)
                     angles = fund.result["angles"]
                     self.assertEqual(len(angles), 8 if n == 4 and params.get("typ") != "vagg" else n)

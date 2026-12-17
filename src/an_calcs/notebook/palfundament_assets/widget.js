@@ -412,6 +412,7 @@ function mount(el, initial, model){
   const fields={}, metrics={}, defaults={}, automatic={};
   const dimensions={L:'length',B:'width',h:'h',y_s:'bottom'};
   function autoValue(s,k){
+    if(k==='u')return s?.values?.u;
     if(k==='N_Ed')return s?.loads?.uls.total;
     if(k.startsWith('b_sprick_'))return s?.bands?.[k.at(-1)]?.strip??s?.strip;
     return s?.[dimensions[k]];
@@ -439,7 +440,7 @@ function mount(el, initial, model){
     kant_y:'Från pålens eller plattans kant till fundamentets långsida.',
     s:'Centrum till centrum i samma lager. Fritt avstånd är c/c minus stångdiametern.',
     s_v:'Fritt mått mellan stångytorna, inte c/c.',
-    u:'Undre nodhöjd från ÖK påle eller tryckplåt. Styr diagonalens tryckyta.',
+    u:'Auto: dubbla avståndet från ÖK påle eller tryckplåt till fackverksnoden. Symmetrisk nodzon är ett modellantagande.',
     t:'Övre nodcentrum ligger på halva tryckzonens höjd från överkant.',
     c_sida:'Ange projektets nominella täckskikt på långsidan. Måttet styr även skänklarnas placering vid gavlarna.'};
   const targets={cc:'dim:cc',alpha_target:'dim:angle',kant_x:'dim:kant_x',kant_y:'dim:kant_y',
@@ -535,7 +536,7 @@ function mount(el, initial, model){
         if(k.startsWith('dy'))add(offsets.lastChild,'output');
         continue;
       }
-      const adjustable=Object.hasOwn(dimensions,k)||k==='N_Ed'||k.startsWith('b_sprick_');
+      const adjustable=Object.hasOwn(dimensions,k)||k==='u'||k==='N_Ed'||k.startsWith('b_sprick_');
       const row=add(content,adjustable?'div':'label','field');
       defaults[k]=def;
       const caption=add(row,'span','',text);

@@ -177,7 +177,7 @@ def _indata(px):
             hidden.update(derived)
     for grupp in GRUPPER.values():
         for k, label, default, unit in grupp:
-            if k == "n_p":
+            if k == "n_p" or (k == "u" and v[k] is None):
                 continue
             if k in hidden or (k == "b_y" and v["typ"] == "vagg") or (k == "s_v" and v["lager"] == 1):
                 v[k] = default
@@ -251,7 +251,7 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     felslagning="individuell": dx_1, dy_1 osv i mm från teoretiska pållägen.
     lika_laster="nej": R_Ed_1, R_SLS_1 osv. N_Ed ersätter endast anliggningslasten.
     Lokal nodjämvikt styr, största ändbehov per band och lastfall.
-    Kontrollens u är ett separat antaget nodmått, inte stånggruppens höjd.
+    u=None ger en symmetrisk nodzon kring dragbandets tyngdpunkt. Förval: 80 mm.
     forhandsvisa=True tillåter en geometri utan lokala resultat vid fel.
     """
     v = _indata(px)
@@ -311,6 +311,16 @@ def _nominella(v):
     return [[-half, -half], [half, -half], [half, half], [-half, half]]
 
 
+def _nodhojd(v, bottom):
+    """Lös Auto i modellens indatakopia. Sparade indata behåller u=None."""
+    if v["u"] is not None:
+        return False
+    v["u"] = 2 * (bottom - v["h_ing"])
+    if not 0 < v["u"] <= 1e6:
+        raise ValueError("Kontrollera nodnivån. Automatisk undre nodhöjd måste vara positiv och högst 1 000 000 mm.")
+    return True
+
+
 def _tvapal(v, forhandsvisa):
     steel, spacing, a, length, width, by = _plan(v)
     cc, bx, cover = v["cc"], v["b_x"], v["h_ing"]
@@ -319,6 +329,7 @@ def _tvapal(v, forhandsvisa):
     top = {"N1": [-bx/4, 0, 0], "N2": [bx/4, 0, 0]}
     c = uk_bararmering(v)
     bottom = -_effektiv_hojd(dict(v, h=0, c=c))
+    auto_u = _nodhojd(v, bottom)
     h, h0 = v["h"], None
     if h is None:
         ideal = tvapalsfundament_teoretiskt_innan_slagning(
@@ -356,7 +367,7 @@ def _tvapal(v, forhandsvisa):
     alpha_min = min(pair["alpha"] for pair in angles)
     geometry = dict(
         length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
-        cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
+        cover=cover, auto_u=auto_u, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
         nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
         a=a, steel=steel, loads=loads, values=v, cage=_korg(v, length, width, h),
     )
@@ -428,6 +439,7 @@ def projektera_fyrapal(px):
     halva anliggningslasten vardera. Lastöverföring i Y kontrolleras inte.
     a_p mäts från påltopp/plåt till UK stående korg eller första bärlager.
     Liggande par vid i·h/(n_k+1).
+    u=None ger en symmetrisk undre nodzon kring fackverksnoden. Förval: 80 mm.
     För pelare gäller följande:
 
     Målvinkeln avser den minsta vinkeln mot ett av de två dragbanden.
@@ -447,6 +459,7 @@ def projektera_fyrapal(px):
         bottom = (bands["x"]["center"]+bands["y"]["center"])/2
     if bottom <= v["h_ing"]:
         raise ValueError("Dragbandets centrum måste ligga ovanför påltoppen.")
+    auto_u = _nodhojd(v, bottom)
     top = {f"N{i}": [sx*bx/4, sy*by/4, 0]
            for i, (sx, sy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1)), 1)}
     h, h0 = v["h"], None
@@ -484,7 +497,7 @@ def projektera_fyrapal(px):
     limits["ok"] = all(p["ok"] for p in angles)
     details["modell"] = dict(
         four=True, length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
-        cover=v["h_ing"], by=by, angle=low, angle_max=high, actual_cc=actual, nodes=nodes,
+        cover=v["h_ing"], auto_u=auto_u, by=by, angle=low, angle_max=high, actual_cc=actual, nodes=nodes,
         nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=limits, a=a, steel=steel, loads=loads,
         values=v, cage=_korg(v, length, width, h),
     )

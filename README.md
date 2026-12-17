@@ -256,6 +256,14 @@ Exempel: `fund.uppdatera(a_p=25)`. Nodhöjden `u` mäts fortfarande från pålto
 eller tryckplåten.
 Sidotäckskiktet jämförs separat med valt krav, inte ett normbestämt förval.
 
+**Fundament → Undre nodhöjd** har ett valfritt Auto-läge (`fund.uppdatera(u=None)`).
+Det antar en symmetrisk nodzon från ÖK påle eller tryckplåt med
+`u = 2 · (y_s − h_ing)`. För två pålar och för fyra pålar med vägg är
+`y_s` dragbandets tyngdpunkt från UK fundament. För fyra pålar med pelare
+används den gemensamma fackverksnoden: medelvärdet av stålnivåerna i X och Y
+eller en manuellt låst `y_s`. Ett tal låser nodhöjden i mm. Förvalet är
+fortfarande 80 mm och sparade mått ändras inte.
+
 **Sprickvidd (SLS)** samlar gränsen `w_max`, snittbredder och modellval.
 Auto (`None`) ger `min(n*s, B)` för två pålar. För fyra pålar används
 `min(n*s, B-cc, cc)` per X-band och motsvarande med L i stället för B

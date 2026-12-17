@@ -150,6 +150,11 @@ function calculationRows(state){
   }
   row('cc','Projekterat pålavstånd','s_p',null,v.cc,'mm','Indata','c/c '+num(v.cc,4)+' mm');
   group='Fackverksgeometri';
+  function nodeHeight(){
+    const level=state.steel?'ÖK tryckplåt':'ÖK påle';
+    row('u','Undre nodhöjd','u',state.auto_u?'2 · (y_s − h_ing)':null,v.u,'mm',
+      state.auto_u?'Auto · antagen symmetri':'Från '+level,state.auto_u?undefined:'Valt mått');
+  }
   const stackTerms=['h_ing'];
   if(v.a_p)stackTerms.push('a_p');
   if(v.korg==='ja')stackTerms.push('ϕ_k');
@@ -210,7 +215,7 @@ function calculationRows(state){
     group='Undre nod ('+check.nodtyp+') · N5–N8';
     if(!state.wall&&state.individual)row('beta','Planvinkel mot X','β',null,q.beta,'°',diagonal,'Från nodkoordinater');
     else if(!state.wall) row('beta','Planvinkel mot X','β',['arctan(',frac('r_y','r_x'),')'],q.beta,'°','N1–N5');
-    row('u','Nodhöjd','u',null,v.u,'mm','Från påltopp','Valt mått');
+    nodeHeight();
     if(state.individual)calc('theta_min','Minsta vinkel mot dragband','α_min',null,'°','Alla pålnoder',
       'α'+state.angles.find(p=>p.alpha===state.angle).joint);
     else calc('theta_min','Minsta vinkel mot dragband','α_min',state.wall?'α_156':'min(α_156; α_158)','°','N5 · Symmetri');
@@ -262,8 +267,9 @@ function calculationRows(state){
   if(v.B==null) row('B','Fundamentbredd','B','a_0 + 2 · e_y',state.width,'mm','Kantavstånd i y-led');
   else row('ey','Kantavstånd till långsida','e_y',frac('B − a_0','2'),v.kant_y,'mm','Vald bredd');
   row('ac','Djup till övre nod','a_c',frac('t','2'),v.t/2,'mm','Från överkant');
-  row('at','Undre nodens centrum','a_t',frac('u','2'),v.u/2,'mm','Från påltopp');
   row('bottom','Dragbandets tyngdpunkt','y_s',['c + ',frac('m · ϕ + (m − 1) · s_v','2')],state.bottom,'mm','Från underkant');
+  nodeHeight();
+  row('at','Undre nodens centrum','a_t',frac('u','2'),v.u/2,'mm',state.steel?'Från ÖK tryckplåt':'Från ÖK påle');
   if(v.h==null){
     row('h0','Höjd vid målvinkeln','h_0',['(',frac('s_p','2'),' − ',frac('b_x','4'),') · tan(α_target) + y_s + a_c'],state.h0,'mm','Före avrundning');
     row('h','Fundamenthöjd','h',v.steg?['⌈',frac('h_0','Δh'),'⌉ · Δh']:'h_0',state.h,'mm',v.steg?'Avrundad uppåt':'Utan avrundning');
