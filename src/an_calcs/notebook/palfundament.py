@@ -78,6 +78,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     i ULS. Egen last ändrar inte lokala stavkrafter eller LS-residual.
     Stående korgbyglar höjer bärarmeringen men tillgodoräknas inte som dragband.
     a_p=0: fritt mått i mm från ÖK påle/plåt till UK korg eller första bärlager.
+    b_sprick_x och b_sprick_y i mm per dragband, None väljer automatisk snittbredd.
+    Sprickvidd: varaktighet="lang"/"kort", vidhaftning="god"/"slat", sprickregel="EKS12"/"EC2".
     Palfundament(n_p=4, typ="vagg") ger två parallella tvåpålsfackverk i X.
     Väggen löper längs Y över hela B. Lastfördelning och armering i Y verifieras inte.
     Palfundament(n_p=4) ger en centrerad pelare, separata band och lokal nodjämvikt.

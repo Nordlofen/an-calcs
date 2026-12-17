@@ -177,7 +177,7 @@ function mount(el, initial, model){
     option.setAttribute('aria-pressed',String(name==='Ortogonal'));
   }
   tabs(views,['3D','Plan','Snitt X','Snitt Y'],text=>{
-    view=text;projection.hidden=view!=='3D';scene?.show(view);
+    view=text;projection.hidden=view!=='3D';scene?.show(view);layers();
   });
   const ruler=button(tools,'Mät',()=>setMeasuring(measureBar.hidden),PF.Ruler,true);
   ruler.setAttribute('aria-pressed','false');
@@ -233,6 +233,10 @@ function mount(el, initial, model){
   const tieLegend=add(legend,'span','ties','Liggande C');
   const zoneLegend=add(legend,'span','zone','Nodzon');
   const nominalLegend=add(legend,'span','nominal','Teoretiskt läge');
+  const stripX=add(legend,'span','strip-x','Snittbredd X');
+  const stripY=add(legend,'span','strip-y','Snittbredd Y');
+  const neutral=add(legend,'span','neutral','Neutralaxel');
+  const centroid=add(legend,'span','centroid','Stålcentrum');
   const host=add(area,'div','host');
   const detail=add(work,'div','node-detail');
   detail.hidden=true;
@@ -276,7 +280,7 @@ function mount(el, initial, model){
   const toolbar=add(work,'div','layers');
   add(toolbar,'b','','Visa');
   const flags={Betong:true,Fackverk:true,Armering:true,Korg:true,Sammanhållning:true,Mått:true,Beteckningar:true,Krafter:false,Vinklar:false};
-  Object.assign(flags,{Nodzoner:false,Yta:false,Teoretiska:true});
+  Object.assign(flags,{Spricktvärsnitt:false,Nodzoner:false,Yta:false,Teoretiska:true});
   const layerBoxes={};
   const measures={Fundament:true,Pålavstånd:true,Påltvärsnitt:true,Överbyggnad:true,Nodavstånd:true};
   for(const name in flags){
@@ -285,6 +289,7 @@ function mount(el, initial, model){
     cb.type='checkbox';cb.checked=flags[name];
     layerBoxes[name]=cb;
     if(name==='Korg')lab.title='Stående C-byglar';
+    if(name==='Spricktvärsnitt')lab.title='Snittbredd i plan, effektiv dragzon och neutralaxel i snitt';
     if(name==='Sammanhållning')lab.title='Liggande C-byglar';
     lab.append(({Armering:'Bärarmering',Yta:'Projicerad yta',Teoretiska:'Teoretiska lägen'})[name]||name);
     if(name==='Krafter') lab.title='Brottgränstillstånd (ULS): pelar- eller vägglast, pålreaktioner och stavkrafter';
@@ -342,6 +347,19 @@ function mount(el, initial, model){
     cageLegend.hidden=!cage?.offsets.length||!flags.Korg;
     tieLegend.hidden=!cage?.levels.length||!flags.Sammanhållning;
     zoneLegend.hidden=!flags.Nodzoner;
+    const section=view.startsWith('Snitt');
+    const transverseY=view==='Snitt X'&&state?.bands?.y;
+    const cracks=flags.Spricktvärsnitt;
+    stripX.hidden=!cracks||!!transverseY;
+    stripY.hidden=!cracks||!state?.bands?.y||view==='Snitt Y';
+    for(const [axis,item] of [['x',stripX],['y',stripY]]){
+      const b=state?.bands?.[axis]??state?.numbers;
+      const width=b?.b_verksam;
+      item.textContent=(section?'Dragzon ':'Remsa ')+axis.toUpperCase()+
+        (width==null?' · ej beräknad':' · '+num(section?b.h_c_eff:width,1)+' mm');
+    }
+    neutral.hidden=centroid.hidden=!cracks||!section||
+      !(transverseY||state?.bands?.x||state?.numbers)?.h_c_eff;
     const showNominal=state?.values?.delta||state?.individual||state?.values?.tolerans;
     nominalLegend.hidden=!flags.Teoretiska||!showNominal;
     layerBoxes.Teoretiska.parentElement.hidden=!showNominal;
@@ -367,15 +385,24 @@ function mount(el, initial, model){
   }
   const fields={}, metrics={}, defaults={}, automatic={};
   const dimensions={L:'length',B:'width',h:'h',y_s:'bottom'};
-  const autoValue=(s,k)=>k==='N_Ed'?s?.loads?.uls.total:s?.[dimensions[k]];
+  function autoValue(s,k){
+    if(k==='N_Ed')return s?.loads?.uls.total;
+    if(k.startsWith('b_sprick_'))return s?.bands?.[k.at(-1)]?.strip??s?.strip;
+    return s?.[dimensions[k]];
+  }
   const symbols={N_Ed:'N_Ed',phi_h:'ϕ_h',n_p:'n_p',y_s:'y_s',cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
     t_pl:'t_pl',h_ing:'h_ing',a_p:'a_p',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
     R_Ed:'R_Ed',R_SLS:'R_SLS',delta:'Δx',tolerans:'r',phi:'ϕ',n:'n',s:'s',lager:'m',s_v:'s_v',
-    L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max'};
+    L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max',b_sprick_x:'b_s,x',b_sprick_y:'b_s,y'};
   Object.assign(symbols,{phi_k:'ϕ_k',s_k:'s_k',n_k:'n_k',phi_y:'ϕ_y',n_y:'n_y',s_y:'s_y',lager_y:'m_y',s_v_y:'s_v,y'});
   const tips={tolerans:'Radie från teoretiskt pålcentrum i plan. 0 stänger av jämförelsen.',cc:'Projekterat centrumavstånd före felslagning. Rekommendationen beror på påltyp.',
     alpha_target:'Önskad vinkel mellan dragband och diagonal före höjdavrundning och felslagning.',
     y_s:'Gemensam nivå från underkant. Auto: medelvärde av stålcentrum i X och Y, ett modellantagande.',
+    b_sprick_x:'Böjsnittets bredd tvärs dragband X. Auto: n × s, begränsat av fundamentkanten och nästa remsa.',
+    b_sprick_y:'Böjsnittets bredd tvärs dragband Y. Auto: n × s, begränsat av fundamentkanten och nästa remsa.',
+    varaktighet:'Lastens varaktighet styr faktorn kₜ i töjningsskillnaden.',
+    vidhaftning:'Styr faktorn k₁ i sprickavståndet enligt (7.11).',
+    sprickregel:'Första termen i sprickavståndet enligt (7.11). Vid stora stångavstånd används (7.14).',
     a_pl:'Hela plattan antas fördela lasten jämnt. Plåtens bärförmåga kontrolleras inte.',
     h_ing:'Från fundamentets underkant till överkant påle eller tryckplatta.',
     a_p:'Från ÖK påle eller tryckplåt till UK stående korgbygel, utan korg till UK nedersta bärlager.',
@@ -482,7 +509,7 @@ function mount(el, initial, model){
         if(k.startsWith('dy'))add(offsets.lastChild,'output');
         continue;
       }
-      const adjustable=Object.hasOwn(dimensions,k)||k==='N_Ed';
+      const adjustable=Object.hasOwn(dimensions,k)||k==='N_Ed'||k.startsWith('b_sprick_');
       const row=add(content,adjustable?'div':'label','field');
       defaults[k]=def;
       const caption=add(row,'span','',text);
@@ -505,7 +532,7 @@ function mount(el, initial, model){
         };
       }
       if(symbols[k]) notation(add(row,'span','symbol'),symbols[k]);
-      const target=k==='N_Ed'?'column':adjustable?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering Y'?'M5':'');
+      const target=k==='N_Ed'?'column':dimensions[k]?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering Y'?'M5':'');
       if(target) linked(row,target);
       const cell=add(row,'div','cell');
       const choice=typeof unit==='object';
@@ -634,6 +661,7 @@ function mount(el, initial, model){
     fields.y_s.closest('.field').hidden=areaTable.parentElement.hidden=!spatial;
     fields.lika.closest('.field').hidden=fields.underst.closest('.field').hidden=!spatial;
     ySection.hidden=!spatial||linkedBars;
+    fields.b_sprick_y.closest('.field').hidden=!spatial;
     fields.s_v_y.closest('.field').hidden=+fields.lager_y.value<=1;
     barTitle.textContent=wall?'Armering X per dragband':four?(linkedBars?'Armering X och Y':'Armering X'):'Armering';
     fields.c_sida.closest('.field').firstChild.textContent=spatial?'Täckskikt sidor X/Y':'Täckskikt sidor';
@@ -830,7 +858,8 @@ function mount(el, initial, model){
     showAreas();
     conditions();
     for(const k of Object.keys(automatic)){
-      if(automatic[k].checked) fields[k].value=next.error?'':Number(autoValue(next,k).toFixed(4));
+      const value=autoValue(next,k);
+      if(automatic[k].checked) fields[k].value=value==null?'':Number(value.toFixed(4));
     }
     ruler.disabled=!scene||!!next.error;
     if(next.error){

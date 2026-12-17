@@ -850,9 +850,49 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     renderer.render(scene,camera);
     drawOverlay();
   }
+  function crackSections(){
+    const section=view.startsWith('Snitt');
+    const {length:L,width:B,h}=data;
+    for(const [axis,b] of Object.entries(data.bands||{x:data.numbers})){
+      if(!b?.h_c_eff)continue;
+      const x=axis==='x';
+      // In a transverse section show the strip cut across its bars. For a
+      // single reinforcement direction also show its longitudinal section.
+      const longitudinal=section&&view==='Snitt X'&&x;
+      if(section&&data.bands?.y&&x===(view==='Snitt X'))continue;
+      const ink=x?'#00796f':'#216dab';
+      const offsets=data.four&&!longitudinal?[-v.cc/2,v.cc/2]:[0];
+      for(const mid of offsets){
+        const half=b.b_verksam/2;
+        const point=(u,y,t)=>project(x?V(u,y,t):V(t,y,u));
+        const corners=section?
+          [0,b.h_c_eff].flatMap((y,i)=>[-1,1].map(sign=>{
+            const s=i?-sign:sign;
+            return longitudinal?point(s*L/2,y,0):point(0,y,mid+s*half);
+          })):
+          [[-1,-1],[1,-1],[1,1],[-1,1]].map(([s,t])=>point(s*(x?L:B)/2,b.h_c_eff,mid+t*half));
+        pen.save();
+        pen.beginPath();
+        corners.forEach(([a,c],i)=>i?pen.lineTo(a,c):pen.moveTo(a,c));
+        pen.closePath();
+        pen.fillStyle=ink+(section?'38':'24');pen.fill();
+        pen.strokeStyle=ink;pen.lineWidth=1.5;pen.stroke();
+        if(section){
+          const across=(y,color,dash)=>{
+            const p=s=>longitudinal?point(s*L/2,y,0):point(0,y,mid+s*half);
+            pen.setLineDash(dash);line(p(-1),p(1),color,2);
+          };
+          across(h-b.x,'#833491',[8,4]);
+          across(b.center??data.bottom,'#b84909',[]);
+        }
+        pen.restore();
+      }
+    }
+  }
   function drawOverlay(){
     pen.clearRect(0,0,W,H);
     projected=[];
+    if(layers.Spricktvärsnitt)crackSections();
     if((v.delta||data.individual||v.tolerans)&&layers.Teoretiska)theoretical();
     if(layers.Yta)projections();
     if(!measuring||!areaMode)annotate();

@@ -42,7 +42,8 @@ class TestFundamentPdf(unittest.TestCase):
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
                           b_x=250, cc=800, h=650, L=1600, B=1600, n=6, phi=25, s=100)),
-            ("berakning", dict(n_p=4, lika="nej", n_y=6, phi_y=16, nodarea="romb",
+            ("bada", dict(n_p=4, lika="nej", n_y=6, phi_y=16, nodarea="romb",
+                               b_sprick_x=750, varaktighet="kort", vidhaftning="slat", sprickregel="EC2",
                                felslagning="individuell", dx_2=30, tolerans=20, N_Ed=2500,
                                lika_laster="nej", R_Ed_2=1200)),
         ]
@@ -69,6 +70,14 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertAlmostEqual(sheet.rect.height, 842, delta=2)
                         self.assertTrue(sheet.get_images())
                         drawing = sheet.get_text()
+                        self.assertIn("Dimensioneringsförutsättningar", drawing)
+                        self.assertIn("Största beaktade felslagning", drawing)
+                        self.assertNotIn("tolerans", drawing.lower())
+                        if params.get("lika_laster") == "nej":
+                            self.assertIn("ULS [kN]", drawing)
+                            self.assertIn("1 200", " ".join(drawing.split()))
+                        else:
+                            self.assertIn("900 kN/påle", drawing)
                         self.assertNotIn("Lastfall <C>", drawing)
                         if params.get("a_p"):
                             self.assertIn("UK korg 125 mm", drawing)
@@ -126,6 +135,11 @@ class TestFundamentPdf(unittest.TestCase):
                     self.assertGreater(len(links), 5)
                     self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
                     text = " ".join(" ".join(page.get_text().split()) for page in report)
+                    self.assertEqual("Felslagning i plan" in text, bool(params.get("delta") or params.get("dx_2")))
+                    if params.get("dx_2"):
+                        for item in ("Toleransradie 20 mm", "Största Δr: 30 mm", "Egen snittbredd",
+                                     "Korttid", "Slät stång", "EC2 · rekommenderat"):
+                            self.assertIn(item, text)
                     self.assertNotRegex(text, "undefined|NaN|null")
                     self.assertIn("Beräkningsansvarig: Anna Test", text)
                     self.assertIn("Lastfall <C>", text)

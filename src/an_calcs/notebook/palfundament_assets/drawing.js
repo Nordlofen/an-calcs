@@ -290,20 +290,30 @@ function projectDrawing(m,meta,iso){
     [['Betongpålar',v.n_p+' st '+dims(a,a)],['Ingjutning',num(cover,2)],['Pållängd',num(v.pallangd,2)+' m']]);
   rect(310,109,96,6.6,'#edf4f6','none');
   const coord=t=>(t>0?'+':'')+num(t,3);
-  [['Påle','X₀ [mm]','Y₀ [mm]'],...nominal.map(([x,y],i)=>['P'+(i+1),coord(x),coord(y)])].forEach((row,i)=>{
-    row.forEach((value,j)=>txt([312,366,404][j],113.5+i*6.2,value,2.88,navy,!i||!j,j?'end':'start'));
+  const individual=v.lika_laster==='nej',uls=m.loads.uls.piles;
+  const columns=individual?[312,348,375,404]:[312,366,404];
+  [['Påle','X₀ [mm]','Y₀ [mm]','ULS [kN]'],...nominal.map(([x,y],i)=>['P'+(i+1),coord(x),coord(y),num(uls[i],3)])].forEach((row,i)=>{
+    columns.forEach((x,j)=>txt(x,113.5+i*6.2,row[j],2.88,navy,!i||!j,j?'end':'start',25));
     line(310,115.5+i*6.2,406,115.5+i*6.2,light,.16);
   });
   txt(310,145,'Teoretiska lägen från centrum · c/c '+num(v.cc,2)+' mm.',2.75,gray);
   head(310,154,96,'07','Armeringsförteckning','mm');
   list.forEach(([,c,t,q,s],i)=>{
-    const y=list.length>3?163+i*12:167+i*14;
+    const y=list.length>3?162+i*11.5:166+i*14;
     flag(314,y+1.6,i+1,c);
     txt(320,y,t,3.2,navy,true);
     txt(406,y,q,3.2,c,true,'end',41);
     txt(320,y+4.7,s,2.85,gray,false,'start',86);
     line(310,y+7,406,y+7,light,.18);
   });
+  const dr=Math.max(...m.offsets.map(d=>d.dr));
+  head(310,209,96,'08','Dimensioneringsförutsättningar');
+  pairs(216,[
+    ['Dimensionerande pållast, ULS',individual?'Se tabell 06':num(uls[0],3)+' kN/påle'],
+    ['Största beaktade felslagning, Δr',num(dr,3)+' mm']
+  ],5.5);
+  txt(310,227,dr?'Fundamentet är dimensionerat med hänsyn till redovisad felslagning.':
+    'Ingen felslagning beaktad.',2.65,gray,false,'start',96);
   line(305,231,413,231,navy,.37);
   const comment=meta.kommentar_projektering.trim().replace(/\s+/g,' ');
   if(comment){

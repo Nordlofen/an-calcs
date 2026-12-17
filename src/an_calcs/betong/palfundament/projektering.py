@@ -2,7 +2,7 @@
 
 import math
 
-from ._avstand import minsta_fria, uk_bararmering
+from ._avstand import minsta_fria, snittbredd, uk_bararmering
 from ._lastfall import lastfall, stavkrafter
 from ._fyrkontroll import kontrollera, forslag, stalnivaer
 from .kontroll import Palfundament_kontroll, _effektiv_hojd, _INGJUTNING, _BETONG, _STAL, _nodvinkel
@@ -79,6 +79,14 @@ GRUPPER = {
         ("c_sida", "Täckskikt sidor", 40, "mm"),
     ],
     "Armering Y": [],
+    "Sprickvidd (SLS)": [
+        ("w_max", "Tillåten sprickvidd", 0.2, "mm"),
+        ("b_sprick_x", "Snittbredd X", None, "mm"),
+        ("b_sprick_y", "Snittbredd Y", None, "mm"),
+        ("varaktighet", "Lastvaraktighet", "lang", {"lang": "Långtid", "kort": "Korttid"}),
+        ("vidhaftning", "Vidhäftning", "god", {"god": "God", "slat": "Slät stång"}),
+        ("sprickregel", "Sprickavstånd", "EKS12", {"EKS12": "EKS 12: 7ϕ", "EC2": "EC2: 3,4c"}),
+    ],
     "Korgarmering": [
         ("korg", "Stående korgbyglar", "ja", {"ja": "Ja", "nej": "Nej"}),
         ("phi_k", "Bygeldiameter", 12, "mm"),
@@ -91,7 +99,6 @@ GRUPPER = {
         ("betong", "Betongklass", "C40/50", {k: k for k in _BETONG}),
         ("stal", "Armering", "B500B", {k: k for k in _STAL}),
         ("d_g", "Största ballast", 16, "mm"),
-        ("w_max", "Tillåten sprickbredd", 0.2, "mm"),
     ],
 }
 GRUPPER["Armering Y"] = [(k+"_y", label+" Y", value, unit)
@@ -144,7 +151,7 @@ def _indata(px):
               else {"a_0", "pallangd", "verkningssatt"})
     planar = v["n_p"] == 2 or v["typ"] == "vagg"
     if planar:
-        hidden.update(("y_s", "nodarea", "lika", "underst"))
+        hidden.update(("y_s", "nodarea", "lika", "underst", "b_sprick_y"))
     if planar or v["lika"] == "ja":
         hidden.update(k for k, *_ in GRUPPER["Armering Y"])
     if v["korg"] == "nej":
@@ -160,10 +167,7 @@ def _indata(px):
             hidden.update((f"dx_{i}", f"dy_{i}"))
         if i > v["n_p"] or v["lika_laster"] == "ja":
             hidden.update((f"R_Ed_{i}", f"R_SLS_{i}"))
-    if v["N_Ed"] is None:
-        hidden.add("N_Ed")
-    if v["y_s"] is None:
-        hidden.add("y_s")
+    hidden.update(k for k in ("N_Ed", "y_s", "b_sprick_x", "b_sprick_y") if v[k] is None)
     if v["lager_y"] == 1:
         hidden.add("s_v_y")
     for key, derived in (("L", ("kant_x",)), ("B", ("kant_y",)), ("h", ("alpha_target", "steg"))):
@@ -368,13 +372,14 @@ def _tvapal(v, forhandsvisa):
     tie = geometry["members"][uls["x"]]
 
     side_cover = (width - (v["n"]-1)*v["s"] - v["phi"]) / 2
-    strip = min(width, v["n"]*v["s"])
+    strip = snittbredd(v, "x", width, v["n"], v["s"])
     check = {k: v[k] for k in ("a_0", "t", "u", "b_x", "typ", "phi", "n",
-                                "lager", "s", "s_v", "betong", "stal", "d_g", "w_max")}
+                                "lager", "s", "s_v", "betong", "stal", "d_g", "w_max",
+                                "varaktighet", "vidhaftning", "sprickregel")}
     check.update(h=h, c=c, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=diagonal["angle"],
                  theta_min=alpha_min, R_Ed=max(uls["piles"]), N_Ed=uls["total"],
                  C_Ed=-diagonal["uls"], C_h=tie["uls"], T_Ed=tie["uls"], T_SLS=tie["sls"])
-    if strip < v["n"]*v["s"]:
+    if v["b_sprick_x"] is not None or strip < v["n"]*v["s"]:
         check.update(bredd="manuell", b_sprick=strip)
     geometry.update(side_cover=side_cover, strip=strip, check=check, free=minsta_fria(v["phi"], v["d_g"]))
     try:

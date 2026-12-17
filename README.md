@@ -250,8 +250,19 @@ fördela lasten. Rör, platta och infästning dimensioneras inte här.
 Under **Fundament** anger `a_p` fritt avstånd från denna nivå till undersidan
 av stående korgbygel eller, utan korg, nedersta bärlager. Förvalet är 0 mm.
 Exempel: `fund.uppdatera(a_p=25)`. Nodhöjden `u` mäts fortfarande från påltoppen
-eller tryckplåten. Böjsnittet använder `min(n*s, B)` som modellantagande.
+eller tryckplåten.
 Sidotäckskiktet jämförs separat med valt krav, inte ett normbestämt förval.
+
+**Sprickvidd (SLS)** samlar gränsen `w_max`, snittbredder och modellval.
+Auto (`None`) ger `min(n*s, B)` för två pålar. För fyra pålar används
+`min(n*s, B-cc, cc)` per X-band och motsvarande med L i stället för B
+per Y-band (endast pelare). Egen bredd ska rymma stånggruppen, ligga
+inom fundamentet och inte överlappa en parallell remsa. Den gäller även
+vid armeringsförslag. Exempel: `fund.uppdatera(b_sprick_x=750, b_sprick_y=None)`.
+Äldre projekt får Auto, `varaktighet="lang"`, `vidhaftning="god"` och
+`sprickregel="EKS12"`. Alternativen är `"kort"`, `"slat"` respektive `"EC2"`
+(endast k₃ i 7.11). **Spricktvärsnitt** visar remsor i plan och 3D samt
+effektiv dragzon, neutralaxel och stålcentrum i snitt tvärs respektive band.
 
 **Korgarmering** finns för två och fyra pålar, med pelare eller vägg.
 Nya fall har stående C-byglar Ø12 med högst 300 mm c/c och ett par
@@ -327,10 +338,11 @@ körs i notebookens kernel med lokal Chrome, Edge eller Chromium
 (`python -m playwright install chromium`). Inga externa resurser hämtas.
 
 - **Projekteringsunderlag**: liggande A3 med måttsatt plan, snitt, 3D,
-  material, teoretiska pålkoordinater och principiell armering. Skriv ut i
+  material, teoretiska pålkoordinater, principiell armering, pållast i ULS och
+  största beaktade radiella felslagning (inte tolerans). Skriv ut i
   faktisk storlek. Inte en bygghandling eller bockningsspecifikation.
 - **Beräkningsunderlag**: stående A4 med länkad kontrollöversikt, modell,
-  föreskrivna förskjutningar, laster, jämviktsresidualer, nodkontroller,
+  föreskrivna förskjutningar (med planfigur vid felslagning), laster, jämviktsresidualer, nodkontroller,
   armering och sprickbredd. Samma avgränsningar som i widgeten gäller.
 
 ```python

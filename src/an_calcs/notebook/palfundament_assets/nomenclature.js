@@ -93,7 +93,8 @@ function nomenclature(m,rows){
       }
     }
     const band=m.four&&/^(Dragband|Sprickbredd)/.test(r.group);
-    const base=band&&r.symbol==='b'?'b_snitt':r.symbol;
+    if(['k_1','k_t'].includes(r.symbol)&&seen.has(r.symbol))continue;
+    const base=band&&r.symbol==='b'?'b_s':r.symbol;
     const symbol=band&&!/^(center|depth)_/.test(r.id)?indexed(base,r.id.slice(-1)):base;
     const group=({'Pålavstånd':geo,'Fackverkskrafter':loads,'Armeringsavstånd':bars})[r.group]||r.group;
     const unit=r.id.startsWith('rho_eff')?'%':r.unit;

@@ -340,18 +340,24 @@ function calculationRows(state){
       row('w_k','Sprickbredd','w_k',null,null,'',q.error,'Ej beräknad');
       return;
     }
-    calc('b_verksam','Böjsnittets bredd','b',axis?'min(n · s; '+width+' − s_p; s_p)':'min(n · s; B)','mm','Antagen remsbredd');
+    const settings=state.values;
+    const manual=settings['b_sprick_'+(axis||'x')]!=null;
+    const autoWidth=axis?'min(n · s; '+width+' − s_p; s_p)':'min(n · s; B)';
+    calc('b_verksam','Böjsnittets bredd','b',manual?null:autoWidth,'mm',manual?'Egen snittbredd':'Automatisk remsbredd',manual?'Indata':undefined);
     calc('alpha_e','Modulkvot','α_e',frac('E_s','E_cm'),'','Utan krypning');
     calc('x','Neutralaxelns djup','x',frac('2 · d',['1 + ',root(['1 + ',frac('2 · b · d','α_e · A_s')])]),'mm','Från tryckkanten');
     calc('h_c_eff','Effektiv dragzonshöjd','h_c,eff',['min(2,5 · (h − d); ',frac('h − x','3'),'; ',frac('h','2'),')'],'mm','EC2 7.3.2(3)');
     calc('A_c_eff','Effektiv betongarea','A_c,eff','b · h_c,eff','mm²','EC2 (7.10)');
     calc('rho_eff','Effektivt armeringsinnehåll','ρ_p,eff',frac('A_s','A_c,eff'),'','EC2 (7.10)');
     calc('sigma_s','Stålspänning','σ_s',frac('1 000 · T_SLS','A_s'),'MPa','Sprucket snitt');
+    calc('k_t','Lastvaraktighet','k_t',null,'','EC2 (7.9)',settings.varaktighet==='lang'?'Långtid':'Korttid');
     const strain=stack(['σ_s − k_t · f_ctm · (',frac('1','ρ_p,eff'),' + α_e)'],'0,6 · σ_s');
     calc('delta_eps','Töjningsskillnad','Δε',frac(['max{',strain,'}'],'E_s'),'','EC2 (7.9)');
     calc('s_grans','Gräns för stångavstånd','s_lim',['5 · (c + ',frac('ϕ','2'),')'],'mm','EC2 7.3.4(3)');
     if(q.k_3!=null){
-      calc('k_3','Faktor för sprickavstånd','k_3',frac('7 · ϕ','c'),'','EKS 12 avd. D, 22 §');
+      calc('k_1','Vidhäftning','k_1',null,'','EC2 (7.11)',settings.vidhaftning==='god'?'God':'Slät stång');
+      if(settings.sprickregel==='EKS12')calc('k_3','Faktor för sprickavstånd','k_3',frac('7 · ϕ','c'),'','EKS 12 avd. D, 22 §');
+      else calc('k_3','Faktor för sprickavstånd','k_3',null,'','EC2 (7.11)','EC2 · rekommenderat');
       calc('s_r_max','Största sprickavstånd','s_r,max',['k_3 · c + ',frac('k_1 · k_2 · k_4 · ϕ','ρ_p,eff')],'mm','EC2 (7.11)');
     }else calc('s_r_max','Största sprickavstånd','s_r,max','1,3 · (h − x)','mm','EC2 (7.14)');
     calc('w_k','Beräknad sprickbredd','w_k','s_r,max · Δε','mm','EC2 (7.8)');

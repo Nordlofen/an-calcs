@@ -93,6 +93,7 @@
 .apf aside .scope{margin:0 4px 12px;color:#425b6a}
 .apf .field.dimension{grid-template-columns:minmax(0,1fr) 54px 20px 38%}
 .apf .field.dimension:has([name^="N_"]){grid-template-columns:minmax(0,1fr) 54px 38px 38%}
+.apf .field.dimension:has([name^="b_sprick_"]){grid-template-columns:minmax(0,1fr) 54px 34px 36%}
 .apf .auto{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
 .apf .auto input{accent-color:var(--teal);height:14px;width:14px}
 .apf .dimension input[type=number]:disabled{background:var(--soft);border-color:transparent;opacity:1;color:var(--teal);font-weight:600}
@@ -152,6 +153,10 @@
 .apf .legend span.ties:before{background:#006252}
 .apf .legend span.zone:before{background:#ffcf88;border:1px solid #c46200;height:9px}
 .apf .legend span.nominal:before{background:none;border-top:2px dashed #71459c;border-radius:0;height:0}
+.apf .legend span.strip-x:before{background:#9cded6;border:1px solid #00796f;height:9px}
+.apf .legend span.strip-y:before{background:#a5d3f5;border:1px solid #216dab;height:9px}
+.apf .legend span.neutral:before{background:none;border-top:2px dashed #833491;height:0}
+.apf .legend span.centroid:before{background:#b84909;height:2px}
 .apf .legend{flex-wrap:wrap;row-gap:4px;max-width:90%}
 .apf .node-detail{padding:10px 14px;border-top:1px solid var(--line);background:white;min-width:0}
 .apf .node-bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}

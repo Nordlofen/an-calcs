@@ -2,7 +2,7 @@
 
 import math
 
-from ._avstand import minsta_fria, uk_bararmering
+from ._avstand import minsta_fria, snittbredd, uk_bararmering
 from .kontroll import _NODER, _armering, _material, _sprickbredd
 
 
@@ -27,15 +27,15 @@ def _band(m, axis, band, n):
     # Armeringsremsorna ligger kvar över de teoretiska pålraderna.
     cc = v["cc"]
     span = (n-1)*band["s"] + band["phi"]
-    width = min(n*band["s"], trans-cc, cc)
+    width = snittbredd(v, axis, trans, n, band["s"])
     side = (trans-cc-span)/2
     data = dict(band, n=n, d=m["h"]-band["center"], side_cover=side, strip=width,
                 gap=cc-span, span=span)
     uls = m["members"][m["loads"]["uls"][axis]]
     sls = m["members"][m["loads"]["sls"][axis]]
     params = dict(data, h=m["h"], w_max=v["w_max"], T_Ed=uls["uls"], T_SLS=sls["sls"],
-                  d_g=v["d_g"], bredd="manuell", b_sprick=width, varaktighet="lang",
-                  vidhaftning="god", sprickregel="EKS12")
+                  d_g=v["d_g"], bredd="manuell", b_sprick=width, varaktighet=v["varaktighet"],
+                  vidhaftning=v["vidhaftning"], sprickregel=v["sprickregel"])
     if band["lager"] == 1:
         del params["s_v"]
     q = m["numbers"]

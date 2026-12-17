@@ -83,6 +83,48 @@ function trussSection(m){
     label(629,129,'z = '+num(m.z,2))+'</svg>';
 }
 
+// Plan in model coordinates. Keep the arrow endpoints at the two pile centres.
+function offsetPlan(m){
+  const {length:L,width:B,values:v,nominal,offsets}=m;
+  const tol=v.tolerans, max=Math.max(...offsets.map(d=>d.dr));
+  const scale=Math.min(366/Math.max(L,v.cc+2*tol),218/Math.max(B,(m.four?v.cc:0)+2*tol));
+  const X=x=>204+x*scale,Y=y=>128-y*scale;
+  const ink='#143447',old='#755599',current='#00776b',move='#bd4927',limit='#517998';
+  const rect=(x,y,w,h)=>`<rect x="${X(x-w/2)}" y="${Y(y+h/2)}" width="${w*scale}" height="${h*scale}"/>`;
+  const circle=(x,y,r)=>`<circle cx="${X(x)}" cy="${Y(y)}" r="${r*scale}"/>`;
+  const outline=(x,y)=>rect(x,y,m.a,m.a)+(m.steel?circle(x,y,m.spacing.dimension/2):'');
+  const label=(x,y,t)=>`<text x="${x}" y="${y}" fill="${ink}">${t}</text>`;
+  const key=(y,c,d,t)=>`<path d="M426 ${y}h33" stroke="${c}" stroke-dasharray="${d}" stroke-width="2"/>`+label(470,y+4,t);
+  const piles=nominal.map(([x,y],i)=>{
+    const {dx,dy,dr}=offsets[i];
+    const a=dx*scale,b=-dy*scale,len=dr*scale,head=Math.min(6,len*.72);
+    const angle=Math.atan2(b,a)*180/Math.PI;
+    const arrow=dr?`<g transform="translate(${X(x)} ${Y(y)}) rotate(${angle})" fill="${move}">
+      <path d="M0 0H${len-head}" stroke="${move}" stroke-width="2"/>
+      <path d="M${len} 0l-${head} -${head*.6}v${head*1.2}Z"/></g>`:'';
+    const dir=y>0?1:-1;
+    const py=Y(y)-dir*(Math.max(m.a/2+Math.max(0,dir*dy),tol)*scale+10);
+    return `<g fill="none" stroke-width="1.6">
+      <g stroke="${current}" fill="#008978" fill-opacity=".08">${outline(x+dx,y+dy)}</g>
+      <g stroke="${old}" stroke-dasharray="5 3">${outline(x,y)}</g>
+      ${tol?`<g stroke="${limit}" stroke-dasharray="2 2">${circle(x,y,tol)}</g>`:''}</g>
+      ${arrow}<g text-anchor="middle" font-weight="bold" stroke="white" stroke-width="3" paint-order="stroke">
+      ${label(X(x),py+4,'P'+(i+1))}</g>`;
+  }).join('');
+  return `<svg viewBox="0 0 680 256" style="display:block;width:100%" font-family="Arial" font-size="12">
+    <g fill="#f5f9fa" stroke="${ink}">${rect(0,0,L,B)}</g>
+    <g fill="#dae6ec" stroke="#90a6b0">${rect(0,0,v.b_x,m.by)}</g>
+    ${piles}
+    <g font-weight="bold">${label(426,34,m.individual?'Individuell felslagning':'Symmetrisk felslagning')}</g>
+    ${key(60,old,'5 3','Teoretiskt läge')}${key(84,current,'none','Läge med felslagning')}
+    <path d="M426 108h28" stroke="${move}" stroke-width="2"/><path d="M459 108l-7 -4v8Z" fill="${move}"/>
+    ${label(470,112,'Förskjutning (Δx, Δy)')}
+    ${tol?key(132,limit,'2 2','Toleransradie '+num(tol,3)+' mm'):''}
+    ${label(426,166,'Största Δr: '+num(max,3)+' mm')}
+    <path d="M435 192v42h42m-46 -36 4 -6 4 6m32 32 6 4 -6 4" stroke="${ink}" stroke-width="1.5" fill="none"/>
+    ${label(445,203,'Y')}${label(485,238,'X')}</svg>`;
+}
+
 function calculationReport(m,meta,iso,checks){
   const {values:v,loads:{uls,sls},numbers:q,cage}=m;
   const rows=calculationRows(m),pages=[],refs=new Map();
@@ -201,8 +243,10 @@ function calculationReport(m,meta,iso,checks){
     ['Korg / sammanhållning',(cage?.offsets.length?cage.offsets.length+' Ø'+v.phi_k:'–')+' / '+(cage?.levels.length?2*cage.levels.length+' Ø'+v.phi_h:'–')],
     ['TB / ballast',num(v.c_sida,2)+' / '+num(v.d_g,2)],['Sprickbreddsgräns',num(v.w_max,6)]];
   const comment=meta.kommentar_berakning.trim();
-  const inputs=(comment?note('Kommentar.',comment):'')+'<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>'+
-    block('Pålreaktioner och anliggningslast','X₀, Y₀ teoretiska · X, Y med felslagning')+
+  const inputs=(comment?note('Kommentar.',comment):'')+'<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>';
+  const shifted=m.offsets.some(d=>d.dr>0);
+  const positions=(shifted?offsetPlan(m):'')+
+    '<p>X₀, Y₀ teoretiska · X, Y med felslagning · Δr radiell förskjutning</p>'+
     table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),'–']),'loads')+
     '<p>Origo i fundamentets centrum.'+(v.tolerans?' Tolerans: Δr ≤ '+num(v.tolerans,2)+' mm.':'')+
     (m.wall?' Halva vägglasten per pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.':'')+
@@ -210,6 +254,7 @@ function calculationReport(m,meta,iso,checks){
   const group=name=>rows.filter(r=>r.group.startsWith(name));
   chapter('Indata och laster','Längder i mm och krafter i kN om inget annat anges.',[
     ['Geometri, material och armering',[],inputs],
+    [shifted?'Felslagning i plan och pålreaktioner':'Pålreaktioner och anliggningslast',[],positions],
     ['Pålavstånd',group('Pålavstånd')],
     ['Materialvärden',group('Materialegenskaper'),'',
       note('Avgränsning.', 'Geoteknik, pålkapacitet, minimiarmering, förankring och strävor i fält ingår inte.'+

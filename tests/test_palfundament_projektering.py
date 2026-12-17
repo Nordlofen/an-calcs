@@ -15,6 +15,52 @@ from an_calcs.notebook import Palfundament
 
 
 class TestProjektering(unittest.TestCase):
+    def test_sprickvidd_aldre_projekt_och_manuella_bredder(self):
+        for n in (2, 4):
+            for typ in ("pelare", "vagg"):
+                with self.subTest(n=n, typ=typ), tempfile.TemporaryDirectory() as td:
+                    old = dict(format="palfundament-1", titel="PF", inputs=dict(
+                        n_p=n, typ=typ, cc=1500, korg="ja", delta=40, w_max=0.25))
+                    f = Palfundament()
+                    self.addCleanup(f.close)
+                    f._project_action("import_json", {"document": old})
+                    spatial = n == 4 and typ == "pelare"
+                    original = f.result
+                    bands = original.get("bands") or {"x": original["numbers"]}
+                    expected = [0.27937464275744717, 0.27983353711883846] if spatial else [0.23438036331173748]
+                    self.assertEqual(len(bands), len(expected))
+                    for b, wk in zip(bands.values(), expected):
+                        self.assertAlmostEqual(b["w_k"], wk)
+                    self.assertEqual(f.inputs["w_max"], .25)
+                    f.uppdatera(b_sprick_x=750, b_sprick_y=775, varaktighet="kort",
+                                vidhaftning="slat", sprickregel="EC2", w_max=1)
+                    self.assertEqual(f.result["members"], original["members"])
+                    for axis, b in (f.result.get("bands") or {"x": f.result["numbers"]}).items():
+                        self.assertEqual(b["b_verksam"], 750 if axis == "x" else 775)
+                        self.assertEqual((b["k_t"], b["k_1"], b["k_3"]), (.6, 1.6, 3.4))
+                        self.assertAlmostEqual(b["A_c_eff"], b["b_verksam"]*b["h_c_eff"])
+                    path = Path(td)/"test.json"
+                    f.spara(path)
+                    g = Palfundament.oppna(path)
+                    self.addCleanup(g.close)
+                    self.assertEqual(g.inputs, f.inputs)
+                    self.assertEqual(g.result, f.result)
+                    proposal = foresla_antal(g.inputs)
+                    cases = proposal.get("bands") or {"x": proposal}
+                    g.uppdatera(n=cases["x"]["n"])
+                    for axis, trial in cases.items():
+                        b = g.result["bands"][axis] if n == 4 else g.result["numbers"]
+                        self.assertAlmostEqual(b["w_k"], trial["wk"])
+
+    def test_sprickvidd_granser(self):
+        for fn in (projektera_tvapal, projektera_fyrapal):
+            with self.assertRaisesRegex(ValueError, "Snittbredd X"):
+                fn(dict(b_sprick_x=801))
+        with self.assertRaisesRegex(ValueError, "Snittbredd Y"):
+            projektera_fyrapal(dict(cc=650, b_sprick_y=651))
+        self.assertIn("stånggruppen", projektera_fyrapal(dict(b_sprick_x=719))["modell"]["bands"]["x"]["error"])
+        self.assertEqual(projektera_fyrapal(dict(typ="vagg", b_sprick_y=900))["modell"]["bands"]["x"]["strip"], 800)
+
     def test_individuella_lagen(self):
         for n in (2, 4):
             for typ in ("pelare", "vagg"):
