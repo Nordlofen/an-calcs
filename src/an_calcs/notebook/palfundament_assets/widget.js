@@ -152,14 +152,16 @@ function mount(el, initial, model){
   const actions=add(header,'div','tools');
   const upload=add(actions,'input');
   upload.hidden=true;upload.type='file';upload.accept='.json';
-  let save,exporter, timer;
+  let save,exporter,jsonExport,projects,timer;
   if(model) {
-    button(actions,'Öppna',()=>upload.click(),PF.FolderOpen);
-    save=button(actions,'Spara',()=>download(JSON.stringify({
+    button(actions,'Öppna',()=>projects.open(false),PF.FolderOpen);
+    save=button(actions,'Spara projekt',()=>projects.open(true),PF.Save);
+    jsonExport=button(actions,'Exportera JSON',()=>download(JSON.stringify({
       format:'palfundament-1',titel:title.value,inputs:model.get('inputs')
-    },null,2),'application/json','.json'),PF.Save);
+    },null,2),'application/json','.json'),PF.FileDown);
     exporter=button(actions,'Exportera HTML',()=>model.send({action:'html'}),PF.Download);
-  } else button(actions,'Spara projekt',()=>download(JSON.stringify({
+    projects=projectMenu({root,model,add,button,title,upload,receive});
+  } else button(actions,'Exportera JSON',()=>download(JSON.stringify({
     format:initial.format,titel:title.value,inputs:initial.inputs
   },null,2),'application/json','.json'),PF.Save);
 
@@ -237,11 +239,47 @@ function mount(el, initial, model){
   const toolbar=add(work,'div','layers');
   add(toolbar,'b','','Visa');
   const flags={Betong:true,Fackverk:true,Armering:true,Mått:true,Beteckningar:true,Krafter:false,Vinklar:false};
+  const measures={Fundament:true,Pålavstånd:true,Påltvärsnitt:true,Överbyggnad:true,Nodavstånd:true};
   for(const name in flags){
-    const lab=add(toolbar,'label'), cb=add(lab,'input');
+    const wrap=name==='Mått'?add(toolbar,'div','measure-tools'):toolbar;
+    const lab=add(wrap,'label'), cb=add(lab,'input');
     cb.type='checkbox';cb.checked=flags[name];
     lab.append(name);
+    if(name==='Krafter') lab.title='Brottgränstillstånd (ULS): pelar- eller vägglast, pålreaktioner och stavkrafter';
     cb.onchange=()=>{flags[name]=cb.checked;layers()};
+    if(name==='Mått'){
+      const toggle=button(wrap,'Välj mått',()=>expand(menu.hidden),PF.ChevronDown,true);
+      const menu=add(wrap,'div','measure-menu');
+      function expand(open){
+        menu.hidden=!open;
+        toggle.setAttribute('aria-expanded',String(open));
+      }
+      expand(false);
+      wrap.onfocusout=e=>{if(!wrap.contains(e.relatedTarget)) expand(false)};
+      menu.onmousedown=e=>{if(e.target.tagName==='LABEL') e.preventDefault()};
+      toggle.onmousedown=e=>{e.preventDefault();toggle.focus()};
+      wrap.onkeydown=e=>{
+        if(e.key==='Escape'){expand(false);toggle.focus();e.stopPropagation()}
+      };
+      for(const key in measures){
+        const label=add(menu,'label'), item=add(label,'input');
+        item.type='checkbox';item.checked=measures[key];
+        label.append(key==='Nodavstånd'?'Nodavstånd (plan)':key);
+        item.onchange=()=>{
+          measures[key]=item.checked;
+          cb.checked=Object.values(measures).some(Boolean);
+          cb.onchange();
+        };
+      }
+      cb.onchange=()=>{
+        flags.Mått=cb.checked;
+        if(cb.checked&&!Object.values(measures).some(Boolean)){
+          for(const key in measures) measures[key]=true;
+          for(const item of menu.querySelectorAll('input')) item.checked=true;
+        }
+        layers();
+      };
+    }
   }
   const op=add(toolbar,'label','opacity','Opacitet');
   const slider=add(op,'input'), value=add(op,'span');
@@ -249,7 +287,7 @@ function mount(el, initial, model){
   function layers(){
     value.textContent=slider.value+' %';
     legend.hidden=!flags.Fackverk;
-    scene?.layers(flags,Number(slider.value)/100);
+    scene?.layers({...flags,...measures},Number(slider.value)/100);
   }
   const nav=add(work,'div','tabs results');
   tabs(nav,['Pålpositioner','Nodkrafter','Stavkrafter','Vinklar','Kontroller','Beräkningar'],text=>{tab=text;table()});
@@ -271,7 +309,7 @@ function mount(el, initial, model){
   const symbols={cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
     t_pl:'t_pl',h_ing:'h_ing',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
     R_Ed:'R_Ed',R_SLS:'R_SLS',delta:'Δx',phi:'ϕ',n:'n',s:'s',lager:'m',s_v:'s_v',
-    L:'L',B:'B',h:'h',c_sida:'TB',c_top:'c_ök',d_g:'d_g',w_max:'w_max'};
+    L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max'};
   const tips={cc:'Projekterat centrumavstånd före felslagning. Rekommendationen beror på påltyp.',
     alpha_target:'Önskad vinkel mellan dragband och diagonal före höjdavrundning och felslagning.',
     a_pl:'Hela plattan antas fördela lasten jämnt. Plåtens bärförmåga kontrolleras inte.',
@@ -282,8 +320,7 @@ function mount(el, initial, model){
     s_v:'Fritt mått mellan stångytorna, inte c/c.',
     u:'Antagen höjd för undre noden. Styr diagonalens tryckyta.',
     t:'Övre nodcentrum ligger på halva tryckzonens höjd från överkant.',
-    c_sida:'Ange projektets nominella täckskikt på långsidan. Måttet styr även skänklarnas placering vid gavlarna.',
-    c_top:'Från fundamentets överkant till skänklarnas ändar.'};
+    c_sida:'Ange projektets nominella täckskikt på långsidan. Måttet styr även skänklarnas placering vid gavlarna.'};
   const targets={cc:'dim:cc',alpha_target:'dim:angle',kant_x:'dim:kant_x',kant_y:'dim:kant_y',
     a_0:'dim:a_0',a_pl:'dim:a_0',h_ing:'dim:h_ing',steg:'dim:h',t:'dim:t',u:'dim:u',
     b_x:'dim:b_x',b_y:'dim:b_y',delta:'P1',R_Ed:'P1',R_SLS:'P1'};
@@ -301,7 +338,7 @@ function mount(el, initial, model){
     add(preview,'p','',result.total+' st totalt · '+num(result.area,1)+' mm² · ULS '+num(result.eta*100,1)+' %');
     add(preview,'p','','Sprickbredd '+num(result.wk,5)+' mm · Sidotäckskikt '+num(result.side_cover)+' mm');
     if(result.n===v.n) add(preview,'p','','Redan valt.');
-    else button(preview,'Använd '+result.n+' st per lager',()=>{
+    else button(preview,'Välj förslag',()=>{
       fields.n.value=result.n;
       fields.n.oninput();
     });
@@ -432,7 +469,7 @@ function mount(el, initial, model){
       request=null;
       preview.replaceChildren();
       suggest.disabled=busy||!!state?.error;
-      save.disabled=exporter.disabled=busy;
+      save.disabled=jsonExport.disabled=exporter.disabled=busy;
     }
     work.classList.toggle('busy',busy);
   }
@@ -461,19 +498,6 @@ function mount(el, initial, model){
     if(Object.keys(next).every(k=>next[k]===last[k])) show(model.get('result'));
   }
   let last=initial.inputs;
-  upload.onchange=async()=>{
-    try{
-      const data=JSON.parse(await upload.files[0].text());
-      if(data.format!=='palfundament-1'||typeof data.titel!=='string'||
-        !data.inputs || !('cc' in data.inputs) ||
-        !Object.entries(data.inputs).every(([k,v])=>Object.hasOwn(dimensions,k)?
-          v===null||Number.isFinite(v):Object.hasOwn(defaults,k)&&typeof v===typeof defaults[k])) throw Error();
-      clearTimeout(timer);
-      restore(data.inputs);
-      title.value=data.titel;title.onchange();conditions();pending(true);send();
-    }catch{window.alert('Kunde inte öppna projektet. Kontrollera JSON-filen.')}
-    upload.value='';
-  };
   function table(){
     output.replaceChildren();
     if(!state||state.error) return;
@@ -549,7 +573,7 @@ function mount(el, initial, model){
       if(automatic[k].checked) fields[k].value=next.error?'':Number(next[key].toFixed(4));
     }
     if(next.error){
-      if(model) save.disabled=exporter.disabled=true;
+      if(model) save.disabled=jsonExport.disabled=exporter.disabled=true;
       message.hidden=false;message.textContent=next.error;
       nodeInfo.textContent='';
       spacingInfo.textContent=coverInfo.textContent=diameter.lastChild.textContent='';
@@ -559,7 +583,7 @@ function mount(el, initial, model){
     }
     message.hidden=!next.warning;message.classList.toggle('banner',!!next.warning);
     message.textContent=next.warning||'';host.style.visibility='';
-    if(next.warning&&model) save.disabled=exporter.disabled=true;
+    if(next.warning&&model) save.disabled=jsonExport.disabled=exporter.disabled=true;
     const {spacing,values:v}=next;
     report=calculationRows(next);
     diameter.lastChild.textContent=num(spacing.dimension)+' mm';
@@ -581,11 +605,14 @@ function mount(el, initial, model){
     scene?.update(next);table();
   }
   function receive(){
+    clearTimeout(timer);
+    title.value=model.get('titel');
     last=model.get('inputs');
     restore(last);
     show(model.get('result'));
   }
   function custom(msg){
+    if(msg.project_request) projects.reply(msg);
     if(msg.html) download(msg.html,'text/html','.html');
     if(msg.suggestion && request && msg.request===request) showSuggestion(msg.suggestion);
   }
@@ -594,6 +621,7 @@ function mount(el, initial, model){
   show(initial.result);
   return ()=>{
     clearTimeout(timer);
+    projects?.dispose();
     model?.off('change:response',receive);
     model?.off('msg:custom',custom);
     scene?.dispose();root.remove();

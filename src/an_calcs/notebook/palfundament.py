@@ -9,6 +9,7 @@ import anywidget
 import traitlets
 
 from ..betong.palfundament.projektering import GRUPPER, STANDARD, foresla_antal, projektera_tvapal
+from ._project_storage import ProjectStorage, _storage_settings
 
 
 _ASSETS = Path(__file__).with_name("palfundament_assets")
@@ -18,28 +19,50 @@ def _asset(name):
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
-class Palfundament(anywidget.AnyWidget):
+def _unpack(data):
+    if (not isinstance(data, dict) or data.get("format") != "palfundament-1"
+            or not isinstance(data.get("titel"), str) or not isinstance(data.get("inputs"), dict)
+            or "cc" not in data["inputs"]):
+        raise ValueError("Ogiltigt projekt för pålfundament.")
+    inputs = data["inputs"].copy()
+    inputs.pop("c_top", None)  # Tidigare mått för skänklarnas ändar.
+    return data["titel"], inputs
+
+
+class Palfundament(ProjectStorage, anywidget.AnyWidget):
     """Projektera ett symmetriskt tvåpålsfundament med en centrerad pelare eller vägg.
 
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
     Lås t.ex. bredden med fund.uppdatera(B=800), återgå med fund.uppdatera(B=None).
     fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
     Välj paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30 för stålrör.
-    Spara med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
+    Palfundament("PF01", state_file="Hus A") återställer ett fall. Spara med fund.spara().
+    Exportera med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
     """
 
-    _esm = "\n".join(_asset(f) for f in ("vendor.js", "scene.js", "widget.js"))
+    _esm = "\n".join(_asset(f) for f in ("vendor.js", "scene.js", "projects.js", "widget.js"))
     _css = _asset("widget.css")
     schema = traitlets.Dict().tag(sync=True)
     inputs = traitlets.Dict().tag(sync=True)
     result = traitlets.Dict().tag(sync=True)
     response = traitlets.Int().tag(sync=True)
     titel = traitlets.Unicode("PF01").tag(sync=True)
+    storage = traitlets.Dict(default_value=None, allow_none=True).tag(sync=True)
+    STATE_FILENAME = ".an_calcs_palfundament_state.json"
+    _STATE_FORMAT = "an-calcs-palfundament-state"
 
-    def __init__(self, *, titel="PF01", **indata):
-        super().__init__(titel=titel, schema=GRUPPER)
+    def __init__(self, key=None, *, state_file=None, titel="PF01", **indata):
+        self._init_storage(key, state_file)
+        if self.key is not None:
+            projects = self._read_state_file()["projects"]
+            if self.key in projects:
+                titel, indata = _unpack(projects[self.key])
+        super().__init__(titel=titel, schema=GRUPPER, storage=self._storage())
         self.on_msg(self._message)
         self.inputs = {**STANDARD, **indata}
+
+    def _publish(self):
+        self.storage = self._storage()
 
     @traitlets.observe("inputs")
     def _calculate(self, change):
@@ -91,25 +114,21 @@ class Palfundament(anywidget.AnyWidget):
         panel._apply_values(values)
         return panel
 
-    def _project(self):
+    def _document(self):
         if self.details is None:
             raise ValueError(self.result.get("error") or self.result["warning"])
         return dict(format="palfundament-1", titel=self.titel, inputs=self.inputs)
 
-    def spara(self, fil):
-        """Spara projektets indata i en portabel JSON-fil."""
-        Path(fil).write_text(json.dumps(self._project(), ensure_ascii=False, indent=2), encoding="utf-8")
-
     @classmethod
     def oppna(cls, fil):
-        """Återställ projektet och beräkna om från sparade indata."""
-        data = json.loads(Path(fil).read_text(encoding="utf-8"))
-        if data.get("format") != "palfundament-1":
-            raise ValueError("Okänt projektformat.")
-        return cls(titel=data["titel"], **data["inputs"])
+        """Öppna ett portabelt fall utan koppling till en lokal projektfil."""
+        titel, inputs = _unpack(json.loads(Path(fil).read_text(encoding="utf-8")))
+        fund = cls(titel=titel)
+        fund.inputs = {**STANDARD, **inputs}
+        return fund
 
     def _html(self):
-        data = dict(self._project(), schema=self.schema, result=self.result)
+        data = dict(self._document(), schema=self.schema, result=self.result)
         payload = json.dumps(data, allow_nan=False).replace("<", r"\u003c")
         js = self._esm.replace("</script", r"<\/script")
         return ('<!doctype html><html lang="sv"><meta charset="utf-8">'
@@ -122,6 +141,38 @@ class Palfundament(anywidget.AnyWidget):
         """Skriv en fristående resultatvy med låsta indata och interaktiv 3D."""
         Path(fil).write_text(self._html(), encoding="utf-8")
 
+    def _project_action(self, action, msg):
+        key, filename = msg.get("key"), msg.get("state_file")
+        if action == "save_choices":
+            return {"choices": self._save_choices()}
+        if action == "save":
+            if "key" not in msg and "state_file" not in msg:
+                self.spara()
+            elif not self._save_as(key, filename, overwrite=msg.get("overwrite") is True):
+                return {"conflict": True, "error": "Fallet finns redan. Ersätt det sparade fallet?"}
+            return {"saved_file": str(self.state_file)}
+        if action == "rename_saved_case":
+            return self._rename_saved_case(key, filename, msg.get("new_key"))
+        if action == "delete_saved_case":
+            return self._delete_saved_case(key, filename, confirmed=msg.get("confirmed"))
+        if action == "open_case":
+            if not isinstance(key, str):
+                raise ValueError("Välj ett sparat fall.")
+            binding = _storage_settings(key, filename)
+            document = self._read_state_file(binding[1])["projects"].get(binding[0])
+        elif action == "import_json":
+            binding = (None, None, None)
+            document = msg["document"]
+        else:
+            raise ValueError("Okänt projektkommando.")
+        titel, inputs = _unpack(document)
+        projektera_tvapal(inputs, forhandsvisa=True)
+        self._key, self._state_file, self._state_file_argument = binding
+        self.titel = titel
+        self.inputs = {**STANDARD, **inputs}
+        self._publish()
+        return {}
+
     def _message(self, widget, message, buffers):
         if message.get("action") == "html" and self.details is not None:
             self.send({"html": self._html()})
@@ -131,3 +182,9 @@ class Palfundament(anywidget.AnyWidget):
             except (ValueError, ArithmeticError) as err:
                 suggestion = {"error": str(err)}
             self.send({"suggestion": suggestion, "request": message["request"]})
+        elif "project_request" in message:
+            try:
+                reply = self._project_action(message["action"], message)
+            except (OSError, ValueError, TypeError, ArithmeticError, KeyError) as err:
+                reply = {"error": str(err)}
+            self.send(dict(reply, project_request=message["project_request"]))

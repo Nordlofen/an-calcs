@@ -168,7 +168,10 @@ räknas om med slutlig geometri. Pålpositioner anges från fundamentcentrum.
 Snittvyerna är ortogonala projektioner. Armeringsböjar visas schematiskt.
 Dra med nedtryckt mushjul för att panorera, rulla för att zooma.
 Växla mellan ortogonal projektion och perspektiv i 3D. Plan och snitt
-är alltid ortogonala.
+är alltid ortogonala. Menyn vid **Mått** styr fundament, pålavstånd,
+påltvärsnitt, överbyggnad och måttkedjan för N1 och N2 i plan.
+**Krafter** visar brottlasterna (ULS): total pelar- eller vägglast,
+reaktion per påle och stavkrafter. I plan betyder ⊗ nedåt och ⊙ uppåt.
 
 Under **Pålar** väljs kvadratisk betongpåle eller cirkulärt stålrör.
 Exempel: `fund.uppdatera(paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30)`.
@@ -215,7 +218,17 @@ fund.exportera_html("PF01.html")  # fristående resultatvy, låsta indata
 fund = Palfundament.oppna("PF01.json")
 ```
 
-Gränssnittet laddar ner filer, Python-metoderna skriver till angiven sökväg.
+**Spara projekt** i Jupyter sparar namngivna fall i en lokal JSON-fil
+relativt kernelns arbetsmapp, precis som i Grundplan men med en separat
+projektfil för pålfundament. **Öppna** väljer ett fall eller importerar
+en portabel JSON-fil. **Exportera JSON** laddar ner enbart det aktuella fallet.
+Använd **Kopiera projekt + key** för att återställa fallet i en ny kernel:
+
+```python
+fund = Palfundament(state_file="Hus A.json", key="PF01")
+fund.spara()  # uppdatera enbart PF01
+```
+
 Beräkningen finns i `fund.details`, eller direkt via
 `an_calcs.betong.palfundament.projektering.projektera_tvapal({})`.
 Three.js 0.180.0 och Lucide 0.468.0 ingår lokalt i

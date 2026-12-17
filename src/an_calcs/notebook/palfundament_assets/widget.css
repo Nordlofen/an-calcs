@@ -20,6 +20,24 @@
 .apf header strong svg{color:var(--teal);width:29px;height:29px}
 .apf .title{flex:1;background:transparent;border:0;border-left:1px solid var(--line);padding-left:16px;font-size:16px}
 .apf .tools{margin-left:auto;gap:3px}
+.apf .project-info{display:flex;align-items:center;gap:6px;padding:2px 15px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);overflow-wrap:anywhere;flex-wrap:wrap}
+.apf .project-info input{flex:1}
+.apf .project-dialog{width:min(440px,94%);padding:20px;border:1px solid var(--line);border-radius:8px;color:inherit;background:white;font:inherit;box-shadow:0 10px 40px #142c4026}
+.apf .project-dialog::backdrop{background:#142c4033}
+.apf .project-dialog strong{font-size:18px}
+.apf .project-dialog label,.apf .project-cases{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:14px}
+.apf .project-dialog :is(input,select){border:1px solid #b8c6d0;border-radius:4px;padding:7px;background:white;flex:1 1 100%;width:100%}
+.apf .project-cases span{width:100%}
+.apf .project-cases select{flex-basis:50%}
+.apf .project-actions{display:flex;justify-content:flex-end;gap:4px;margin-top:18px;flex-wrap:wrap}
+.apf .project-actions button:first-child{margin-right:auto}
+.apf .project-actions button:last-child{background:var(--teal);color:white}
+.apf .project-dialog .warning{overflow-wrap:anywhere;color:#ae291c}
+.apf .measure-tools{display:flex;align-items:center;position:relative}
+.apf .measure-tools .icon{width:24px;height:24px;padding:3px}
+.apf .measure-menu{position:absolute;bottom:calc(100% + 6px);right:0;min-width:176px;padding:5px;border:1px solid var(--line);background:white;box-shadow:0 4px 14px #142c401f;border-radius:5px;z-index:3}
+.apf .measure-menu label{padding:7px 8px}
+.apf .measure-menu label:hover{background:var(--soft)}
 .apf .main{display:grid;grid-template-columns:clamp(310px,28%,380px) minmax(0,1fr)}
 .apf.collapsed .main{grid-template-columns:minmax(0,1fr)}
 .apf.collapsed aside{display:none}
@@ -123,13 +141,15 @@
   .apf .output td button.math{font-size:15px}
   .apf .tabs button{padding-inline:8px}
 }
+@container(max-width:960px){
+  .apf header button{font-size:0;gap:0;padding:6px}
+}
 @container(max-width:800px){
   .apf .main{display:flex;flex-direction:column}
   .apf .work{width:100%;position:static;order:-1}
   .apf aside{border:0;border-top:1px solid var(--line)}
   .apf header{gap:8px;padding:6px 9px;min-height:46px}
   .apf header strong{font-size:17px;gap:4px}
-  .apf header button{font-size:0;gap:0;padding:6px}
   .apf .title{font-size:14px;padding-left:9px}
   .apf .area{height:clamp(310px,66cqw,430px)}
   .apf .bar{gap:1px;padding:0 4px}

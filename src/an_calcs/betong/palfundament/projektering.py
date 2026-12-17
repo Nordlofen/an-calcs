@@ -59,7 +59,6 @@ GRUPPER = {
         ("lager", "Antal lager", 1, "st"),
         ("s_v", "Fritt mellan lager", 25, "mm"),
         ("c_sida", "Täckskikt sidor", 40, "mm"),
-        ("c_top", "Täckskikt upptill", 40, "mm"),
     ],
     "Material": [
         ("betong", "Betongklass", "C40/50", {k: k for k in _BETONG}),
@@ -217,8 +216,6 @@ def projektera_tvapal(px, *, forhandsvisa=False):
         members=rows, check=check, free=minsta_fria(v["phi"], v["d_g"]), values=v,
     )
     try:
-        if h-v["c_top"] <= 2*bottom-cover:
-            raise ValueError("Täckskiktet upptill lämnar inte plats för armeringen.")
         details = Palfundament_kontroll(check)
     except ValueError as exc:
         if not forhandsvisa:

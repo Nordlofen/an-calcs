@@ -111,10 +111,11 @@ function scene3d(host, highlight) {
     }
     for (const [i,m] of data.members.entries())
       rod(nodes[m.start],nodes[m.end],11*scale,i===3?blue:red,'M'+i);
-    // Schematic bends only. The legs end at the selected top cover.
+    // Schematic legs end just below the top, with a common tip level for all layers.
+    const top=h-.03*(h-(2*bottom-cover));
     for(let i=0;i<v.n;i++) for(let j=0;j<v.lager;j++){
       const depth=(i-(v.n-1)/2)*v.s, y=cover+v.phi/2+j*(v.phi+v.s_v);
-      const r=v.phi/2, end=L/2-v.c_sida-r-j*(v.phi+v.s_v), top=h-v.c_top-r;
+      const r=v.phi/2, end=L/2-v.c_sida-r-j*(v.phi+v.s_v);
       const bend=Math.min(3*v.phi,end/2,top-y);
       const steel='#52677c';
       if(bend<=r) continue;
@@ -172,7 +173,8 @@ function scene3d(host, highlight) {
       dx=Math.max(dx,Math.abs(p.x)); dy=Math.max(dy,Math.abs(p.y));
     }
     const heightFraction = view==='3D' && W>530 ? .78 : .72;
-    const unit=Math.max(2*dx/(W*.79),2*dy/(H*heightFraction));
+    const height=view==='Plan'?Math.min(H*heightFraction,Math.max(1,H-182)):H*heightFraction;
+    const unit=Math.max(2*dx/(W*.79),2*dy/height);
     Object.assign(ortho,{left:-W*unit/2,right:W*unit/2,top:H*unit/2,bottom:-H*unit/2,far:10*span});
     Object.assign(perspective,{aspect:W/H,fov:360/Math.PI*Math.atan(H*unit/(2*distance)),
       near:span/1000,far:10*span});
@@ -238,6 +240,96 @@ function scene3d(host, highlight) {
     pen.restore();
     return {a,angle,offset};
   }
+  function nodeChain(bx,by){
+    const points=[V(-bx/2,data.h,-by/2),nodes.N1,nodes.N2,V(bx/2,data.h,-by/2)];
+    const ends=points.map(project);
+    const y=project(V(0,data.h,-data.width/2))[1]-20;
+    const lengths=points.slice(1).map((p,i)=>num(p.x-points[i].x,3));
+    const compact=lengths.some((t,i)=>ends[i+1][0]-ends[i][0]<t.length*(W<530?7:9)+8);
+    for(const [x,origin] of ends){
+      line([x,origin-5],[x,y-4],teal,.8);
+      line([x-3,y+3],[x+3,y-3],teal);
+    }
+    line([ends[0][0],y],[ends[3][0],y],teal);
+    if(compact) label((ends[0][0]+ends[3][0])/2,y-10,lengths.join(' + ')+' mm');
+    else lengths.forEach((text,i)=>label((ends[i][0]+ends[i+1][0])/2,y-10,text));
+  }
+  function columnDimensions(plan,front,side,near,right){
+    const {length:L,width:B,h,by}=data;
+    const bx=v.b_x, top=h+.17*L, narrow=W<530;
+    const mm=narrow?'':' mm';
+    const dx=plan?by/2:-near*by/2;
+    const p=V(-right*bx/2,top,dx), q=V(right*bx/2,top,dx), r=V(p.x,top,-dx);
+    const [x0,y0]=project(p), [x1,y1]=project(q), [x2,y2]=project(r);
+    const short=Math.min(Math.hypot(x1-x0,y1-y0),Math.hypot(x2-x0,y2-y0))<40;
+    if(view==='3D'&&(short||narrow)){
+      const [cx,cy]=project(V(0,top,0));
+      const ty=Math.max(43,Math.min(y0,y1,y2)-16);
+      line([cx,cy],[cx,ty],teal,.9);
+      label(cx,ty,'bₓ × bᵧ  '+num(bx)+' × '+num(by)+mm);
+    }else{
+      const gap=plan?project(V(0,top,B/2))[1]-y0+21:0;
+      if(!side) dim(p,q,gap,'bₓ '+num(bx)+mm);
+      if(!front){
+        const x=plan?bx/2:p.x;
+        dim(V(x,top,-by/2),V(x,top,by/2),plan?-25:0,'bᵧ '+num(by)+mm);
+      }
+    }
+  }
+  function pileDimensions(plan,front,side,near){
+    const {length:L,width:B,h,actual_cc:cc,a,steel,spacing}=data;
+    const narrow=W<530;
+    // Both piles have the same section. Point to one, not the schematic shaft length.
+    const sign=side?1:plan||front?-1:-near;
+    const foot=V(sign*cc/2,plan?data.cover:-.19*L,plan?a/2:0);
+    const [x,y]=project(foot);
+    const dir=x<W/2?-1:1;
+    const lines=steel?['Ø'+num(spacing.dimension)+' × '+num(v.t_p),
+      'Plåt '+num(a)+' × '+num(a)+' × '+num(v.t_pl)]:['a₀ '+num(a)+' mm'];
+    if(narrow&&view==='3D'&&layers.Krafter){
+      label(W/2,H-12,lines.join(' · '));
+      return;
+    }
+    const pad=narrow?14:22, row=narrow?14:17;
+    const textWidth=Math.max(...lines.map(s=>s.length))*(narrow?6:7.5);
+    const tx=Math.max(textWidth/2+6,Math.min(W-textWidth/2-6,x+dir*(pad+textWidth/2)));
+    const ty=plan?project(V(0,h,B/2))[1]+18:
+      Math.min(H-lines.length*row-(view==='3D'&&tx-textWidth/2<60?50:4),y+pad);
+    line([x,y],[tx,ty],teal,1);
+    lines.forEach((text,i)=>label(tx,ty+i*row,text));
+  }
+  function externalLoads(plan,side){
+    const {length:L,h,actual_cc:cc,check}=data;
+    const color='#184760', narrow=W<530;
+    const values=[{x:0,load:check.N_Ed,down:true}];
+    for(const sign of side?[1]:[-1,1]) values.push({x:sign*cc/2,load:check.R_Ed,down:false});
+    for(const {x,load,down} of values){
+      const [cx,cy]=project(V(x,down?h+.17*L:-.19*L,0));
+      const text=(side&&!down?'2 × ':'')+num(load,1)+' kN';
+      if(plan){
+        label(cx,cy+(down?-1:1)*(narrow?39:45),(down?'⊗ ':'⊙ ')+text,color);
+        continue;
+      }
+      const [px,py]=project(V(x,down?h:0,0));
+      const len=Math.min(narrow?23:36,Math.hypot(py-cy,px-cx)*.84);
+      if(len<10){
+        label(cx,cy+(down?-1:1)*24,(down?'⊗ ':'⊙ ')+text,color);
+        continue;
+      }
+      const angle=Math.atan2(py-cy,px-cx);
+      pen.save();pen.translate(cx,cy);pen.rotate(angle);
+      for(const [ink,width] of [['white',4.5],[color,2]]){
+        line([0,0],[len,0],ink,width);
+        for(const s of [-1,1]) line([len-7,4*s],[len,0],ink,width);
+      }
+      pen.restore();
+      const dir=down||side?1:cx<W/2?-1:1;
+      const space=(narrow?3.4:4.2)*text.length+9;
+      const tx=cx+dir*space;
+      const offset=tx<space||tx>W-space?-dir:dir;
+      label(cx+offset*space,cy+Math.sin(angle)*len*.4,text,color);
+    }
+  }
   function annotate(){
     const {length:L,width:B,h,actual_cc:cc,by}=data;
     const side=view==='Snitt Y', plan=view==='Plan', front=view==='Snitt X';
@@ -277,23 +369,33 @@ function scene3d(host, highlight) {
     if(layers['Mått'] || selected.startsWith('dim:')){
       const measure=(key,p,q,offset,text,inner)=>{
         const hot=selected==='dim:'+key;
-        if(layers['Mått']||hot) return dim(p,q,offset,text,hot,inner);
+        const enabled=key==='cc'?layers.Pålavstånd:layers.Fundament;
+        if((layers.Mått&&enabled)||hot) return dim(p,q,offset,text,hot,inner);
       };
+      const chain=plan&&layers.Fackverk&&layers.Nodavstånd;
       if(!side) {
-        const lengthLine=measure('length',V(-L/2,0,edge),V(L/2,0,edge),plan?31:0,'L '+num(L)+' mm');
+        const gap=layers.Överbyggnad||layers.Påltvärsnitt?58:31;
+        const lengthLine=measure('length',V(-L/2,0,edge),V(L/2,0,edge),plan?gap:0,'L '+num(L)+' mm');
         const face=plan?-edge:0;
         const distance=selected==='dim:cc'?v.cc:cc;
-        measure('cc',V(-distance/2,base,face),V(distance/2,base,face),plan?-28:0,
+        measure('cc',V(-distance/2,base,face),V(distance/2,base,face),plan?(chain?-56:-28):0,
           'c/c '+num(distance)+' mm',plan?null:lengthLine);
       }
       if(!front) measure('width',V(end,0,B/2),V(end,0,-B/2),0,'B '+num(B)+' mm');
       if(!plan) measure('h',V(-end,0,edge),V(-end,h,edge),0,'h '+num(h)+' mm');
+      if(layers.Mått){
+        if(layers.Överbyggnad) columnDimensions(plan,front,side,near,right);
+        if(layers.Påltvärsnitt) pileDimensions(plan,front,side,near);
+        if(chain) nodeChain(v.b_x,by);
+      }
     }
     if(layers.Beteckningar){
       for(const [i,sign] of [-1,1].entries()){
         if(side&&i===0) continue;
-        const [x,y]=project(V(sign*cc/2,plan?0:base*.47,0));
-        label(x,y+(plan?19:0),side?'P1/P2':'P'+(i+1),'#132c42');
+        const [x,y]=project(V(sign*cc/2,plan?0:base*.52,0));
+        const shift=layers.Krafter&&!plan?(side?-26:15*(x<W/2?1:-1)):0;
+        const lift=narrow&&view==='3D'&&layers.Mått&&layers.Fundament?10:0;
+        label(x+shift,y+(plan?19:0)-lift,side?'P1/P2':'P'+(i+1),'#132c42');
         if(!layers.Fackverk) continue;
         for(const j of [1,3]){
           const name='N'+(i+j), [nx,ny]=project(nodes[name]);
@@ -322,8 +424,10 @@ function scene3d(host, highlight) {
     if(!side && !plan && layers.Fackverk) for(const [i,m] of data.members.entries()){
       if(selected!=='M'+i && (!layers.Krafter || (narrow && (i===1||i===2)))) continue;
       const [x,y]=project(nodes[m.start].clone().lerp(nodes[m.end],.5));
-      label(x,y+(i===2?-16:i===3?16:-12),num(m.uls,1)+' kN',i===3?blue:red);
+      const below=i===3&&!(layers.Mått&&layers.Fundament);
+      label(x,y+(below?16:i<2?-12:-16),num(m.uls,1)+' kN',i===3?blue:red);
     }
+    if(layers.Krafter) externalLoads(plan,side);
     if(!front && !side && !plan){
       const origin=[30,H-30];
       for(const [axis,vec,color] of [['X',V(1,0,0),red],['Y',V(0,0,-1),teal],['Z',V(0,1,0),blue]]){

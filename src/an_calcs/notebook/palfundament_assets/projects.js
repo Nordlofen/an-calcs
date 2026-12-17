@@ -1,0 +1,165 @@
+function projectMenu({root,model,add,button,title,upload,receive}){
+  const info=add(root,'div','project-info');
+  const status=add(info,'span');
+  status.setAttribute('role','status');
+  const copy=button(info,'Kopiera projekt + key',async()=>{
+    const args=model.get('storage').arguments;
+    try{
+      await navigator.clipboard.writeText(args);
+      copy.title='Kopierat';
+    }catch{
+      fallback.hidden=false;fallback.value=args;fallback.select();
+    }
+  },PF.Copy,true);
+  const fallback=add(info,'input');
+  fallback.readOnly=true;
+  fallback.setAttribute('aria-label','Argument för Palfundament');
+  let dirty=false;
+  function updateInfo(){
+    const storage=model.get('storage');
+    info.hidden=!storage;
+    fallback.hidden=true;
+    copy.title='Kopiera projekt + key';
+    status.title=storage?.path||'';
+    status.textContent=storage?'Projekt: '+storage.name+' · Fall: '+storage.key+(dirty?' · Osparat':''):'';
+  }
+  function edited(){dirty=true;updateInfo()}
+  model.on('change:inputs',edited);
+  model.on('change:titel',edited);
+  model.on('change:storage',updateInfo);
+  updateInfo();
+
+  const dialog=add(root,'dialog','project-dialog');
+  const caption=add(dialog,'strong');
+  const project=add(dialog,'label','','Projekt');
+  const files=add(project,'select');
+  const filename=add(project,'input');
+  filename.placeholder='Ange projektnamn';
+  const cases=add(dialog,'div','project-cases');
+  add(cases,'span','','Fall (key)');
+  const keys=add(cases,'select');
+  const key=add(cases,'input');
+  key.placeholder='Ange fallnamn';key.maxLength=200;
+  const rename=button(cases,'Byt namn på sparat fall',()=>{
+    key.value=keys.value;
+    key.hidden=false;
+    renaming=true;
+    refresh();
+    key.select();
+  },PF.Pencil,true);
+  const remove=button(cases,'Ta bort sparat fall',()=>{
+    if(confirm('Ta bort det sparade fallet ”'+keys.value+'” från '+files.value+'? Arbetsvyn ligger kvar.'))
+      command('delete_saved_case',{state_file:files.value,key:keys.value,confirmed:true});
+  },PF.Trash2,true);
+  for(const [field,name] of [[files,'Välj projekt'],[filename,'Projektfil'],[keys,'Välj sparat fall'],[key,'key']])
+    field.setAttribute('aria-label',name);
+  const error=add(dialog,'p','warning');
+  error.setAttribute('role','alert');
+  const actions=add(dialog,'div','project-actions');
+  const browse=button(actions,'Importera JSON',()=>upload.click(),PF.FolderOpen);
+  button(actions,'Avbryt',()=>{
+    if(renaming){renaming=false;refresh()}
+    else dialog.close();
+  });
+  const submit=button(actions,'Spara',()=>apply());
+  let saving,renaming,choices,request;
+  function refresh(){
+    filename.hidden=!!files.value||!saving;
+    keys.hidden=!files.value||renaming;
+    key.hidden=!renaming&&(!saving||!!keys.value);
+    rename.hidden=remove.hidden=renaming||!keys.value;
+    files.disabled=renaming;
+    submit.disabled=!saving&&!keys.value;
+    submit.textContent=renaming?'Byt namn':saving?'Spara':'Öppna';
+    submit.title=submit.textContent;
+    submit.setAttribute('aria-label',submit.textContent);
+    error.textContent='';
+  }
+  function showKeys(selected){
+    const list=choices.find(c=>c.state_file===files.value)?.keys||[];
+    keys.replaceChildren(...list.map(k=>new Option(k,k)));
+    if(saving) keys.prepend(new Option('Nytt fall…',''));
+    keys.value=list.includes(selected)?selected:saving?'':list[0]||'';
+    key.value=selected||'';
+    refresh();
+  }
+  files.onchange=()=>{filename.value='';showKeys('')};
+  keys.onchange=()=>{key.value='';refresh();if(!key.hidden) key.focus()};
+  dialog.onkeydown=e=>{
+    e.stopPropagation();
+    if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();submit.click()}
+  };
+  dialog.oncancel=e=>{if(request) e.preventDefault()};
+  upload.onchange=async()=>{
+    try{
+      const document=JSON.parse(await upload.files[0].text());
+      command('import_json',{document});
+    }catch{error.textContent='Kunde inte läsa JSON-filen.'}
+    upload.value='';
+  };
+  function command(action,params={}){
+    if(request) return;
+    if(dirty&&(action==='open_case'||action==='import_json')&&
+       !confirm('Öppna ett annat fall och lämna osparade ändringar?')) return;
+    request={action,project_request:crypto.randomUUID(),...params};
+    error.textContent='';
+    dialog.inert=true;
+    model.send(request);
+  }
+  function apply(){
+    const state_file=files.value||filename.value.trim();
+    const name=keys.value||key.value.trim();
+    if(!state_file||!name){error.textContent='Ange både projekt och fall.';return}
+    if(renaming) command('rename_saved_case',{state_file,key:name,new_key:key.value.trim()});
+    else command(saving?'save':'open_case',{state_file,key:name});
+  }
+  function open(save){
+    saving=save;renaming=false;
+    files.replaceChildren();
+    keys.replaceChildren();
+    filename.value=key.value='';
+    refresh();
+    caption.textContent=saving?'Spara projekt':'Öppna projekt';
+    dialog.setAttribute('aria-label',caption.textContent);
+    browse.hidden=saving;
+    dialog.showModal();
+    command('save_choices');
+  }
+  function reply(msg){
+    if(request?.project_request!==msg.project_request) return;
+    const {action,key:requested,state_file}=request;
+    request=null;dialog.inert=false;
+    if(msg.error){
+      if(msg.conflict&&confirm(msg.error)) command('save',{key:requested,state_file,overwrite:true});
+      else error.textContent=msg.error;
+      return;
+    }
+    if(msg.choices){
+      choices=msg.choices;
+      const storage=model.get('storage');
+      files.replaceChildren(...choices.map(c=>new Option(c.name,c.state_file)));
+      if(saving) files.prepend(new Option('Nytt projekt…',''));
+      else if(!choices.length) files.add(new Option('Inga sparade projekt',''));
+      const known=choices.find(c=>c.path===storage?.path);
+      files.value=known?.state_file||(saving?'':choices[0]?.state_file||'');
+      filename.value=storage?.state_file||'';
+      showKeys(storage?.key||(saving?title.value:''));
+      (filename.hidden?files:filename).focus();
+    }else if(msg.keys){
+      choices.find(c=>c.state_file===files.value).keys=msg.keys;
+      renaming=false;
+      showKeys(msg.renamed_key||'');
+    }else{
+      dialog.close();
+      if(action==='open_case'||action==='import_json') receive();
+      dirty=false;
+      updateInfo();
+    }
+  }
+  return {open,reply,dispose(){
+    model.off('change:storage',updateInfo);
+    model.off('change:inputs',edited);
+    model.off('change:titel',edited);
+    dialog.close();
+  }};
+}

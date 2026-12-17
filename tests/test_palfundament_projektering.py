@@ -52,7 +52,7 @@ class TestProjektering(unittest.TestCase):
         for px in [dict(alpha_target=90), dict(cc=300), dict(s=112), dict(delta=250),
                    dict(paltyp="stal", profil="RD75"), dict(paltyp="stal", t_p=110),
                    dict(paltyp="stal", a_pl=210), dict(paltyp="stal", t_pl=100),
-                   dict(pallangd=0), dict(h_ing=-10), dict(c_top=1200),
+                   dict(pallangd=0), dict(h_ing=-10),
                    dict(b_y=1000), dict(n=2.1), dict(R_Ed=-5), dict(R_SLS=math.nan),
                    dict(antal=4), dict(steg=-1), dict(lager=0)]:
             with self.subTest(px=px), self.assertRaises(ValueError):
@@ -166,6 +166,69 @@ class TestProjektering(unittest.TestCase):
             html = path.with_suffix(".html").read_text()
             self.assertIn("mount(document.querySelector", html)
             self.assertNotIn("PF </script>", html)
+
+    def test_aldre_projekt_med_tackskikt_upptill(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"pf.json"
+            old = dict(format="palfundament-1", titel="PF01", inputs=dict(cc=1300, c_top=40, c_sida=45))
+            path.write_text(json.dumps(old), encoding="utf-8")
+            f = Palfundament.oppna(path)
+            self.addCleanup(f.close)
+            self.assertIsNotNone(f.details)
+            self.assertNotIn("c_top", f.inputs)
+            self.assertEqual(f.inputs["c_sida"], 45)
+            self.assertNotIn("Täckskikt upptill", f._html())
+
+    def test_namngivna_fall(self):
+        with tempfile.TemporaryDirectory() as td:
+            fil = Path(td)/"Hus A"
+            first = Palfundament("PF01", state_file=fil, cc=1300, R_Ed=1200, R_SLS=720)
+            self.addCleanup(first.close)
+            path = first.spara()
+            self.assertEqual(path, fil.with_suffix(".json").resolve())
+            other = Palfundament(key="PF02", state_file=fil, cc=1600)
+            self.addCleanup(other.close)
+            other.spara()
+            first.uppdatera(cc=1400)
+            stored = Palfundament("PF01", state_file=fil)
+            self.addCleanup(stored.close)
+            self.assertEqual(stored.inputs["cc"], 1300)
+            self.assertEqual(stored.result["check"]["N_Ed"], 2400)
+            self.assertEqual(stored.result["check"]["R_Ed"], 1200)
+            self.assertNotIn(str(path), stored._html())
+            destination = dict(state_file=str(fil), key="PF02")
+            self.assertTrue(first._project_action("save", destination)["conflict"])
+            self.assertEqual(first.key, "PF01")
+            first._project_action("open_case", destination)
+            self.assertEqual(first.inputs["cc"], 1600)
+            self.assertEqual(first.storage["key"], "PF02")
+            first.uppdatera(cc=1700)
+            first._project_action("rename_saved_case", dict(destination, new_key="PF03"))
+            self.assertEqual(first.key, "PF03")
+            self.assertEqual(first.inputs["cc"], 1700)
+            self.assertEqual(json.loads(path.read_text())["projects"]["PF03"]["inputs"]["cc"], 1600)
+            first._project_action("delete_saved_case", dict(destination, key="PF03", confirmed=True))
+            self.assertIsNone(first.storage)
+            self.assertEqual(first.inputs["cc"], 1700)
+            self.assertEqual(list(json.loads(path.read_text())["projects"]), ["PF01"])
+
+    def test_import_kopplar_loss_efter_validering(self):
+        with tempfile.TemporaryDirectory() as td:
+            fil = Path(td)/"projekt.json"
+            f = Palfundament("PF01", state_file=fil)
+            self.addCleanup(f.close)
+            f.spara()
+            before = fil.read_bytes()
+            with self.assertRaises(ValueError):
+                f._project_action("import_json", {"document": dict(f._document(), inputs={"cc": -1})})
+            self.assertEqual(f.key, "PF01")
+            f._project_action("import_json", {"document": dict(f._document(), inputs={"cc": 1550, "c_top": 40})})
+            self.assertIsNone(f.storage)
+            self.assertNotIn("c_top", f.inputs)
+            self.assertEqual(f.result["actual_cc"], 1550)
+            with self.assertRaises(ValueError):
+                f.spara()
+            self.assertEqual(fil.read_bytes(), before)
 
     def test_panel(self):
         f = Palfundament(typ="vagg", b_x=300, lager=2, delta=80, paltyp="stal", h_ing=130, a_pl=270)
