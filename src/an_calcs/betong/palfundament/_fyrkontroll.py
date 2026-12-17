@@ -64,35 +64,41 @@ def kontrollera(m, bands):
     k0 = 1.10 if m["angle"] >= 55 else 1.0
     limit = k0*ki*nu*fcd
     a, u = m["a"], v["u"]
-    theta = math.radians(m["angles"][0]["theta"])
-    rx = m["actual_cc"]/2-v["b_x"]/4
-    ry = 0 if wall else m["actual_cc"]/2-v["b_y"]/4
-    beta = math.atan2(ry, rx)
-    base = a*a*math.sin(theta)
-    extra = a*u*math.cos(theta)
-    # Rombanalogin förutsätter att strävans planprojektion följer diagonalen.
-    symmetric = v["b_x"] == v["b_y"]
-    areas = {"rektangel": base+extra}
-    if not wall:
-        areas = {"romb": base+extra/math.sqrt(2) if symmetric else None, **areas,
-                 "sexhorning": base+extra*(math.cos(beta)+math.sin(beta))}
     uls = m["loads"]["uls"]
-    force = -m["members"][uls["diagonal"]]["uls"]
-    m["areas"] = {}
-    for key, area in areas.items():
-        stress = 1000*force/area if area else None
-        m["areas"][key] = dict(area=area, stress=stress, eta=stress/limit if area else None)
+    candidates = []
+    for i, member in enumerate(m["members"][:4]):
+        x, y, _ = m["nodes"][member["start"]]
+        px, py, _ = m["nodes"][member["end"]]
+        beta = math.atan2(abs(py-y), abs(px-x))
+        theta = math.radians(member["angle"])
+        base = a*a*math.sin(theta)
+        extra = a*u*math.cos(theta)
+        areas = {"rektangel": base+extra}
+        if not wall:
+            areas.update(romb=base+extra/math.sqrt(2) if abs(beta-math.pi/4) < 1e-10 else None,
+                         sexhorning=base+extra*(math.cos(beta)+math.sin(beta)))
+        results = {}
+        for key, area in areas.items():
+            stress = -1000*member["uls"]/area if area else None
+            results[key] = dict(area=area, stress=stress, eta=stress/limit if area else None)
+        candidates.append(dict(beta=math.degrees(beta), areas=results))
+    m["projections"] = candidates
+    symmetric = not wall and all(c["areas"]["romb"]["area"] for c in candidates)
     model = "rektangel" if wall else v["nodarea"]
     if model == "auto":
         model = "romb" if symmetric else "rektangel"
     m["area_model"] = model
+    index = max(range(4), key=lambda i: candidates[i]["areas"][model]["eta"] or math.inf)
+    uls["diagonal"] = index
+    force = -m["members"][index]["uls"]
+    m["areas"] = candidates[index]["areas"]
     chosen = m["areas"][model]
     m["check"] = dict(C_Ed=force, nodtyp=node, R_Ed=max(uls["piles"]), N_Ed=uls["total"])
     if wall:
         m["check"]["N_rad"] = uls["total"]/2
     q = m["numbers"] = dict(f_ck=fck, f_yk=fyk, f_ctm=fctm, E_cm=Ecm, f_cd=fcd, f_yd=fyd,
                             gamma_c=1.5, gamma_s=1.15, alpha_cc=1, nu_prim=nu, k_i=ki, k_0=k0,
-                            sigma_Rd=limit, theta_min=m["angle"], beta=math.degrees(beta),
+                            sigma_Rd=limit, theta_min=m["angle"], beta=candidates[index]["beta"],
                             A_2=chosen["area"], sigma_2=chosen["stress"], sigma_Rd_CCC=nu*fcd,
                             sigma_1=1000*m["check"]["R_Ed"]/a**2)
     if wall:
@@ -121,7 +127,7 @@ def kontrollera(m, bands):
     for key in ("1", "2", "0", *("h"+axis for axis in axes)):
         stress = q["sigma_"+key]
         rd = limit if key in ("1", "2") else q["sigma_Rd_CCC"]
-        comparison = key == "2" and (model == "sexhorning" or warnings)
+        comparison = m.get("transverse") or (key == "2" and (model == "sexhorning" or warnings))
         m["checks"][key] = dict(eta=stress/rd if stress is not None else None,
                                 ok=None if comparison else stress <= rd)
 

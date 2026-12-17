@@ -15,6 +15,73 @@ from an_calcs.notebook import Palfundament
 
 
 class TestProjektering(unittest.TestCase):
+    def test_individuella_lagen(self):
+        for n in (2, 4):
+            for typ in ("pelare", "vagg"):
+                with self.subTest(n=n, typ=typ):
+                    f = Palfundament(n_p=n, typ=typ, tolerans=50)
+                    self.addCleanup(f.close)
+                    original = f.result
+                    f.uppdatera(felslagning="individuell", dx_1=-40, dy_1=30, dx_2=90)
+                    m = f.result
+                    self.assertEqual(m["h"], original["h"])
+                    for i in range(1, n+1):
+                        self.assertEqual(m["nodes"][f"N{i}"], original["nodes"][f"N{i}"])
+                        dx, dy = [(-40, 30), (90, 0), (0, 0), (0, 0)][i-1]
+                        x, y = m["nominal"][i-1]
+                        self.assertEqual(m["nodes"][f"N{n+i}"][:2], [x+dx, y+dy])
+                    self.assertFalse(m["offsets"][0]["outside"])
+                    self.assertTrue(m["offsets"][1]["outside"])
+                    self.assertAlmostEqual(m["angle"], min(p["alpha"] for p in m["angles"]))
+                    self.assertAlmostEqual(m["angle_max"], max(p["alpha"] for p in m["angles"]))
+                    self.assertEqual(bool(m.get("transverse")), n == 2 or typ == "vagg")
+                    for case, load in m["loads"].items():
+                        self.assertGreater(load["residual"], 0)
+                        for i, member in enumerate(m["members"][:n]):
+                            self.assertAlmostEqual(-member[case]*m["z"]/member["length"], load["piles"][i])
+                    f.uppdatera(felslagning="ingen", delta=60)
+                    self.assertEqual(f.result["nodes"], original["nodes"])
+
+    def test_sned_nodjamvikt(self):
+        m = projektera_fyrapal(dict(felslagning="individuell", dx_1=50, dy_2=-65,
+                                    dx_3=95, dy_4=75, lika_laster="nej", R_Ed_4=910))["modell"]
+        self.assertEqual(m["area_model"], "rektangel")
+        self.assertEqual(m["loads"]["uls"]["diagonal"],
+                         max(range(4), key=lambda i: m["projections"][i]["areas"]["rektangel"]["eta"]))
+        for case, load in m["loads"].items():
+            for i, r in enumerate(load["piles"]):
+                node = f"N{i+5}"
+                balance = [0, 0, r]
+                for member in m["members"]:
+                    ends = (member["start"], member["end"])
+                    if node not in ends:
+                        continue
+                    other = ends[1-ends.index(node)]
+                    force = member.get(case+"_ends", {}).get(node, member[case])
+                    for j in range(3):
+                        balance[j] += force*(m["nodes"][other][j]-m["nodes"][node][j])/member["length"]
+                self.assertLess(math.hypot(*balance), 1e-7)
+            for axis, ids in (("x", (4, 6)), ("y", (5, 7))):
+                self.assertEqual(m["members"][load[axis]][case],
+                                 max(m["members"][i][case] for i in ids))
+
+    def test_felslagning_projekt_och_granser(self):
+        f = Palfundament(n_p=4, typ="vagg", felslagning="individuell", dx_4=-120, tolerans=100)
+        self.addCleanup(f.close)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"test.json"
+            f.spara(path)
+            g = Palfundament.oppna(path)
+            self.addCleanup(g.close)
+            self.assertEqual(g.result["offsets"], f.result["offsets"])
+            self.assertEqual(g.result["nodes"]["N8"][:2], [-870, 750])
+            self.assertEqual(g.result["loads"]["uls"]["diagonal"], 3)
+        for dx in (-250, float("nan"), 700):
+            with self.assertRaises(ValueError):
+                projektera_tvapal(dict(felslagning="individuell", dx_1=dx))
+        with self.assertRaisesRegex(ValueError, "Tvärkraft"):
+            foresla_antal(dict(felslagning="individuell", dy_1=25))
+
     def test_lokala_lastfall(self):
         for n in (2, 4):
             for typ in ("pelare", "vagg"):
@@ -593,6 +660,24 @@ class TestProjektering(unittest.TestCase):
             self.assertEqual(reading.locator("output").text_content(), "")
             page.keyboard.press("Escape")
             self.assertFalse(reading.is_visible())
+            for n in (2, 4):
+                for typ in ("pelare", "vagg"):
+                    four.uppdatera(n_p=n, typ=typ, felslagning="individuell", dx_1=-50, dy_2=40)
+                    four.exportera_html(path)
+                    page.reload()
+                    page.get_by_role("button", name="Beräkningar", exact=True).click()
+                    page.locator(".calcs").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
+                    self.assertNotIn("Symmetri", output.inner_text())
+                    self.assertEqual("Kvarstående tvärkraft" in output.inner_text(), n == 2 or typ == "vagg")
+                    self.assertEqual(page.locator("[data-id=Tx], [data-id=T]").count(), 1)
+            page.get_by_role("button", name="Plan", exact=True).click()
+            page.get_by_role("button", name="Mät", exact=True).click()
+            page.get_by_label("Mätstorhet").select_option("area")
+            canvas.scroll_into_view_if_needed()
+            canvas.click(position=dict(x=start["x"]-50*scale, y=start["y"]))
+            self.assertEqual("".join(reading.locator("output").inner_text().split()), "90000mm²")
+            page.keyboard.press("Escape")
+            self.assertEqual(reading.locator("output").text_content(), "")
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):

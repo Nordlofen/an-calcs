@@ -42,6 +42,7 @@ def _projekt(inputs):
 class Palfundament(ProjectStorage, anywidget.AnyWidget):
     """Projektera ett tvåpålsfundament eller ett fyrpålsfundament.
 
+    felslagning="individuell": dx_1, dy_1 osv. i mm, tolerans är valfri radie.
     Korgarmering: korg="ja", phi_k=12 mm, s_k=300 mm (max c/c), n_k=1 nivå.
     Välj liggande byglar separat med sammanhallning="ja" och phi_h i mm.
     lika_laster="nej": R_Ed_1, R_SLS_1 osv. i kN. N_Ed/N_SLS=None summerar
@@ -102,8 +103,12 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
                 self.details = details
                 numbers = {p["namn"]: p["value"] for key in ("indata", "delresultat", "slutresultat")
                            for p in details[key]["items"] if isinstance(p["value"], (int, float))}
-                self.result = dict(details["modell"], numbers=numbers,
-                                   figures=rapportfigurer(details["modell"], numbers),
+                geometry = details["modell"]
+                figures = rapportfigurer(geometry, numbers)
+                if geometry["individual"]:
+                    # Den symmetriska principskissen förutsätter att theta och alfa är lika.
+                    figures.pop("Fackverksgeometri", None)
+                self.result = dict(geometry, numbers=numbers, figures=figures,
                                    checks=details["slutresultat"]["table"]["rows"])
         # Dolda fält eller två lika felmeddelanden kan ge oförändrat resultat.
         self.response += 1
@@ -125,10 +130,12 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
             raise ValueError("Välj P1 eller P2.")
         if self.details is None:
             raise ValueError(self.result.get("error") or self.result["warning"])
+        if self.result.get("transverse"):
+            raise ValueError(self.result["transverse"])
         values = self.result["check"].copy()
         i = int(pale[1])-1
         values.update(R_Ed=self.result["loads"]["uls"]["piles"][i],
-                      C_Ed=-self.result["members"][i]["uls"])
+                      C_Ed=-self.result["members"][i]["uls"], theta=self.result["members"][i]["angle"])
         # Egen låst ingjutningsnivå för kopian, utan att ändra fristående paneler.
         @wraps(Palfundament_kontroll)
         def kontroll(px):

@@ -6,9 +6,10 @@ const areaTips={
 };
 
 // Local coordinates: transverse to the diagonal in plan, then up in the projection plane.
-function nodeProjection(m){
+function nodeProjection(m,index=0){
   const a=m.a/2, u=m.values.u/2;
-  const beta=(m.numbers?.beta||0)*Math.PI/180, theta=m.angles[0].theta*Math.PI/180;
+  const [x,y]=m.nodes['N'+(index+1)], [px,py]=m.nodes['N'+(m.values.n_p+index+1)];
+  const beta=Math.atan2(Math.abs(y-py),Math.abs(x-px)),theta=m.members[index].angle*Math.PI/180;
   const c=Math.cos(beta),s=Math.sin(beta),sin=Math.sin(theta),cos=Math.cos(theta);
   const pts=[];
   for(const x of [-a,a]) for(const y of [-a,a]) for(const z of [-u,u])
@@ -30,7 +31,7 @@ function nodeProjection(m){
   const hull=chain(pts).concat(chain(pts.reverse()));
   const r=a*Math.SQRT2,h=r*sin+u*cos,k=a*sin+u*cos;
   const model=m.area_model||'rektangel';
-  const face=model==='romb'?(m.areas.romb.area?[[0,h],[r,0],[0,-h],[-r,0]]:[]):
+  const face=model==='romb'?(m.projections[index].areas.romb.area?[[0,h],[r,0],[0,-h],[-r,0]]:[]):
     model==='rektangel'?[[-a,k],[a,k],[a,-k],[-a,-k]]:hull;
   return {hull,face,model,s,c,sin,cos};
 }
@@ -52,7 +53,7 @@ function nodeDetail(parent,m,id,projection,axis,add){
   const label=(x,y,text,fill='#30485b')=>shape('text',{x,y,fill,'text-anchor':'middle','font-size':13},text);
   const zone='#ffd595', rim='#bd5a00',blue='#1162be',red='#d83623';
   if(projection&&!upper){
-    const {hull,face,model,cos}=nodeProjection(m);
+    const {hull,face,model,cos}=nodeProjection(m,id-v.n_p-1);
     const dy=(m.bottom-m.cover-v.u/2)*cos;
     const scale=Math.min(...hull.concat(face,[[0,dy]]).map(([x,y])=>Math.min(147/Math.abs(x),108/Math.abs(y))));
     function polygon(ps,fill,stroke,dash){
@@ -64,9 +65,13 @@ function nodeDetail(parent,m,id,projection,axis,add){
     shape('circle',{cx:160,cy:112-dy*scale,r:4,fill:red});
     label(160,245,'Vy längs N'+(id-v.n_p)+'–N'+id+' · '+areaNames[model]);
     parent.append(svg);
-    const area=m.numbers?.A_2;
+    const areaOf=pts=>Math.abs(pts.reduce((sum,[x,y],i)=>{
+      const [a,b]=pts[(i+1)%pts.length];
+      return sum+x*b-y*a;
+    },0))/2;
+    const area=areaOf(face);
     add(parent,'p','',area?'Vald yta: '+num(area,0)+' mm²':'Yta ej beräknad');
-    if(m.areas?.sexhorning)add(parent,'p','','Hela blocket: '+num(m.areas.sexhorning.area,0)+' mm²');
+    if(model!=='sexhorning')add(parent,'p','','Hela blocket: '+num(areaOf(hull),0)+' mm²');
     add(parent,'p','',m.four?areaTips[model]:'Rektangulär projektion vid pålnoden.');
   }else if(upper){
     const size=axis==='x'?v.b_x/2:m.wall?m.numbers.b_eff:m.by/(m.four?2:1);
@@ -101,7 +106,8 @@ function nodeDetail(parent,m,id,projection,axis,add){
         const cy=y(b.c+b.phi/2+j*(b.phi+b.s_v)),r=b.phi*scale/2;
         if(axis===key) box(4,cy-r,312,2*r,'#607689','#4b6175');
         else for(let i=0;i<b.n;i++){
-          const cx=160+(i-(b.n-1)/2)*b.s*scale;
+          const shift=m.individual?m.offsets[id-v.n_p-1]['d'+axis]:0;
+          const cx=160+((i-(b.n-1)/2)*b.s-shift)*scale;
           shape('circle',{cx,cy,r,fill:'#344d60'});
         }
       }

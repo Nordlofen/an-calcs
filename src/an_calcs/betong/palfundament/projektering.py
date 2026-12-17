@@ -1,4 +1,4 @@
-"""Två- och fyrpålsfundament med symmetrisk geometri och individuella pållaster."""
+"""Två- och fyrpålsfundament med föreskriven felslagning och individuella pållaster."""
 
 import math
 
@@ -61,7 +61,12 @@ GRUPPER = {
         ("N_SLS", "Pelare SLS", None, "kN"),
     ],
     "Felslagning": [
+        ("felslagning", "Felslagning", "symmetrisk",
+         {"ingen": "Ingen", "symmetrisk": "Symmetrisk", "individuell": "Individuell"}),
         ("delta", "Utåt per påle i x-led", 0, "mm"),
+        *[(f"d{axis}_{i}", f"P{i} · Δ{axis}", 0, "mm")
+          for i in range(1, 5) for axis in "xy"],
+        ("tolerans", "Toleransradie", 0, "mm"),
     ],
     "Armering": [
         ("lika", "Samma i X och Y", "ja", {"ja": "Ja", "nej": "Nej"}),
@@ -145,7 +150,11 @@ def _indata(px):
         hidden.update(("phi_h", "n_k"))
     if v["lika_laster"] == "nej":
         hidden.update(("R_Ed", "R_SLS"))
+    if v["felslagning"] != "symmetrisk":
+        hidden.add("delta")
     for i in range(1, 5):
+        if i > v["n_p"] or v["felslagning"] != "individuell":
+            hidden.update((f"dx_{i}", f"dy_{i}"))
         if i > v["n_p"] or v["lika_laster"] == "ja":
             hidden.update((f"R_Ed_{i}", f"R_SLS_{i}"))
     hidden.update(k for k in ("N_Ed", "N_SLS") if v[k] is None)
@@ -170,9 +179,13 @@ def _indata(px):
                 if not isinstance(x, str) or x not in unit:
                     raise ValueError(f"{label}: ogiltigt val.")
                 continue
+            if k.startswith(("dx_", "dy_")):
+                if type(x) not in (int, float) or not -1e6 <= x <= 1e6:
+                    raise ValueError(f"{label}: ange en förskjutning i mm.")
+                continue
             if type(x) not in (int, float) or not 0 <= x <= 1e6:
                 raise ValueError(f"{label}: ange ett tal mellan 0 och 1 000 000.")
-            if not x and not k.startswith("R_SLS") and k not in ("steg", "delta", "N_SLS", "s_v", "s_v_y", "n_k"):
+            if not x and not k.startswith("R_SLS") and k not in ("steg", "delta", "tolerans", "N_SLS", "s_v", "s_v_y", "n_k"):
                 raise ValueError(f"{label} måste vara positivt.")
             if k == "n_k":
                 if x != int(x) or x > 10:
@@ -226,6 +239,7 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     c/c avser projekterade centrum. delta flyttar båda pålar utåt i x-led
     efter höjdvalet, utan att flytta fundamentkant eller övre noder.
     Korgens diameter phi_k lyfter dragbandet från påltoppen (korg="nej" utan korg).
+    felslagning="individuell": dx_1, dy_1 osv i mm från teoretiska pållägen.
     lika_laster="nej": R_Ed_1, R_SLS_1 osv. N_Ed ersätter endast anliggningslasten.
     Lokal nodjämvikt styr, största ändbehov per band och lastfall.
     Kontrollens u är ett separat antaget nodmått, inte stånggruppens höjd.
@@ -267,6 +281,17 @@ def _plan(v):
         raise ValueError("Felslagningen når eller passerar fundamentets långsida.")
     if not 0 < v["alpha_target"] < 90:
         raise ValueError("Målvinkeln måste ligga mellan 0° och 90°.")
+    if v["felslagning"] == "individuell":
+        positions = []
+        for i, (x, y) in enumerate(_nominella(v), 1):
+            x += v[f"dx_{i}"]
+            y += v[f"dy_{i}"]
+            if abs(x) >= (length-a)/2 or abs(y) >= (width-a)/2:
+                raise ValueError(f"P{i}: påle eller platta når fundamentkanten.")
+            for j, (px, py) in enumerate(positions, 1):
+                if max(abs(x-px), abs(y-py)) < a:
+                    raise ValueError(f"P{j} och P{i}: pålar eller plattor överlappar.")
+            positions.append((x, y))
     return steel, spacing, a, length, width, by
 
 
@@ -328,6 +353,8 @@ def _tvapal(v, forhandsvisa):
     )
     if v["n_p"] == 4:
         return _vaggrader(geometry, models)
+    geometry.update(angle=alpha_min, angle_max=max(p["alpha"] for p in angles))
+    geometry["angle_check"]["ok"] = all(_nodvinkel(p["alpha"])["ok"] for p in angles)
     stavkrafter(geometry, models)
     uls = loads["uls"]
     diagonal = geometry["members"][uls["diagonal"]]
@@ -337,7 +364,7 @@ def _tvapal(v, forhandsvisa):
     strip = min(width, v["n"]*v["s"])
     check = {k: v[k] for k in ("a_0", "t", "u", "b_x", "typ", "phi", "n",
                                 "lager", "s", "s_v", "betong", "stal", "d_g", "w_max")}
-    check.update(h=h, c=c, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=angles[0]["theta"],
+    check.update(h=h, c=c, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=diagonal["angle"],
                  theta_min=alpha_min, R_Ed=max(uls["piles"]), N_Ed=uls["total"],
                  C_Ed=-diagonal["uls"], C_h=tie["uls"], T_Ed=tie["uls"], T_SLS=tie["sls"])
     if strip < v["n"]*v["s"]:
@@ -358,17 +385,23 @@ def _vaggrader(m, models):
     v = m["values"]
     nodes, angles = {}, []
     # Lokal ordning: övre vänster/höger, undre vänster/höger.
-    for sign, ids in ((-1, (1, 2, 5, 6)), (1, (4, 3, 8, 7))):
+    for row, ids in enumerate(((1, 2, 5, 6), (4, 3, 8, 7))):
+        geom = models["uls"][row]["geometri"]
         for i, j in enumerate(ids, 1):
-            x, _, z = m["nodes"][f"N{i}"]
-            nodes[f"N{j}"] = [x, sign*m["actual_cc"]/2, z]
+            x, y, z = geom["nodes"][f"N{i}"]
+            nodes[f"N{j}"] = [x, y + (row-0.5)*m["actual_cc"], z]
     for i, j, source in ((1, 5, 0), (2, 6, 1), (3, 7, 1), (4, 8, 0)):
         k = j+1 if j % 2 else j-1
-        pair = m["angles"][source]
+        geom = models["uls"][int(i > 2)]["geometri"]
+        pair = dict(theta=geom["strut_horizontal_angles"][("alpha13", "alpha24")[source]],
+                    alpha=geom["angles"][("a34", "a43")[source]])
         angles.append(dict(pair, strut=f"{i}{j}", joint=f"{i}{j}{k}", axis="x",
                            ok=_nodvinkel(pair["alpha"])["ok"]))
     m.update(four=True, wall=True, nodes=dict(sorted(nodes.items())),
              angles=angles, angle_max=max(p["alpha"] for p in angles))
+    m["angle"] = min(p["alpha"] for p in angles)
+    m["angle_check"] = _nodvinkel(m["angle"])
+    m["angle_check"]["ok"] = all(p["ok"] for p in angles)
     stavkrafter(m, models)
     kontrollera(m, stalnivaer(v))
     return {"modell": m, "per_fackverk": models["uls"][0], "fackverk": models}
@@ -453,8 +486,13 @@ def foresla_antal(px):
     Kontrollerar inte nodkapacitet, minimiarmering eller förankring. Ändrar inte px.
     """
     if isinstance(px, dict) and px.get("n_p") == 4:
-        return forslag(projektera_fyrapal(px)["modell"], MAX_STANGER)
+        model = projektera_fyrapal(px)["modell"]
+        if model.get("transverse"):
+            raise ValueError(model["transverse"])
+        return forslag(model, MAX_STANGER)
     initial = projektera_tvapal(px, forhandsvisa=True)["modell"]
+    if initial.get("transverse"):
+        raise ValueError(initial["transverse"])
     v, minimum = initial["values"], initial["free"]
     if v["s"] - v["phi"] < minimum:
         raise ValueError(f"Öka c/c till minst {v['phi'] + minimum:g} mm för fritt avstånd i sidled.")

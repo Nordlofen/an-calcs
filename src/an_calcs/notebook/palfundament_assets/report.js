@@ -12,7 +12,7 @@ function mathExpression(expr,values={}){
   for(const token of expr.match(/[\p{L}]+(?:_[\p{L}\d,]+)?′?|\d+(?:[ \u00a0]\d{3})*(?:,\d+)?|\S/gu)){
     if(Object.hasOwn(values,token)&&typeof values[token]==='number'){
       const x=values[token];
-      row.append(mathNode('mn',num(x,Math.abs(x)<.1?9:4)+(/^(?:β$|[αθ]_(target|\d+)$)/.test(token)?'°':'')));
+      row.append(mathNode('mn',num(x,Math.abs(x)<.1?9:4)+(/^(?:β$|[αθγ]_(target|\d+)$)/.test(token)?'°':'')));
     }else if(/^\d/.test(token)){
       row.append(mathNode('mn',token));
     }else if(token.includes('_')){
@@ -32,6 +32,18 @@ function resultNumber(value,unit,id){
   return value.toLocaleString('sv-SE',{minimumFractionDigits:digits,maximumFractionDigits:digits});
 }
 
+// Governing angle in each band direction: least margin to either limit.
+function criticalAngles(state){
+  const {minimum,maximum}=state.angle_check;
+  const margin=p=>Math.min(p.alpha-minimum,maximum-p.alpha);
+  const pairs=new Map();
+  for(const p of state.angles){
+    const key=p.axis||'x';
+    if(!pairs.has(key)||margin(p)<margin(pairs.get(key)))pairs.set(key,p);
+  }
+  return [...pairs.values()];
+}
+
 function calculationRows(state){
   const {values:v,spacing:p,numbers:q,check}=state;
   const {uls,sls}=state.loads;
@@ -49,7 +61,7 @@ function calculationRows(state){
   let group, suffix='';
   function row(id,name,symbol,rhs,value,unit,source,substitution){
     const formula=rhs?[symbol+' = ',rhs]:symbol;
-    const result=value==null?'–':id==='rho_eff'?resultNumber(value*100,'%')+' %':id==='angle'?state.angle_label:resultNumber(value,unit,id)+(unit?' '+unit:'');
+    const result=value==null?'–':id==='rho_eff'?resultNumber(value*100,'%')+' %':id==='angle'&&!state.individual?state.angle_label:resultNumber(value,unit,id)+(unit?' '+unit:'');
     rows.push({group,id:id+suffix,name,formula,substitution,rhs,result,source,vals});
     vals[symbol]=value;
   }
@@ -58,6 +70,41 @@ function calculationRows(state){
   const reaction=(load,key)=>key+(v.lika_laster==='ja'?'':','+load.governing);
   const R=reaction(uls,'R_Ed'), S=reaction(sls,'R_SLS');
   const slope=load=>'θ_'+state.angles.find(p=>p.strut[0]===String(load.governing)).strut;
+  const diag=state.angles.find(p=>+p.strut[0]===uls.diagonal+1);
+  function individualGeometry(){
+    if(state.four)row('sf','Avstånd mellan armeringsremsor','s_f','s_p',v.cc,'mm','Projekterat läge');
+    const l='l_'+diag.strut;
+    row('diag','Diagonallängd',l,null,state.members[uls.diagonal].length,'mm',diagonal,'Avstånd mellan noder');
+    row('slope','Lutning mot horisontalplanet','θ_'+diag.strut,['arcsin(',frac('z',l),')'],diag.theta,'°',diagonal);
+    for(const p of criticalAngles(state)){
+      const [i,j,k]=p.joint;
+      row(state.four?p.joint:'angle','Vinkel mot dragband '+(p.axis||'x').toUpperCase(),'α_'+p.joint,
+        null,p.alpha,'°','Minsta marginal till '+state.angle_range,'N'+i+'–N'+j+'–N'+k+' · skalärprodukt');
+    }
+  }
+  function individualTie(axis,key){
+    const load=state.loads[key],member=state.members[load[axis]];
+    const node=member[key+'_node'],i=+node[1]-v.n_p;
+    const pairs=state.angles.filter(p=>+p.joint[0]===i);
+    const p=pairs.find(p=>(p.axis||'x')===axis);
+    const R=reaction({governing:i},key==='uls'?'R_Ed':'R_SLS');
+    const cosine=p=>'cos(α_'+p.joint+')';
+    let factor=cosine(p),den='sin(θ_'+p.strut+')';
+    if(pairs.length===2){
+      // In an oblique basis the two projections are coupled by cos(gamma).
+      const other=pairs.find(o=>o!==p);
+      const dir=j=>state.nodes['N'+j].map((x,k)=>x-state.nodes[node][k]);
+      const a=dir(p.joint[2]),b=dir(other.joint[2]);
+      const g='γ_'+node[1];
+      vals[g]=Math.atan2(Math.abs(a[0]*b[1]-a[1]*b[0]),a[0]*b[0]+a[1]*b[1])*180/Math.PI;
+      factor='('+factor+' − '+cosine(other)+' · cos('+g+'))';
+      den=[den+' · ',pow('sin('+g+')','2')];
+    }
+    const label=key.toUpperCase(),sls=key==='sls',suffix=state.four?axis:'';
+    row((sls?'Ts':'T')+suffix,'Dragkraft '+axis.toUpperCase()+' ('+label+')',
+        state.four?(sls?'T_SLS,':'T_')+axis:sls?'T_SLS':'T_Ed',frac(R+' · '+factor,den),
+        member[key],'kN',memberName(load[axis])+' · P'+i+(pairs.length===2?' · γ mellan banden':''));
+  }
   function forces(){
     group='Fackverkskrafter';
     for(const pair of state.angles){
@@ -76,7 +123,7 @@ function calculationRows(state){
         manual?'Föreskriven anliggningslast':'Summa pålreaktioner',manual?'Indata':undefined);
     }
     if(state.wall)row('N_rad','Vägglast per fackverk (ULS)','N_rad',frac('N_Ed','2'),check.N_rad,'kN','Antagen lika anliggning');
-    row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac(R,'sin('+slope(uls)+')'),check.C_Ed,'kN',diagonal+' · Lokal nodjämvikt');
+    row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac(reaction({governing:uls.diagonal+1},'R_Ed'),'sin(θ_'+diag.strut+')'),check.C_Ed,'kN',diagonal+' · Lokal nodjämvikt');
   }
   group='Pålavstånd';
   if(state.steel){
@@ -121,28 +168,36 @@ function calculationRows(state){
     }else row('h','Fundamenthöjd','h',null,state.h,'mm','Indata','Eget mått');
     row('d','Djup till dragband','d','h − y_s',state.d,'mm','Från överkant');
     row('z','Fackverkshöjd','z','d − a_c',state.z,'mm','Mellan nodnivåerna');
-    row('sf','Pålavstånd efter felslagning','s_f','s_p + 2 · Δ',state.actual_cc,'mm','I både x- och y-led');
-    row('rx','Projektion i x-led','r_x',offset('s_f','b_x'),state.actual_cc/2-v.b_x/4,'mm','Diagonal N1–N5');
-    if(!state.wall) row('ry','Projektion i y-led','r_y',offset('s_f','b_y'),state.actual_cc/2-v.b_y/4,'mm','Diagonal N1–N5');
-    row('diag','Diagonallängd','l_15',root([pow('r_x','2'),state.wall?[]:[' + ',pow('r_y','2')],' + ',pow('z','2')]),state.members[0].length,'mm','Lika för alla fyra');
-    row('slope','Lutning mot horisontalplanet','θ_15',['arcsin(',frac('z','l_15'),')'],state.angles[0].theta,'°','Lika för alla fyra');
-    for(const pair of state.angles.slice(0,axes.length)){
-      row(pair.joint,'Vinkel mot dragband i '+pair.axis+'-led','α_'+pair.joint,
-        ['arccos(',frac('r_'+pair.axis,'l_15'),')'],pair.alpha,'°','N5 · Symmetri');
+    if(state.individual)individualGeometry();
+    else{
+      row('sf','Pålavstånd efter felslagning','s_f','s_p + 2 · Δ',state.actual_cc,'mm','I både x- och y-led');
+      row('rx','Projektion i x-led','r_x',offset('s_f','b_x'),state.actual_cc/2-v.b_x/4,'mm','Diagonal N1–N5');
+      if(!state.wall) row('ry','Projektion i y-led','r_y',offset('s_f','b_y'),state.actual_cc/2-v.b_y/4,'mm','Diagonal N1–N5');
+      row('diag','Diagonallängd','l_15',root([pow('r_x','2'),state.wall?[]:[' + ',pow('r_y','2')],' + ',pow('z','2')]),state.members[0].length,'mm','Lika för alla fyra');
+      row('slope','Lutning mot horisontalplanet','θ_15',['arcsin(',frac('z','l_15'),')'],state.angles[0].theta,'°','Lika för alla fyra');
+      for(const pair of state.angles.slice(0,axes.length)){
+        row(pair.joint,'Vinkel mot dragband i '+pair.axis+'-led','α_'+pair.joint,
+          ['arccos(',frac('r_'+pair.axis,'l_15'),')'],pair.alpha,'°','N5 · Symmetri');
+      }
     }
     forces();
     for(const axis of axes){
       const cosAlpha=load=>'cos(α_'+state.angles.find(p=>p.axis===axis&&p.joint[0]===String(load.governing)).joint+')';
       const tie=load=>memberName(load[axis])+' · P'+load.governing;
-      row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,'C_Ed · '+cosAlpha(uls),state.members[uls[axis]].uls,'kN',tie(uls));
+      if(state.individual)individualTie(axis,'uls');
+      else row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,'C_Ed · '+cosAlpha(uls),state.members[uls[axis]].uls,'kN',tie(uls));
       row('Ch'+axis,'Tryckkraft i '+axis+'-led (ULS)','C_'+axis,'T_'+axis,-state.members[uls['upper_'+axis]].uls,'kN',memberName(uls['upper_'+axis])+' · Antaget lika dragband');
-      row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac(S+' · '+cosAlpha(sls),'sin('+slope(sls)+')'),state.members[sls[axis]].sls,'kN',tie(sls));
+      if(state.individual)individualTie(axis,'sls');
+      else row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac(S+' · '+cosAlpha(sls),'sin('+slope(sls)+')'),state.members[sls[axis]].sls,'kN',tie(sls));
     }
     material();
     group='Undre nod ('+check.nodtyp+') · N5–N8';
-    if(!state.wall) row('beta','Planvinkel mot X','β',['arctan(',frac('r_y','r_x'),')'],q.beta,'°','N1–N5');
+    if(!state.wall&&state.individual)row('beta','Planvinkel mot X','β',null,q.beta,'°',diagonal,'Från nodkoordinater');
+    else if(!state.wall) row('beta','Planvinkel mot X','β',['arctan(',frac('r_y','r_x'),')'],q.beta,'°','N1–N5');
     row('u','Nodhöjd','u',null,v.u,'mm','Från påltopp','Valt mått');
-    calc('theta_min','Minsta vinkel mot dragband','α_min',state.wall?'α_156':'min(α_156; α_158)','°','N5 · Symmetri');
+    if(state.individual)calc('theta_min','Minsta vinkel mot dragband','α_min',null,'°','Alla pålnoder',
+      'α'+state.angles.find(p=>p.alpha===state.angle).joint);
+    else calc('theta_min','Minsta vinkel mot dragband','α_min',state.wall?'α_156':'min(α_156; α_158)','°','N5 · Symmetri');
     if(state.wall) calc('k_i','Nodfaktor CCT','k_i',null,'','EC2 (6.61)','En riktning');
     else calc('k_i','Nodfaktor CTT','k_i',null,'','EC2 (6.62)','Två riktningar');
     calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)',q.k_0>1?'Alla α ≥ 55°':'Minst en α < 55°');
@@ -151,7 +206,7 @@ function calculationRows(state){
     for(const [key,item] of Object.entries(state.areas)){
       if(item.area==null) continue;
       const factor={romb:[' / ',root('2')],rektangel:[],sexhorning:[' · (cos(β) + sin(β))']}[key];
-      row('area_'+key,areaNames[key],'A_'+key,[pow('a_0','2'),' · sin(θ_15) + a_0 · u · cos(θ_15)',...factor],
+      row('area_'+key,areaNames[key],'A_'+key,[pow('a_0','2'),' · sin(θ_'+diag.strut+') + a_0 · u · cos(θ_'+diag.strut+')',...factor],
         item.area,'mm²',areaTips[key]);
     }
     if(q.A_2!=null){
@@ -199,19 +254,24 @@ function calculationRows(state){
   }else row('h','Fundamenthöjd','h',null,state.h,'mm','Indata','Eget mått');
   row('d','Effektiv höjd','d','h − y_s',state.d,'mm','Till dragbandets tyngdpunkt');
   row('z','Fackverkshöjd','z','d − a_c',state.z,'mm','Mellan nodnivåerna');
-  row('sf','Pålavstånd efter felslagning','s_f','s_p + 2 · Δx',state.actual_cc,'mm','Symmetriskt utåt');
-  const [left,right]=state.angles;
-  row('slope','Trycksträvans lutning mot horisontalplanet','θ_13',
-    ['arctan(',frac('z',[frac('s_f','2'),' − ',frac('b_x','4')]),')'],left.theta,'°','Sträva N1–N3');
-  row('slope24','Lutning mot horisontalplanet','θ_24','θ_13',right.theta,'°','Sträva N2–N4, symmetri');
-  row('angle','Vinkel mellan trycksträva och dragband','α_134','θ_13',left.alpha,'°',
-    'N3. Rekommenderat: '+state.angle_range);
-  row('angle243','Vinkel mellan trycksträva och dragband','α_243','θ_24',right.alpha,'°',
-    'N4. Rekommenderat: '+state.angle_range);
+  if(state.individual)individualGeometry();
+  else{
+    row('sf','Pålavstånd efter felslagning','s_f','s_p + 2 · Δx',state.actual_cc,'mm','Symmetriskt utåt');
+    const [left,right]=state.angles;
+    row('slope','Trycksträvans lutning mot horisontalplanet','θ_13',
+      ['arctan(',frac('z',[frac('s_f','2'),' − ',frac('b_x','4')]),')'],left.theta,'°','Sträva N1–N3');
+    row('slope24','Lutning mot horisontalplanet','θ_24','θ_13',right.theta,'°','Sträva N2–N4, symmetri');
+    row('angle','Vinkel mellan trycksträva och dragband','α_134','θ_13',left.alpha,'°',
+      'N3. Rekommenderat: '+state.angle_range);
+    row('angle243','Vinkel mellan trycksträva och dragband','α_243','θ_24',right.alpha,'°',
+      'N4. Rekommenderat: '+state.angle_range);
+  }
   forces();
-  row('T','Dragkraft (ULS)','T_Ed',frac(R,'tan('+slope(uls)+')'),check.T_Ed,'kN','N3–N4 · P'+uls.governing);
+  if(state.individual)individualTie('x','uls');
+  else row('T','Dragkraft (ULS)','T_Ed',frac(R,'tan('+slope(uls)+')'),check.T_Ed,'kN','N3–N4 · P'+uls.governing);
   row('Ch','Horisontell tryckkraft (ULS)','C_h','T_Ed',check.C_h,'kN','N1–N2 · Antaget lika dragband');
-  row('Ts','Dragkraft (SLS)','T_SLS',frac(S,'tan('+slope(sls)+')'),check.T_SLS,'kN','N3–N4 · P'+sls.governing);
+  if(state.individual)individualTie('x','sls');
+  else row('Ts','Dragkraft (SLS)','T_SLS',frac(S,'tan('+slope(sls)+')'),check.T_SLS,'kN','N3–N4 · P'+sls.governing);
   group='Armeringsavstånd';
   spacing(v,state,'B');
   if(!q) return rows;
@@ -227,7 +287,7 @@ function calculationRows(state){
   }
   material();
   group='Undre nod (CCT)';
-  calc('a_2','Nodmått vinkelrätt mot diagonalen','a_2','a_0 · sin(θ_13) + u · cos(θ_13)','mm','EC2 figur 6.27');
+  calc('a_2','Nodmått vinkelrätt mot diagonalen','a_2','a_0 · sin(θ_'+diag.strut+') + u · cos(θ_'+diag.strut+')','mm','EC2 figur 6.27');
   calc('A_2','Diagonalens tryckyta','A_2','a_0 · a_2','mm²','Vid pålnoden');
   calc('theta_min','Minsta vinkel mot dragband','α_min','min(α_134; α_243)','°','N3 och N4');
   calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)','αₘᵢₙ = '+num(q.theta_min,q.theta_min<55&&q.theta_min>=54.995?10:2)+(q.k_0>1?'° ≥ 55°':'° < 55°'));
@@ -294,7 +354,7 @@ function reportChecks(state){
     }
     const status=ok?'Uppfyller':'Uppfyller inte';
     const comparison=a+(ok?' ≤ ':' > ')+b+' '+unit;
-    if(v.lika_laster==='nej'){
+    if(v.lika_laster==='nej'||state.individual){
       const {uls,sls}=state.loads;
       const axis=ref.endsWith('y')?'y':'x';
       const load=ref.startsWith('w_k')?sls:uls;
@@ -306,10 +366,11 @@ function reportChecks(state){
         key='M'+index;
         const member=state.members[index];
         name+=' · '+member.start+'–'+member.end;
-        if(member.uls_ends)name+=' (P'+load.governing+')';
+        if(member.uls_ends)name+=' (P'+(+member[load===uls?'uls_node':'sls_node'][1]-v.n_p)+')';
       }
     }
-    checks.push({ref,key,name,expr,a,b,unit,ok,eta,percent,status,comparison});
+    const review=state.transverse&&eta!=null;
+    checks.push({ref,key,name,expr,a,b,unit,ok:review?null:ok,eta,percent,status:review?'Endast jämförelse':status,comparison});
   }
   if(q&&!state.four){
     const definitions=[
@@ -364,7 +425,7 @@ function reportChecks(state){
       band('c_sida','Täckskikt sidor','TB ≤ TB_sida',v.c_sida,b.side_cover,'mm');
     }
     append('cc_min','dim:cc','Pålavstånd, råd','s_min ≤ c/c',spacing.minimum,v.cc,'mm',spacing.ok);
-    for(const pair of state.angles.slice(0,state.wall?1:2)){
+    for(const pair of criticalAngles(state)){
       const {minimum,maximum}=limits;
       const comparison=pair.ok?minimum+'° ≤ '+pair.angleLabel+' ≤ '+maximum+'°':
         pair.angleLabel+(pair.alpha<minimum?' < '+minimum:' > '+maximum)+'°';
@@ -379,6 +440,13 @@ function reportChecks(state){
   append('c_sida','M3','Täckskikt sidor','TB ≤ TB_sida',v.c_sida,state.side_cover,'mm',state.side_cover>=v.c_sida);
   append('cc_min','dim:cc','Pålavstånd, råd','s_min ≤ c/c',spacing.minimum,v.cc,'mm',spacing.ok);
   const {minimum,maximum,ok}=limits;
+  if(state.individual){
+    const [p]=criticalAngles(state);
+    checks.push({ref:'angle',key:'joint:'+p.joint,name:'Vinkel mot dragband vid N'+p.joint[1],
+      expr:minimum+'° ≤ α_'+p.joint+' ≤ '+maximum+'°',a:p.angleLabel.slice(0,-1),b:minimum+'–'+maximum,unit:'°',
+      ok,percent:'',status:ok?'Inom intervallet':'Utanför intervallet',comparison:p.angleLabel+' · '+state.angle_range});
+    return checks;
+  }
   const comparison=state.angle<minimum?state.angle_label+' < '+minimum+'°':state.angle>maximum?
     state.angle_label+' > '+maximum+'°':minimum+'° ≤ '+state.angle_label+' ≤ '+maximum+'°';
   checks.push({ref:'angle',key:'dim:angle',name:'Vinkel mellan trycksträva och dragband (N3, N4)',
@@ -391,7 +459,7 @@ function checkSummary(checks){
   if(checks.some(c=>c.ok===null)) return checks.some(c=>c.ok===false)?'Uppfyller inte · Ofullständig':'Ej verifierad';
   const worst=checks.reduce((a,b)=>b.eta>a.eta?b:a);
   const ok=checks.every(c=>c.ok);
-  if(worst.key.startsWith('joint:')) return 'α₁₅₆ = '+checks[0].a+'°'+(checks[1]?' · α₁₅₈ = '+checks[1].a+'°':'')+' · '+(ok?'Inom intervallet':'Utanför intervallet');
+  if(worst.key.startsWith('joint:')) return checks.map(c=>'α'+[...c.key.slice(6)].map(d=>'₀₁₂₃₄₅₆₇₈₉'[d]).join('')+' = '+c.a+'°').join(' · ')+' · '+(ok?'Inom intervallet':'Utanför intervallet');
   if(worst.ref==='angle') return 'α₁₃₄ = α₂₄₃ = '+worst.a+'° · '+worst.status;
   if(worst.ref==='cc_min') return worst.b+(ok?' ≥ ':' < ')+worst.a+' mm';
   const prefix=checks.length>1?'Max ':'';

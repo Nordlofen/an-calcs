@@ -49,6 +49,14 @@
 .apf summary::-webkit-details-marker{display:none}
 .apf details:not([open]) summary svg{transform:rotate(-90deg)}
 .apf details[open] summary{background:#dfedf5}
+.apf .offsets,.apf .offsets>div{display:grid;grid-template-columns:40px 1fr 1fr 66px;gap:6px;align-items:center;text-align:right}
+.apf .offsets{padding:8px 0;font-size:12px}
+.apf .offsets>div{grid-column:1/-1}
+.apf .offsets>div:hover{background:var(--soft)}
+.apf .offsets input{min-width:0;width:100%;text-align:right;padding:6px;appearance:textfield}
+.apf .offsets output{font-variant-numeric:tabular-nums;color:var(--teal)}
+.apf .offsets output.bad{color:#ae2614;font-weight:650}
+.apf .ruler-bar select{width:auto;max-width:84px;font-size:13px;padding:4px}
 .apf .fields{padding:10px 6px}
 .apf .field,.apf .stats div{display:grid;grid-template-columns:minmax(0,1fr) 52px 38%;align-items:center;gap:5px;min-height:39px;font-size:13px}
 .apf .math{font:italic 16px/1.35 "Cambria Math","Times New Roman",serif;white-space:nowrap}
@@ -64,7 +72,7 @@
 .apf .hint{text-decoration:underline dotted #80939f;text-underline-offset:3px;cursor:help}
 .apf .cell{display:flex;align-items:center;gap:6px;min-width:0}
 .apf .apf-fixed,.apf .stats b{text-align:right;font-weight:600}
-.apf .cell :is(input,select){padding:5px 8px;background:white;border:1px solid #b8c6d0;border-radius:4px;width:100%;height:31px}
+.apf .offsets input,.apf .cell :is(input,select){padding:5px 8px;background:white;border:1px solid #b8c6d0;border-radius:4px;width:100%;height:31px}
 .apf .cell input{text-align:right;appearance:textfield;font-variant-numeric:tabular-nums}
 .apf .cell input::-webkit-inner-spin-button{appearance:none}
 .apf .cell span{flex:0 0 24px;color:var(--muted);font-size:12px}
@@ -238,7 +246,7 @@
   .apf .bar .projection{position:absolute;right:4px;top:calc(100% + 6px);z-index:2;margin:0}
   .apf .projection button{padding:4px 6px;font-size:11px}
   .apf .bar:has(+.ruler-bar:not([hidden])) .projection{top:calc(100% + 50px)}
-  .apf .ruler-bar{font-size:12px;gap:4px;height:44px;padding:2px 6px}
+  .apf .ruler-bar{flex-wrap:wrap;font-size:12px;gap:4px;min-height:44px;padding:2px 6px}
   .apf .ruler-bar span{line-height:1.1;max-height:40px;overflow:auto}
   .apf .bar .icon{width:27px}
   .apf .legend{gap:6px;font-size:10px;left:6px;top:15px}

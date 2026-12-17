@@ -165,11 +165,29 @@ underkant till dragbandets tyngdpunkt. Höjden avrundas uppåt (förval
 50 mm, 0 stänger av avrundning). Felslagning `delta` är en symmetrisk
 förskjutning utåt per påle efter höjdvalet. Faktisk vinkel och krafter
 räknas om med slutlig geometri. Pålpositioner anges från fundamentcentrum.
+Välj **Felslagning**: Ingen, Symmetrisk (standard) eller Individuell.
+I individuellt läge kan du dra en påle i **Plan** eller ange signerade mått:
+`fund.uppdatera(felslagning="individuell", dx_1=-40, dy_1=30, tolerans=100)`.
+Δr är avståndet till projekterat centrum. Toleransen är en egen radie i mm,
+inte ett normkrav. Noll stänger av cirkeln. **Nollställ felslagning** tar
+bort alla förskjutningar.
+
+Vid individuell felslagning ligger fundament, övre noder och armeringsremsor
+kvar i projekterade lägen. Dragbanden i fackverket följer pålnoderna.
+Överföringen mellan dessa och armeringsremsorna verifieras inte. Vid två
+pålar eller fyrpålsvägg behålls vertikal jämvikt och den horisontella
+komponenten projiceras på bandet. Om tvärkraft återstår visas endast
+jämförelsevärden och inga armeringsförslag. För fyrpålsfundament med pelare
+löses de två bandkrafterna gemensamt per pålnod, även vid sneda band.
+
 Snittvyerna är ortogonala projektioner. Armeringsböjar visas schematiskt.
 Dra med nedtryckt mushjul för att panorera, rulla för att zooma.
 **Mät** (linjalen) mäter mellan två klick i mm. I plan och snitt visas
 projektionen i vyns plan, i 3D det rumsliga avståndet. **Snäpp** söker
 även innanför betongen, t.ex. noder, kanter och raka stångaxlar.
+När **Nodzoner** eller **Projicerad yta** visas kan du snäppa till
+hörn, kanter och centrum. Välj **Area** och peka på en yta för geometrisk
+area i mm², oberoende av vy. Detta ändrar inte verksam tryckarea.
 Tab och Skift+Tab växlar träff när pekaren ligger kvar. Esc rensar,
 ytterligare Esc avslutar. Mått är tillfälliga och sparas inte i projektet.
 Växla mellan ortogonal projektion och perspektiv i 3D. Plan och snitt
@@ -200,7 +218,8 @@ Diagonalens kraft bestäms ur lokal nodjämvikt vid respektive påle.
 Största lokala ändbehovet styr varje dragband, separat i ULS och SLS.
 Övre horisontella strävor antas ha samma kraftbelopp som motsvarande band.
 Kontroller och beräkningar redovisar bara styrande fall per kontrolltyp och
-riktning. Både kapacitet och geometri är lika inom respektive riktning.
+riktning. Styrande diagonal väljs efter tryckspänning med vald areamodell.
+Minsta vinkel mot dragband i hela modellen används för gemensam nodgräns.
 Under **Stavkrafter** jämförs med en global minsta kvadratlösning där
 övre nodreaktioner är fria i tre riktningar i stället för övre strävor.
 Rang och residualnorm avser enbart detta system (båda delsystemen ihop för
@@ -255,7 +274,7 @@ Med en 270 mm påle och 250 mm kantmått blir bredden 770 mm. Avmarkera
 Auto för B och ange 800 mm så blir kantmåtten 265 mm. I Python:
 `fund.uppdatera(B=800)`, återställ med `fund.uppdatera(B=None)`.
 Egna L och B ersätter motsvarande kantmått. Egen h ersätter målvinkel
-och höjdavrundning. Pålar och överbyggnad är fortfarande centrerade.
+och höjdavrundning. Teoretiska pållägen och överbyggnad är fortfarande centrerade.
 
 **Föreslå antal järn** söker minsta antal per lager (2–100) för dragbandets
 ULS och SLS, med vald diameter, c/c och lagerantal. Fritt avstånd och
@@ -320,8 +339,8 @@ fund
 har tjocklek `b_x` och löper längs hela B i Y. Två plana fackverk i X
 beräknas var för sig med reaktionerna för P1/P2 respektive P4/P3.
 Anliggningen antas ta halva vägglasten per rad.
-Övre noder ligger vid x = ±bₓ/4 i respektive pålrads plan även efter
-felslagning. Höjden beräknas som för två pålar. Armering anges per dragband.
+Övre noder ligger vid x = ±bₓ/4 i respektive pålrads plan vid symmetrisk
+felslagning. I individuellt läge ligger övre noder kvar vid y = ±cc/2. Höjden beräknas som för två pålar. Armering anges per dragband.
 
 Undre noder räknas som CCT med rektangulär projektion. För övre CCC-noder
 antas en centrerad tryckremsa per rad med bredd `min(s_f, B − s_f)`,
