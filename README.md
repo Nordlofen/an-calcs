@@ -167,6 +167,11 @@ förskjutning utåt per påle efter höjdvalet. Faktisk vinkel och krafter
 räknas om med slutlig geometri. Pålpositioner anges från fundamentcentrum.
 Snittvyerna är ortogonala projektioner. Armeringsböjar visas schematiskt.
 Dra med nedtryckt mushjul för att panorera, rulla för att zooma.
+**Mät** (linjalen) mäter mellan två klick i mm. I plan och snitt visas
+projektionen i vyns plan, i 3D det rumsliga avståndet. **Snäpp** söker
+även innanför betongen, t.ex. noder, kanter och raka stångaxlar.
+Tab och Skift+Tab växlar träff när pekaren ligger kvar. Esc rensar,
+ytterligare Esc avslutar. Mått är tillfälliga och sparas inte i projektet.
 Växla mellan ortogonal projektion och perspektiv i 3D. Plan och snitt
 är alltid ortogonala. Fackverket blir slankare vid inzoomning i 3D och plan.
 Snitten använder alltid den tunna stilen. När **Nodzoner** visas begränsas

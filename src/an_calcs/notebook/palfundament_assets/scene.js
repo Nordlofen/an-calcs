@@ -1,4 +1,4 @@
-function scene3d(host, highlight, pickNode) {
+function scene3d(host, highlight, pickNode, showDistance) {
   const T = PF, V = (x,y,z) => new T.Vector3(x,y,z);
   const scene = new T.Scene(), ortho = new T.OrthographicCamera(-1,1,1,-1,1,10000000);
   const perspective = new T.PerspectiveCamera();
@@ -19,6 +19,24 @@ function scene3d(host, highlight, pickNode) {
   const red = '#d83623', blue = '#1162be', teal = '#007970';
   let data, v, group, parts, nodes, piles, view='3D', selected='', W, H, layers={}, opacity=.2;
   const ray = new T.Raycaster();
+  let measuring=false, snap=true, anchors=[], segments=[], points=[], cursor=null, alternatives=[];
+  function boxAnchors(geo,center,name,layer){
+    const {width:w,height:h,depth:d}=geo.parameters;
+    const corners=[];
+    for(const x of [-w/2,w/2])for(const y of [-h/2,h/2])for(const z of [-d/2,d/2]){
+      const p=center.clone().add(V(x,y,z));
+      corners.push(p);
+      anchors.push({p,name:name+' · hörn',layer});
+    }
+    for(const [i,p] of corners.entries())for(const bit of [1,2,4]){
+      if(i&bit)continue;
+      segments.push({p,q:corners[i+bit],name:name+' · kant',layer});
+    }
+  }
+  function resetMeasure(){
+    points=[];cursor=null;alternatives=[];
+    showDistance(null,0,'');
+  }
   // Seeded grain gives the opaque pile heads a consistent concrete finish.
   const tile = document.createElement('canvas');
   tile.width=tile.height=256;
@@ -44,6 +62,7 @@ function scene3d(host, highlight, pickNode) {
     group=new T.Group();
     scene.add(group);
     parts=[];
+    anchors=[];segments=[];
     const {length:L,width:B,h,by,bottom,actual_cc:cc,cover}=data;
     const scale=Math.min(L/2300,h/900,B/640);
     const mesh=(geo,mat,p,layer,key)=>{
@@ -57,6 +76,7 @@ function scene3d(host, highlight, pickNode) {
         obj.material.depthWrite=false;
         obj.renderOrder=key.startsWith('N')?4:3;
       }
+      if(geo.type==='BoxGeometry')boxAnchors(geo,p,key==='column'?(v.typ==='vagg'?'Vägg':'Pelare'):key||'Fundament',layer);
       group.add(obj);
       if(key) parts.push(obj);
       return obj;
@@ -75,6 +95,14 @@ function scene3d(host, highlight, pickNode) {
     function rod(p,q,r,color,key='',layer='Armering'){
       const geo=new T.CylinderGeometry(r,r,p.distanceTo(q),key?28:10);
       const obj=mesh(geo,{color,roughness:.48},p.clone().lerp(q,.5),key?'Fackverk':layer,key);
+      const name=key?'Stav '+key.slice(1):layer==='Armering'?'Stångcentrum':layer;
+      const axis={name,layer:obj.userData.layer,object:obj};
+      if(!key)for(const end of [p,q])anchors.push({...axis,p:end});
+      else{
+        const m=data.members[Number(key.slice(1))];
+        axis.name=m.start+'–'+m.end;
+      }
+      segments.push({...axis,p,q});
       obj.quaternion.setFromUnitVectors(V(0,1,0),q.clone().sub(p).normalize());
       return obj;
     }
@@ -93,6 +121,11 @@ function scene3d(host, highlight, pickNode) {
       return {node,key:'P'+(i+1),x,z:-y};
     });
     for (const {key,x,z} of piles){
+      anchors.push({p:V(x,cover,z),name:key});
+      if(v.delta){
+        const [nx,ny]=data.nominal[Number(key.slice(1))-1];
+        anchors.push({p:V(nx,cover,-ny),name:key+' · teoretisk',layer:'Teoretiska'});
+      }
       if(!data.steel){
         box(data.a,cover+.19*L,data.a,x,(cover-.19*L)/2,z,false,key);
         continue;
@@ -110,6 +143,7 @@ function scene3d(host, highlight, pickNode) {
     for (const [k,[x,y,z]] of Object.entries(data.nodes)){
       const p=V(x,z+h-v.t/2,-y);
       nodes[k]=p;
+      anchors.push({p,name:k,layer:'Fackverk'});
       mesh(new T.SphereGeometry(28*scale,24,16),{color:z===0?red:blue},
         p,'Fackverk',k);
     }
@@ -119,6 +153,7 @@ function scene3d(host, highlight, pickNode) {
       const upper=Number(key.slice(1))<=v.n_p;
       const center=upper?p:V(p.x,cover+v.u/2,p.z);
       const geo=new T.BoxGeometry(upper?v.b_x/2:data.a,upper?v.t:v.u,upper?(data.wall?data.numbers.b_eff:by/(data.four?2:1)):data.a);
+      boxAnchors(geo,center,'Nodzon '+key,'Nodzoner');
       const solid=new T.Mesh(geo,new T.MeshBasicMaterial({color:0xff9a22,transparent:true,
         opacity:.42,depthTest:false,depthWrite:false}));
       const outline=new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({
@@ -729,10 +764,99 @@ function scene3d(host, highlight, pickNode) {
       }
     }
     renderer.render(scene,camera);
+    drawOverlay();
+  }
+  function drawOverlay(){
     pen.clearRect(0,0,W,H);
     if(v.delta&&layers.Teoretiska)theoretical();
     if(layers.Yta)projections();
     annotate();
+    if(measuring)drawMeasure();
+  }
+
+  // Plan and sections measure in the drawing plane. In 3D retain the true depth.
+  function measurementPoint(e){
+    const ndc=pointerRay(e);
+    const x=(1+ndc.x)*W/2,y=(1-ndc.y)*H/2;
+    const limit=e.pointerType==='touch'?16:9;
+    const hits=[];
+    function candidate(item,p,d,penalty){
+      if(d>limit)return;
+      const point=p.clone();
+      if(view==='Plan')point.y=0;
+      if(view==='Snitt X')point.z=0;
+      if(view==='Snitt Y')point.x=0;
+      const score=d+penalty+(item.layer==='Betong'?3:0);
+      hits.push({p:point,name:item.name,score});
+    }
+    const visible=a=>(!a.layer||layers[a.layer])&&(!a.object||a.object.visible);
+    if(snap){
+      // Search all visible layers in screen space, independent of concrete depth.
+      for(const a of anchors){
+        if(!visible(a))continue;
+        const [u,w]=project(a.p);
+        candidate(a,a.p,Math.hypot(u-x,w-y),a.layer==='Fackverk'?0:1);
+      }
+      for(const edge of segments){
+        if(!visible(edge))continue;
+        const a=edge.p.clone().project(camera), b=edge.q.clone().project(camera);
+        const dx=(b.x-a.x)*W/2,dy=(a.y-b.y)*H/2;
+        const px=x-(a.x+1)*W/2, py=y-(1-a.y)*H/2;
+        const size=dx*dx+dy*dy;
+        if(size<.01)continue;
+        const t=Math.max(0,Math.min(1,(px*dx+py*dy)/size));
+        const d=Math.hypot(px-t*dx,py-t*dy);
+        if(d>limit)continue;
+        // Interpolate depth AFTER projection, then unproject (also for perspective).
+        const p=a.lerp(b,t).unproject(camera);
+        candidate(edge,p,d,6);
+        if(Math.abs(t-.5)*Math.sqrt(size)<limit){
+          const mid=edge.p.clone().lerp(edge.q,.5),[mx,my]=project(mid);
+          candidate({...edge,name:edge.name+' · mitt'},mid,Math.hypot(mx-x,my-y),2);
+        }
+      }
+    }
+    if(view==='3D'){
+      if(!hits.length){
+        const surfaces=ray.intersectObjects(group.children.filter(o=>o.isMesh&&o.visible&&o.material.opacity>0&&o.userData.layer!=='Fackverk'),false);
+        for(const hit of surfaces){
+          const {layer,key}=hit.object.userData;
+          candidate({name:(layer||key||'Modell')+' · yta',layer},hit.point,0,0);
+        }
+      }
+    }else if(!hits.length)candidate({name:'Fri punkt'},V(ndc.x,ndc.y,0).unproject(camera),0,0);
+    alternatives=[];
+    for(const hit of hits.sort((a,b)=>a.score-b.score)){
+      if(!alternatives.some(other=>other.p.distanceTo(hit.p)<.01))alternatives.push(hit);
+    }
+    return alternatives[0];
+  }
+  function drawMeasure(){
+    const a=points[0], b=points[1]||cursor;
+    const length=a&&b?a.p.distanceTo(b.p):null;
+    const color='#ab4035';
+    pen.save();
+    if(length!=null){
+      const start=project(a.p),end=project(b.p);
+      if(points.length<2)pen.setLineDash([5,4]);
+      line(start,end,color,2);
+      pen.setLineDash([]);
+      const caption=num(length,1)+' mm';
+      const x=Math.min(W-55,Math.max(55,(start[0]+end[0])/2));
+      const y=Math.min(H-14,Math.max(14,(start[1]+end[1])/2-17));
+      label(x,y,caption,color);
+    }
+    for(const point of [a,b]){
+      if(!point)continue;
+      const [x,y]=project(point.p);
+      pen.beginPath();pen.arc(x,y,4,0,Math.PI*2);
+      pen.fillStyle='white';pen.fill();
+      pen.strokeStyle=color;pen.lineWidth=2;pen.stroke();
+    }
+    pen.restore();
+    const names=[a,b].filter(Boolean).map(pt=>pt.name).join(' → ');
+    const count=cursor&&alternatives.length>1?' ('+(alternatives.indexOf(cursor)+1)+'/'+alternatives.length+')':'';
+    showDistance(length,points.length,names+count);
   }
   function pointerRay(e){
     const r=canvas.getBoundingClientRect();
@@ -748,9 +872,23 @@ function scene3d(host, highlight, pickNode) {
       hits.find(h=>h.object.userData.node)||hits[0];
     return obj?.object.userData.node||obj?.object.userData.key||'';
   }
-  canvas.onpointerdown=e=>{down=e.button===0?[e.clientX,e.clientY]:null};
+  canvas.tabIndex=-1;
+  canvas.onpointerdown=e=>{
+    down=e.button===0?[e.clientX,e.clientY]:null;
+    if(measuring){
+      if(e.pointerType==='touch'||e.button!==0)cursor=null;
+      canvas.focus({preventScroll:true});
+    }
+  };
   canvas.onclick=e=>{
     if(!data||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;
+    if(measuring){
+      const point=cursor||measurementPoint(e);
+      if(!point)return;
+      if(points.length===2)points=[];
+      if(!points.length||points[0].p.distanceTo(point.p)>1e-6)points.push(point);
+      cursor=null;draw();return;
+    }
     const key=pick(e);
     if(/^[NP]/.test(key))pickNode(+key.slice(1)+(key[0]==='P'?v.n_p:0));
   };
@@ -771,6 +909,7 @@ function scene3d(host, highlight, pickNode) {
   canvas.addEventListener('pointerdown',startOrbit);
   controls.addEventListener('end',()=>{pivot=null});
   controls.addEventListener('change',()=>{
+    cursor=null;
     if(pivot){
       // Move camera and target together so the pivot stays at its original screen position.
       const shift=pivot.point.clone().sub(pivot.offset.clone().applyQuaternion(camera.quaternion))
@@ -782,23 +921,52 @@ function scene3d(host, highlight, pickNode) {
   });
   canvas.onpointermove=e=>{
     if(!data||e.buttons) return;
+    if(measuring){
+      if(points.length<2){
+        cursor=measurementPoint(e);
+        drawOverlay();
+      }
+      return;
+    }
     const hit=pick(e);
     canvas.style.cursor=/^[NP]/.test(hit)?'pointer':'grab';
     highlight(hit);
   };
-  canvas.onpointerleave=()=>highlight('');
+  canvas.onpointerleave=()=>{
+    if(measuring){cursor=null;draw()}
+    else highlight('');
+  };
   const ro=new ResizeObserver(resize); ro.observe(host);
   return {
+    measure(enabled,magnet){
+      measuring=enabled;snap=magnet;
+      controls.mouseButtons.LEFT=enabled&&view!=='3D'?T.MOUSE.PAN:T.MOUSE.ROTATE;
+      canvas.style.cursor=enabled?'crosshair':'grab';
+      if(!enabled)resetMeasure();
+      cursor=null;draw();
+    },
+    clearMeasure(){resetMeasure();draw()},
+    cycleMeasure(step){
+      if(!cursor||alternatives.length<2)return false;
+      cursor=alternatives[(alternatives.indexOf(cursor)+step+alternatives.length)%alternatives.length];
+      draw();return true;
+    },
     update(next){
+      resetMeasure();
       const first=!data||data.four!==next.four||data.wall!==next.wall;
       if(first){selected='';active=1}
       data=next;v=data.values;
       geometry();fit(first||camera.position.lengthSq()===0);
     },
     node(i){active=i;draw()},
-    show(name){view=name;setCamera();fit()},
+    show(name){
+      if(name!==view)resetMeasure();
+      view=name;
+      controls.mouseButtons.LEFT=measuring&&view!=='3D'?T.MOUSE.PAN:T.MOUSE.ROTATE;
+      setCamera();fit();
+    },
     perspective(enabled){usePerspective=enabled;setCamera();draw()},
-    layers(flags,alpha){layers=flags;opacity=alpha;draw()},
+    layers(flags,alpha){cursor=null;layers=flags;opacity=alpha;draw()},
     highlight(key){if(selected!==key){selected=key;draw()}},
     dispose(){
       canvas.removeEventListener('pointerdown',startOrbit);

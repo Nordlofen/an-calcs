@@ -178,6 +178,41 @@ function mount(el, initial, model){
   tabs(views,['3D','Plan','Snitt X','Snitt Y'],text=>{
     view=text;projection.hidden=view!=='3D';scene?.show(view);
   });
+  const ruler=button(tools,'Mät',()=>setMeasuring(measureBar.hidden),PF.Ruler,true);
+  ruler.setAttribute('aria-pressed','false');
+  ruler.title='Mät mellan två punkter i mm';
+  const measureBar=add(work,'div','ruler-bar');
+  measureBar.hidden=true;
+  const snapLabel=add(measureBar,'label');
+  const snap=add(snapLabel,'input');
+  snap.type='checkbox';snap.checked=true;
+  snapLabel.append('Snäpp');
+  snapLabel.title='Fäst genom betongen. Tab växlar mellan träffar, Skift + Tab går bakåt.';
+  const location=add(measureBar,'span');
+  location.title=snapLabel.title;
+  const measurement=add(measureBar,'output');
+  measurement.setAttribute('aria-label','Uppmätt längd i millimeter');
+  const erase=button(measureBar,'Rensa mått',()=>{scene.clearMeasure();ruler.focus()},PF.Trash2,true);
+  button(measureBar,'Avsluta mätning',()=>{setMeasuring(false);ruler.focus()},PF.X,true);
+  function showDistance(length,count,names){
+    location.textContent=names||(view==='3D'?'Rumsmått':view+' · projicerat');
+    measurement.textContent=length==null?'':num(length,1)+' mm';
+    erase.disabled=!count;
+  }
+  function setMeasuring(enabled){
+    measureBar.hidden=!enabled;
+    ruler.setAttribute('aria-pressed',String(enabled));
+    scene?.measure(enabled,snap.checked);
+  }
+  snap.onchange=()=>scene.measure(true,snap.checked);
+  root.addEventListener('keydown',e=>{
+    if(measureBar.hidden||!work.contains(e.target))return;
+    if(e.key==='Escape'){
+      if(!erase.disabled)scene.clearMeasure();
+      else setMeasuring(false);
+    }else if(e.key!=='Tab'||!scene.cycleMeasure(e.shiftKey?-1:1))return;
+    e.preventDefault();e.stopPropagation();
+  });
   button(tools,'Återställ vy',()=>scene?.show(view),PF.Scan,true);
   button(tools,'Helskärm',()=>document.fullscreenElement?document.exitFullscreen():root.requestFullscreen(),PF.Maximize,true);
   const area=add(work,'div','area');
@@ -309,7 +344,7 @@ function mount(el, initial, model){
       row.classList.toggle('mark',!!key&&row.dataset.key===key);
   }
   try{
-    scene=scene3d(host,highlight,selectNode);
+    scene=scene3d(host,highlight,selectNode,showDistance);
     layers();
   }catch(err){
     add(host,'div','message','3D-vyn kräver WebGL 2.');
@@ -716,7 +751,9 @@ function mount(el, initial, model){
     for(const k of Object.keys(automatic)){
       if(automatic[k].checked) fields[k].value=next.error?'':Number(autoValue(next,k).toFixed(4));
     }
+    ruler.disabled=!scene||!!next.error;
     if(next.error){
+      setMeasuring(false);
       detail.hidden=true;area.classList.remove('split');
       if(model) save.disabled=jsonExport.disabled=exporter.disabled=true;
       message.hidden=false;message.textContent=next.error;

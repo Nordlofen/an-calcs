@@ -91,6 +91,14 @@
 .apf .projection button{padding:4px 9px;color:var(--muted);font-size:12px}
 .apf .projection button[aria-pressed=true]{background:white;color:var(--teal);box-shadow:0 1px 3px #142c4026}
 .apf .icon{width:32px;height:32px;padding:0}
+.apf .bar .icon[aria-pressed=true]{background:var(--teal);color:white}
+.apf .ruler-bar{display:flex;align-items:center;gap:8px;min-height:40px;padding:3px 8px 3px 14px;background:var(--soft);border-bottom:1px solid var(--line);font-size:13px}
+.apf .ruler-bar label{display:flex;align-items:center;gap:5px}
+.apf .ruler-bar input{accent-color:var(--teal)}
+.apf .ruler-bar span{min-width:0;flex:1;overflow-wrap:anywhere;color:var(--muted)}
+.apf .ruler-bar output{color:#a63b31;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.apf .ruler-bar .icon{flex:none}
+.apf .host canvas:focus{outline:none}
 .apf .tabs{gap:2px;overflow:auto;scrollbar-width:thin}
 .apf .tabs button{flex:none;border-radius:0;padding:11px 13px 9px;border-bottom:3px solid transparent;font-weight:500}
 .apf .tabs button.active{border-color:var(--teal);color:var(--teal);font-weight:650}
@@ -229,6 +237,10 @@
 @container(max-width:540px){
   .apf .bar .projection{position:absolute;right:4px;top:calc(100% + 6px);z-index:2;margin:0}
   .apf .projection button{padding:4px 6px;font-size:11px}
+  .apf .bar:has(+.ruler-bar:not([hidden])) .projection{top:calc(100% + 50px)}
+  .apf .ruler-bar{font-size:12px;gap:4px;height:44px;padding:2px 6px}
+  .apf .ruler-bar span{line-height:1.1;max-height:40px;overflow:auto}
+  .apf .bar .icon{width:27px}
   .apf .legend{gap:6px;font-size:10px;left:6px;top:15px}
   .apf .legend span:before{width:12px;height:3px}
 }

@@ -570,6 +570,29 @@ class TestProjektering(unittest.TestCase):
             self.assertIn("anslutande platta", output.inner_text())
             self.assertIn("1 400", " ".join(page.locator("[data-id=C] td").nth(2).text_content().split()))
             self.assertIn("2 300", " ".join(page.locator("[data-id=sigma_0] td").nth(2).text_content().split()))
+            page.get_by_role("button", name="Plan", exact=True).click()
+            page.get_by_role("button", name="Mät", exact=True).click()
+            canvas = page.locator(".host canvas").first
+            canvas.scroll_into_view_if_needed()
+            size = canvas.bounding_box()
+            # Orthogonal plan: the cap is fitted with the same scale along both axes.
+            w, h = size["width"], size["height"]
+            scale = min(w*.79/four.result["length"], min(h*.72, h-132)/four.result["width"])
+            start = dict(x=w/2-750*scale, y=h/2+750*scale)
+            canvas.hover(position=start)
+            reading = page.locator(".ruler-bar")
+            self.assertIn("N5", reading.inner_text())
+            page.keyboard.press("Tab")
+            self.assertNotIn("N5 (1/", reading.inner_text())
+            page.keyboard.press("Shift+Tab")
+            canvas.click(position=start)
+            canvas.click(position=dict(x=w/2+750*scale, y=start["y"]))
+            self.assertEqual("".join(reading.locator("output").inner_text().split()), "1500mm")
+            page.keyboard.press("Escape")
+            self.assertTrue(reading.is_visible())
+            self.assertEqual(reading.locator("output").text_content(), "")
+            page.keyboard.press("Escape")
+            self.assertFalse(reading.is_visible())
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):

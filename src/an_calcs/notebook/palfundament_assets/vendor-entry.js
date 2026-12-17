@@ -6,4 +6,4 @@ export { WebGLRenderer, Scene, OrthographicCamera, PerspectiveCamera, Vector3, C
   SRGBColorSpace, RepeatWrapping } from "three";
 export { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 export { createElement, FolderOpen, Save, Download, Maximize, Minimize, Scan,
-  PanelLeft, RotateCcw, ChevronDown, Triangle, TriangleAlert, FileDown, Copy, Pencil, Trash2 } from "lucide";
+  PanelLeft, Ruler, X, RotateCcw, ChevronDown, Triangle, TriangleAlert, FileDown, Copy, Pencil, Trash2 } from "lucide";
