@@ -70,7 +70,7 @@ _STIL = """
 
 
 _KORT = {
-    "theta": "Lutning mot horisontalplan", "theta_min": "Minsta vinkel mot dragband",
+    "theta": "Lutning mot horisontalplan", "theta_min": "Minsta vinkel mellan trycksträva och dragband",
     "C_Ed": "Diagonalens tryckkraft",
     "T_SLS": "Dragkraft SLS", "n": "Stänger per lager", "lager": "Antal lager",
     "s": "Horisontellt centrumavstånd", "s_v": "Vertikalt fritt avstånd", "d": "Effektiv höjd",

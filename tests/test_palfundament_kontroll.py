@@ -144,7 +144,7 @@ class TestKontroll(unittest.TestCase):
                              "Tryck under vägg (CCC)" if val["typ"] == "vagg" else "Tryck under pelare (CCC)"]
                 namn += ["Dragband ULS", "Stångdiameter", "Sprickbredd SLS"]
                 if nod != "CCC":
-                    namn.append("Minsta nodvinkel, råd")
+                    namn.append("Minsta vinkel mellan trycksträva och dragband")
                 self.assertEqual([r[0] for r in cb.details["slutresultat"]["table"]["rows"]], namn)
                 for rad in namn:
                     self.assertIn(rad, cb.html_sr)

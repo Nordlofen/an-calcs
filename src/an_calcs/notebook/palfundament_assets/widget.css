@@ -78,7 +78,8 @@
 .apf input.bad{color:#aa260f;border-color:#bc3a26;background:#fff2ef}
 .apf .stats{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
 .apf .stats strong{font-size:15px;display:block;margin-bottom:5px}
-.apf .stats div{min-height:33px;border-bottom:1px solid #edf1f3}
+.apf .stats div{min-height:33px;border-bottom:1px solid #edf1f3;grid-template-columns:minmax(0,1fr) 32px minmax(68px,auto);padding:4px 0}
+.apf .output tr[data-key="dim:angle"] td:first-child{max-width:225px;white-space:normal}
 .apf .stats b{font-size:14px;color:var(--teal);font-variant-numeric:tabular-nums}
 .apf .stats .below{color:#ae5200}
 .apf .stats .bad{color:#ae2614}

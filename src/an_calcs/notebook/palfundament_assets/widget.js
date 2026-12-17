@@ -418,7 +418,7 @@ function mount(el, initial, model){
     if(section.open){
       const stats=add(content,'div','stats');
       add(stats,'strong','','Beräknade mått');
-      for(const [k,text] of Object.entries({kant_x:'Till gavel',kant_y:'Till långsida',d:'Effektiv höjd',z:'Fackverkshöjd',angle:'Nodvinkel'})){
+      for(const [k,text] of Object.entries({kant_x:'Till gavel',kant_y:'Till långsida',d:'Effektiv höjd',z:'Fackverkshöjd',angle:'Vinkel mellan trycksträva och dragband'})){
         const line=add(stats,'div','',text);
         notation(add(line,'span'),({kant_x:'e_x',kant_y:'e_y',angle:'α'})[k]||k);
         linked(line,'dim:'+k);
@@ -546,11 +546,11 @@ function mount(el, initial, model){
       if(v.lager>1) gap('Fritt mellan lager','a_min ≤ a_v',free,v.s_v,'a_v');
       gap('Täckskikt sidor','TB ≤ TB_sida',v.c_sida,state.side_cover,'c_sida');
       gap('Pålavstånd, råd','s_min ≤ c/c',spacing.minimum,v.cc,'cc_min','dim:cc');
-      rows.push(['Nodvinkel N3 och N4, råd',limits.minimum+'° ≤ α ≤ '+limits.maximum+'°',
+      rows.push(['Vinkel mellan trycksträva och dragband (N3, N4)',limits.minimum+'° ≤ α ≤ '+limits.maximum+'°',
         state.angle_label.slice(0,-1),limits.minimum+'–'+limits.maximum,'°','',angleStatus]);
       refs.push('angle');keys.push('dim:angle');
       rows.forEach((r,i)=>{r.ref=refs[i]});
-      note='P1 och P2 är symmetriska. Pålavståndet är en rekommendation. Minimiarmering, förankring och strävor i fält ingår inte.';
+      note='P1 och P2 är symmetriska. Pålavstånd och vinkelintervall är rekommendationer. Minimiarmering, förankring och strävor i fält ingår inte.';
       if(state.steel) note+=' Hela tryckplattan antas verksam. Rör och platta kontrolleras inte.';
     }
     const tbl=add(output,'table'),head=add(add(tbl,'thead'),'tr');

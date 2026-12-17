@@ -227,7 +227,7 @@ def _indata(px):
     if not 0.8 <= v["alpha_cc"] <= 1 or min(v["gamma_s"], v["gamma_c"]) < 1:
         raise ValueError("Ange 0,8 ≤ αcc ≤ 1 och partialkoefficienter ≥ 1.")
     if v["theta"] > 90 or v.get("theta_min", 0) > 180:
-        raise ValueError("Strävans lutning får vara högst 90° och minsta nodvinkeln högst 180°.")
+        raise ValueError("Strävans lutning får vara högst 90° och vinkeln mot dragbandet högst 180°.")
     if v["t"] / 2 >= v["d"]:
         raise ValueError("Fackverkshöjden z = d − t/2 måste vara positiv.")
     if v["n"] < 2 or v["s"] <= v["phi"]:
@@ -321,7 +321,7 @@ def _oversikt(slut, v):
         angle = v["theta_min"]
         limits = _nodvinkel(angle)
         low, high = limits["minimum"], limits["maximum"]
-        name = "Minsta nodvinkel, råd"
+        name = "Minsta vinkel mellan trycksträva och dragband"
         status = data["status_vinkel"]
         digits = 10 if not limits["ok"] and round(angle, 2) in (low, high) else 2
         text = f"{angle:.{digits}f}".rstrip("0").rstrip(".").replace(".", ",")
@@ -329,7 +329,7 @@ def _oversikt(slut, v):
         latex_rader.append([
             r"\text{" + name + "}",
             r"\theta_{\min} = " + text.replace(",", "{,}") + r"^\circ",
-            rf"{low}^\circ\!-\!{high}^\circ",
+            rf"\text{{Råd: }}{low}^\circ\!-\!{high}^\circ",
             rf"\text{{{status}}}" if limits["ok"] else rf"\textbf{{{status}}}",
         ])
     noter = [
@@ -618,6 +618,7 @@ def Palfundament_kontroll(px):
             "Kvadratisk påltopp och lokal projektion enligt principen i figur 6.27, utan breddökning. "
             "Motivera nodtyp och effektiv area i 3D. Nodfaktor enligt (6.60)–(6.62). "
             "Endast undre nod med dragband får 10 % höjning om alla lokala vinklar är minst 55°. "
+            "Intervallet 45–70° är en rekommendation. Här jämförs endast den minsta vinkeln mot dragband. "
             "Nodhöjden u anges separat. Fackverkshöjden mäts till dragbandets tyngdpunkt. "
             "Strävorna kontrolleras inte i fält. "
             + ("Övre nod: jämnt tryck mot båda ytorna. Hela bredden i y-led antas verksam."
