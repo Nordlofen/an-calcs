@@ -238,7 +238,7 @@ function projectDrawing(m,meta,iso){
       shape('path',{d:['M',left-wing,step,'V',top,'H',right+wing,'V',step,'H',right,'V',base,'H',left,'V',step,'Z'].join(' '),
         fill:'#f1f6f7',stroke:navy,'stroke-width':.4});
       for(const g of m.mesh){
-        const col=g.extra?red:gray,Y=y(g.y);
+        const col=g.extra?red:'#455f7080',Y=y(g.y);
         if(g.axis===axis)line(x(-g.end),Y,x(g.end),Y,col,pen(g.phi,cut,.7,.85));
         else for(let j=0;j<g.n;j++)dot(x((j-(g.n-1)/2)*g.step),Y,Math.max(.32,g.phi/2/cut),col);
       }
@@ -369,7 +369,7 @@ function projectDrawing(m,meta,iso){
       'Ø'+num(g.phi)+' c/c '+num(g.step)]);
     if(mesh.length===1)mesh.push(['Förstärkning','Ej föreskriven']);
     pairs(199,mesh);
-    if(v.extra_ok!=='nej')txt(310,218,'Extra stänger centrerade kring P1, utbredning principiell.',2.8,gray);
+    if(v.extra_ok!=='nej')txt(310,218,'Förstärkningen har samma utbredning som basnätet.',2.8,gray);
     txt(310,226,'Principskiss · dimensionering utförs separat i FEM-Design.',2.7,gray);
   }else{
     const dr=Math.max(...m.offsets.map(d=>d.dr));

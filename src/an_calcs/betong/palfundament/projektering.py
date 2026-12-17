@@ -278,7 +278,7 @@ def rita_faltpale(px):
     h, cover, slab = v["h"], v["h_ing"], v["t_bot"]
     if h <= slab + cover:
         raise ValueError("Kontrollera totalhöjd, plattjocklek och ingjutning.")
-    # ÖK-nätet fortsätter ut i plattan. Extra stänger visas centrerade under nätet.
+    # Båda ÖK-lagren täcker samma visade del av plattan, med egen delning.
     wing = min(length, width)*.14
     top = h-v["c_ok"]
     mesh = []
@@ -287,9 +287,8 @@ def rita_faltpale(px):
         step = v["s_extra" if extra else "s_nat"]
         for axis in axes:
             run, span = (length, width) if axis == "x" else (width, length)
-            margin = v["c_sida"] if extra else -wing
-            extent = (span-phi)/2-margin
-            end = run/2-margin
+            extent = (span-phi)/2+wing
+            end = run/2+wing
             if min(end, extent) <= 0 or step < phi or 2*extent >= MAX_STANGER*step:
                 raise ValueError("Kontrollera mått, diameter och c/c för ÖK-armeringen.")
             n = math.floor(2*extent/step)+1

@@ -412,8 +412,9 @@ bottenstång i X respektive Y. Auto (`None`) följer max c/c `s_k` per riktning.
 Manuellt antal (2–100) ersätter max c/c i den riktningen. X ligger underst.
 `n_k` anger fortfarande antalet nivåer för liggande sammanhållning.
 Under **Bottenplatta** anges basnät och eventuell centrerad förstärkning
-(`extra_ok="nej"`, `"x"`, `"y"` eller `"ja"` för båda). ÖK visas principiellt
-i 3D och snitt, medan planen visar korgen utan nätet.
+(`extra_ok="nej"`, `"x"`, `"y"` eller `"ja"` för båda). Förstärkningen har samma
+utbredning som basnätet men egen diameter och delning. I 3D och snitt tonas
+bara basnätet ned. Förstärkningen visas i rött. Planen visar korgen utan nätet.
 
 ### Fyrpålsfundament: geometri, krafter och lokala kontroller
 

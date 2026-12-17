@@ -15,6 +15,25 @@ from an_calcs.notebook import Palfundament
 
 
 class TestProjektering(unittest.TestCase):
+    def test_faltpale_natens_utbredning(self):
+        f = Palfundament(n_p=1, L=1000, B=800)
+        self.addCleanup(f.close)
+        for choice, axes in (("x", "x"), ("y", "y"), ("ja", "xy")):
+            f.uppdatera(extra_ok=choice)
+            mesh = f.result["mesh"]
+            base = {g["axis"]: g for g in mesh if not g["extra"]}
+            extra = [g for g in mesh if g["extra"]]
+            self.assertEqual([g["axis"] for g in extra], list(axes))
+            for g in extra:
+                ref = base[g["axis"]]
+                self.assertEqual((g["end"], g["n"]), (ref["end"], ref["n"]))
+                self.assertLess(g["y"], ref["y"])
+        f.uppdatera(s_extra=150, phi_extra=12)
+        for g in f.result["mesh"][2:]:
+            span = 2*base["y" if g["axis"] == "x" else "x"]["end"]
+            self.assertEqual(g["end"], base[g["axis"]]["end"])
+            self.assertEqual(g["n"], (span-12)//150+1)
+
     def test_faltpale_ritning(self):
         f = Palfundament(n_p=1, paltyp="stal", profil="RR170", sammanhallning="nej")
         self.addCleanup(f.close)

@@ -200,7 +200,8 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
         for(let i=0;i<n;i++){
           const d=(i-(n-1)/2)*step;
           const at=t=>axis==='x'?V(t,y,d):V(d,y,t);
-          rod(at(-end),at(end),phi/2,extra?'#b53526':'#536779','',extra?'Förstärkning':'Basnät');
+          const bar=rod(at(-end),at(end),phi/2,extra?'#b53526':'#536779','',extra?'Förstärkning':'Basnät');
+          if(!extra)Object.assign(bar.material,{transparent:true,opacity:.20,depthWrite:false});
         }
       }
     }else{
