@@ -1,3 +1,19 @@
+function num(value, decimals=1){
+  return value.toLocaleString('sv-SE',{maximumFractionDigits:decimals});
+}
+
+function reportState(next){
+  const limits=next.angle_check;
+  const formatAngle=x=>{
+    const rounded=Number(x.toFixed(2));
+    const precision=x!==rounded&&[limits.minimum,55,limits.maximum].includes(rounded)?10:2;
+    return num(x,precision)+'°';
+  };
+  const angles=next.angles.map(pair=>({...pair,ok:pair.ok??(pair.alpha>=limits.minimum&&pair.alpha<=limits.maximum),slopeLabel:formatAngle(pair.theta),angleLabel:formatAngle(pair.alpha)}));
+  return {...next,angles,angle_range:limits.minimum+'–'+limits.maximum+'°',angle_label:formatAngle(next.angle),
+    max_label:next.angle_max==null?'':formatAngle(next.angle_max)};
+}
+
 // Use the same MathML template for the symbolic and numerical expressions.
 function mathNode(tag,...children){
   const node=document.createElementNS('http://www.w3.org/1998/Math/MathML',tag);

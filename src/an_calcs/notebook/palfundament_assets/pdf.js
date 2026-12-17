@@ -1,0 +1,262 @@
+function foundationTitle(m){
+  return (m.four?'Fyr':'Två')+'pålsfundament med '+(m.values.typ==='vagg'?'vägg':'pelare');
+}
+
+function illustration(m,reinforcement){
+  const host=document.createElement('div');
+  host.style.cssText='position:fixed;left:-2000px;width:1050px;height:780px';
+  document.body.append(host);
+  const scene=scene3d(host,null,null,()=>{});
+  try{
+    if(!reinforcement)return scene.illustration(m,false);
+    const nodes={...m.nodes};
+    m.nominal.forEach(([x,y],i)=>{
+      const key='N'+(m.values.n_p+i+1);
+      nodes[key]=[x,y,nodes[key][2]];
+    });
+    return scene.illustration({...m,nodes},true);
+  }finally{
+    scene.dispose();
+    host.remove();
+  }
+}
+
+async function renderPdf(result,meta,underlag){
+  document.documentElement.lang='sv';
+  document.title=meta.titel+' · '+({projektering:'Projekteringsunderlag',berakning:'Beräkningsunderlag',bada:'Underlag'})[underlag];
+  const m=reportState(result),checks=reportChecks(m);
+  if(underlag!=='berakning')projectDrawing(m,meta,illustration(m,true),checks);
+  if(underlag!=='projektering')calculationReport(m,meta,illustration(m,false),checks);
+  await Promise.all([...document.images].map(img=>img.decode()));
+  await document.fonts.ready;
+}
+
+// Schematic of the governing X band, with the actual connected members.
+function trussSection(m){
+  const n=m.values.n_p;
+  const tie=m.members[m.loads.uls.x];
+  const ends=[tie.start,tie.end].sort((a,b)=>m.nodes[a][0]-m.nodes[b][0]);
+  const top=ends.map(id=>'N'+(+id[1]-n));
+  const force=r=>num(Math.abs(r.uls),1)+' kN';
+  const member=(a,b)=>m.members.find(r=>[r.start,r.end].includes(a)&&[r.start,r.end].includes(b));
+  const [a,b]=ends.map(id=>+id[1]-n-1);
+  const upper=member(...top);
+  const label=(x,y,t,c='#17344a')=>'<text x="'+x+'" y="'+y+'" fill="'+c+'">'+t+'</text>';
+  const red='#b23c2b',blue='#165ca9';
+  return '<svg class="truss" viewBox="0 0 680 195" font-family="Arial" font-size="13" text-anchor="middle" font-weight="600">'+
+    '<path d="M92 37H588V166H92Z" stroke="#7998a8" fill="#eff4f6"/>'+
+    '<path d="M164 131h92v22h-92Zm260 0h92v22h-92ZM295 37h90v36h-90Z" fill="#ffdb9a" stroke="#c47015"/>'+
+    '<g fill="none" stroke-width="3"><path d="M210 142L320 55H360L470 142" stroke="'+red+'"/>'+
+    '<path d="M210 142H470" stroke="'+blue+'"/></g>'+
+    '<path d="M210 194v-38m-5 7 5-7 5 7M470 194v-38m-5 7 5-7 5 7M340 0v34m-5-7 5 7 5-7" fill="none" stroke="#143f54" stroke-width="2"/>'+
+    label(278,54,top[0])+label(404,54,top[1])+label(182,147,ends[0])+label(498,147,ends[1])+
+    label(340,132,force(tie),blue)+label(340,91,force(upper),red)+
+    label(195,89,force(m.members[a]),red)+label(485,89,force(m.members[b]),red)+
+    label(150,185,num(m.loads.uls.piles[a])+' kN')+label(530,185,num(m.loads.uls.piles[b])+' kN')+
+    label(427,22,num(m.loads.uls.total*2/n)+' kN')+
+    label(629,129,'z = '+num(m.z,2))+'</svg>';
+}
+
+function calculationReport(m,meta,iso,checks){
+  const {values:v,loads:{uls,sls},numbers:q,cage}=m;
+  const rows=calculationRows(m),pages=[],refs=new Map();
+  const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const dims=(...values)=>values.map(t=>num(t,3)).join(' × ');
+  const bands=Object.entries(m.bands||{x:v});
+  const bars=b=>b.lager+' × '+b.n+' Ø'+num(b.phi,2)+' c/c '+num(b.s,2)+(b.lager>1?' · fritt '+num(b.s_v,2):'');
+  const model=m.wall?'Två parallella fackverk i X, ett per pålrad.':m.four?'Rumsligt fackverk med dragband i X och Y.':'Plant fackverk med ett dragband i X.';
+  const desc=foundationTitle(m);
+  const outside=m.offsets.filter(d=>d.outside).length;
+  const warnings=[m.transverse,m.node_warning,...bands.map(([,b])=>b.error),outside?'Pålläge utanför tolerans.':''].filter(Boolean);
+  const block=(title,sub='')=>'<h2>'+esc(title)+'<small>'+esc(sub)+'</small></h2>';
+  const note=(title,text,cls='')=>'<div class="note '+cls+'"><strong>'+esc(title)+'</strong> '+esc(text)+'</div>';
+  const facts=pairs=>'<div class="facts">'+pairs.map(([label,value])=>'<div><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('')+'</div>';
+  const table=(headers,body,cls)=>'<table class="'+cls+'"><thead><tr>'+headers.split('|').map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>';
+  const tr=(cells,cls='')=>'<tr class="'+cls+'">'+cells.map(s=>'<td>'+s+'</td>').join('')+'</tr>';
+  const link=i=>'<a href="#p'+i+'">s. '+i+'</a>';
+  function page(title,sub){
+    const sheet=document.createElement('section');
+    sheet.id='p'+(pages.length+1);
+    sheet.className='report';
+    sheet.innerHTML='<header><b>'+esc(meta.titel)+'</b><span>Beräkningsunderlag</span><em>EJ BYGGHANDLING</em></header>'+
+      '<div class="body"><h1>'+esc(title)+'</h1><p class="sub">'+esc(sub)+'</p><div class="contents"></div></div>'+
+      '<footer><b>'+esc([meta.projektnr,meta.projekt].filter(Boolean).join(' · ')||desc)+'</b><span>'+
+      esc([meta.handlaggare,meta.datum,meta.revision&&'Rev. '+meta.revision].filter(Boolean).join(' · '))+
+      '</span><a href="#p1">Översikt</a> &nbsp; / &nbsp; <strong></strong></footer>';
+    document.body.append(sheet);
+    pages.push(sheet);
+    return sheet;
+  }
+  const content=sheet=>sheet.querySelector('.contents');
+  const fits=sheet=>sheet.querySelector('.body').getBoundingClientRect().bottom+9<sheet.querySelector('footer').getBoundingClientRect().top;
+  function fit(sheet){
+    sheet.querySelector('.body').style.zoom=1;
+    sheet.classList.remove('compact');
+    if(fits(sheet))return true;
+    sheet.classList.add('compact');
+    for(const z of [.97,.94,.91,.88]){
+      sheet.querySelector('.body').style.zoom=z;
+      if(fits(sheet))return true;
+    }
+    return false;
+  }
+  function math(expr,vals){
+    return mathNode('math',mathExpression(expr,vals)).outerHTML;
+  }
+  function equation(row){
+    const form=math(row.formula),sub=row.substitution!=null?esc(row.substitution):math(row.rhs,row.vals);
+    const name=esc(row.name),source=esc(row.source||'');
+    return '<tr data-row="'+row.id+'"><td>'+name+'<small>'+source+'</small></td><td>'+form+'</td><td>'+sub+'</td><td>'+esc(row.result)+'</td></tr>';
+  }
+  // MathML fractions do not wrap like text. Give long expressions their own line.
+  function layout(sheet){
+    for(const row of sheet.querySelectorAll('tr[data-row]')){
+      const [,formula,sub]=row.cells;
+      if([formula,sub].some(td=>td.scrollWidth>td.clientWidth+1)){
+        formula.colSpan=2;
+        formula.innerHTML+='<span class="formula">'+sub.innerHTML+'</span>';
+        sub.remove();
+      }
+      for(const math of row.querySelectorAll('math')){
+        const available=math.closest('td').clientWidth-10;
+        if(math.getBoundingClientRect().width>available)
+          math.style.zoom=Math.min(1,available/math.getBoundingClientRect().width);
+      }
+    }
+  }
+  const equations=items=>table('Storhet / referens|Ekvation|Insatta värden|Resultat',items.map(equation).join(''),'eq');
+  // Keep the five main chapters together when possible. Split at row boundaries for
+  // extra layers, unequal loads, long substitutions or additional band directions.
+  function chapter(title,sub,sections){
+    let sheet=page(title,sub);
+    for(const [name,items,before='',after=''] of sections){
+      let left=items.slice(),first=true;
+      do{
+        const part=document.createElement('div');
+        content(sheet).append(part);
+        let count=left.length;
+        function write(){
+          part.innerHTML=block(name+(first?'':' · forts.'))+(first?before:'')+
+            (count?equations(left.slice(0,count)):'')+(count===left.length?after:'');
+          layout(part);
+        }
+        write();
+        if(!fit(sheet)){
+          if(part.previousElementSibling&&part.getBoundingClientRect().height<820){
+            part.remove();
+            sheet=page(title,sub);
+            content(sheet).append(part);
+            write();
+          }
+          while(!fit(sheet)&&count>1){count--;write()}
+          if(!fit(sheet)){
+            part.remove();
+            sheet=page(title,sub);
+            content(sheet).append(part);
+            write();
+            if(!fit(sheet))throw Error('Avsnittet '+name+' ryms inte på A4.');
+          }
+        }
+        for(const row of left.splice(0,count))refs.set(row.id,pages.length);
+        first=false;
+        if(left.length)sheet=page(title,sub);
+      }while(left.length);
+    }
+  }
+  const overview=page(desc,'Sammanfattning  /  '+model);
+  const piles=m.nominal.map(([x,y],i)=>{
+    const d=m.offsets[i],node='N'+(v.n_p+i+1),[X,Y]=m.nodes[node];
+    return tr(['P'+(i+1)+' · '+node,...[x,y,d.dx,d.dy,d.dr,X,Y,uls.piles[i],sls.piles[i]].map(t=>num(t,3))],d.outside?'fail':'');
+  }).join('');
+  const geometry=[['L × B × h',dims(m.length,m.width,m.h)],[v.typ==='vagg'?'Vägg längs Y':'Pelare',dims(v.b_x,m.by)],
+    ['Pålavstånd c/c',num(v.cc,3)],m.steel?['Stålrör '+v.profil,'Ø'+dims(m.spacing.dimension,v.t_p)]:['Betongpåle',dims(m.a,m.a)],
+    m.steel?['Tryckplåt',dims(m.a,m.a,v.t_pl)]:['Pållängd',num(v.pallangd,2)+' m'],['Ingjutning',num(m.cover,2)],['Nodhöjder t / u',num(v.t)+' / '+num(v.u)]];
+  const materials=[['Betong / armering',v.betong+' / '+v.stal],['γC / γS / αcc',[q.gamma_c,q.gamma_s,q.alpha_cc].map(x=>num(x,3)).join(' / ')],
+    ...bands.map(([axis,b])=>['Per band '+axis.toUpperCase(),bars(b)]),
+    ['Korg / sammanhållning',(cage?.offsets.length?cage.offsets.length+' Ø'+v.phi_k:'–')+' / '+(cage?.levels.length?2*cage.levels.length+' Ø'+v.phi_h:'–')],
+    ['TB / ballast',num(v.c_sida,2)+' / '+num(v.d_g,2)],['Sprickbreddsgräns',num(v.w_max,6)]];
+  const inputs='<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>'+
+    block('Pålreaktioner och anliggningslast','X₀, Y₀ teoretiska · X, Y med felslagning')+
+    table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),num(sls.total,3)]),'loads')+
+    '<p>Origo i fundamentets centrum.'+(v.tolerans?' Tolerans: Δr ≤ '+num(v.tolerans,2)+' mm.':'')+
+    (m.wall?' Halva vägglasten per pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.':'')+
+    (m.individual?' Armeringen ligger i projekterade remsor. Lastöverföring vid excentricitet kontrolleras inte.':'')+'</p>';
+  const group=name=>rows.filter(r=>r.group.startsWith(name));
+  chapter('Indata och laster','Längder i mm och krafter i kN om inget annat anges.',[
+    ['Geometri, material och armering',[],inputs],
+    ['Pålavstånd',group('Pålavstånd')],
+    ['Materialvärden',group('Materialegenskaper'),'',
+      note('Avgränsning.', 'Geoteknik, pålkapacitet, minimiarmering, förankring och strävor i fält ingår inte.'+
+      (m.steel?' Hela tryckplåten antas verksam. Rör och plåt kontrolleras inte.':''))]
+  ]);
+  const forceNote=Object.entries(m.loads).map(([key,l])=>{
+    const diff=l.difference!==0?' ΣR − N = '+num(l.difference,3)+' kN. Skillnaden kan avse anslutande platta och modelleras inte separat.':'';
+    const transverse=m.transverse?' Tvärkraft per påle: '+l.transverse.map(t=>num(t,3)).join(' / ')+' kN.':'';
+    return '<p><b>'+key.toUpperCase()+'</b> · Rang '+l.rank+' · Residualnorm '+num(l.residual,4)+' kN'+
+      (l.relative==null?'':' ('+num(100*l.relative,4)+' %)')+'.'+diff+transverse+'</p>';
+  }).join('')+note('Lokal nodjämvikt.', 'Största ändbehov per dragband styr. Krafterna bildar inte nödvändigtvis ett gemensamt jämviktssystem. Residualen gäller minsta kvadratmetoden med fria övre reaktioner, inte anliggningslasten.');
+  const members=m.members.map(r=>tr([r.start+'–'+r.end,r.uls>0?'Dragband':'Trycksträva',num(r.length,2),num(r.uls,2),num(r.sls,2)])).join('');
+  const forces=table('Stav|Typ|Längd [mm]|ULS [kN]|SLS [kN]',members,'compact');
+  chapter('Fackverksmodell och krafter',model+' θ avser horisontalplanet, α avser dragbandet.',[
+    ['Fackverksgeometri',group('Fackverksgeometri'),'',
+      (m.four&&!m.wall)?'':trussSection(m)+'<p>Principfigur · Kraftbelopp i ULS, ej skalenlig.'+(m.four?' Halva vägglasten visas.':'')+'</p>'],
+    ['Krafter per stav',group('Fackverkskrafter'),'',forceNote],
+    ['Dimensionerande stavkrafter · drag positivt',[],forces]
+  ]);
+  const detail=document.createElement('div');
+  detail.className='nodes';
+  const info=document.createElement('div');
+  nodeDetail(detail,m,v.n_p+1+uls.diagonal,true,'x',(parent,tag,cls,t)=>{
+    const el=document.createElement(tag);el.textContent=t;info.append(el);return el;
+  });
+  detail.append(info);
+  const nodals=group('Undre nod'),upper=group('Övre nod');
+  chapter('Tryck i nodzonerna','Lokala kontroller med antagna tryckytor. Hela nodens spänningstillstånd verifieras inte.',[
+    [nodals[0].group,nodals,detail.outerHTML,m.node_warning?note('Nodzon.',m.node_warning,'review'):''],
+    [upper[0].group,upper]
+  ]);
+  for(const [axis,b] of bands){
+    const tag=m.four?' · '+axis.toUpperCase():'';
+    const layers=group(m.four?'Dragband '+axis.toUpperCase()+' ·':'Armeringsavstånd');
+    const steel=group('Dragbandsarmering (ULS)'+tag);
+    const crack=group('Sprickbredd (SLS)'+tag);
+    const alert=b.error?note('Ej beräknad.',b.error,'review'):'';
+    chapter('Dragband och sprickbredd'+tag,'Per dragband: '+bars(b)+' mm. Montagearmering ingår inte i bärande area.',[
+      [layers[0].group,layers],
+      ['Bärarmering · ULS',steel],
+      ['Sprucket böjsnitt · SLS',crack,'',alert]
+    ]);
+  }
+  const main=checks.filter(c=>c.eta!=null||c.ok===null);
+  const other=checks.filter(c=>!main.includes(c));
+  const worst=main.filter(c=>c.ok!==null&&Number.isFinite(c.eta)).sort((a,b)=>b.eta-a.eta)[0];
+  const status=c=>c.ok===false?'fail':c.ok===null?'review':c===worst?'peak':'';
+  const label=c=>c.name+(c.group?.startsWith('Dragband')?' · '+c.group.slice(0,10):'');
+  function checksTable(items){
+    return table('Kontroll|Jämförelse|Utnyttjande|Status|Sida',items.map(c=>{
+      const bar=c.eta!=null?'<i><s style="width:'+Math.min(100,c.eta*100)+'%"></s></i>':'';
+      return tr([esc(label(c)),esc(c.comparison),bar+esc(c.percent||'–'),esc(c.status),link(refs.get(c.ref))],status(c));
+    }).join(''),'checks');
+  }
+  const headline=worst?'<h3>HÖGST UTNYTTJANDE</h3><div class="big '+(worst.ok?'':'exceeded')+'">'+esc(worst.percent)+'</div><b>'+esc(label(worst))+
+    '</b><p class="math">'+esc(worst.comparison)+'</p><a href="#p'+refs.get(worst.ref)+'">Se beräkning på sidan '+refs.get(worst.ref)+' →</a>':
+    '<h3>OFULLSTÄNDIG KONTROLL</h3><p>Se enskilda kontroller nedan.</p>';
+  const hero='<div class="hero"><div>'+headline+'</div><figure><img src="'+iso+'"><figcaption><u></u>Trycksträva <u class="blue"></u>Dragband</figcaption></figure></div>';
+  const failed=checks.filter(c=>c.ok===false).length,incomplete=checks.filter(c=>c.ok===null).length;
+  const message=(failed?failed+' utanför gräns eller råd. ':'')+(incomplete?incomplete+' ej verifierade. ':'')+warnings.join(' ');
+  const caption=note(message?'Att granska.':'Omfattning.',message||'Endast redovisade kontroller ingår. Se modellens avgränsningar på sidan 2.',message?'review':'');
+  const lead=hero+block('Kontroller','Styrande fall per kontrolltyp')+checksTable(main);
+  const summary=content(overview);
+  const extra=block('Mått och vinklar','Pålavstånd och vinkelintervall är rekommendationer')+checksTable(other);
+  summary.innerHTML=lead+extra+caption;
+  if(!fit(overview)){
+    summary.innerHTML=lead+caption;
+    const sheet=page('Mått och vinklar','Pålavstånd och vinkelintervall är rekommendationer.');
+    content(sheet).innerHTML=checksTable(other);
+    summary.insertAdjacentHTML('beforeend','<p>Mått och vinklar: '+link(pages.length)+'</p>');
+  }
+  for(const [index,sheet] of pages.entries()){
+    sheet.querySelector('footer strong').textContent=(index+1)+' av '+pages.length;
+    if(!fit(sheet))throw Error('Sida '+(index+1)+' ryms inte på A4.');
+  }
+}

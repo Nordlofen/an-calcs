@@ -1,0 +1,99 @@
+"""Kontrollera exporterade sidor, data och länkar för alla fyra projekteringsfallen."""
+import importlib.util
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "an-print" / "src")]
+
+from an_calcs.notebook import Palfundament
+
+
+class TestFundamentPdf(unittest.TestCase):
+    def test_skydda_mot_gamla_indata(self):
+        fund = Palfundament()
+        self.addCleanup(fund.close)
+        request = dict(action="pdf", pdf_request="1", underlag="bada", meta={},
+                       inputs=fund.inputs.copy(), titel=fund.titel)
+        with patch.object(fund, "send") as send, patch.object(fund, "_pdf", return_value=b"%PDF") as render:
+            fund._message(None, request, [])
+            send.assert_called_once_with({"pdf_request": "1"}, buffers=[b"%PDF"])
+            fund.uppdatera(b_x=200)
+            fund._message(None, request, [])
+            self.assertIn("ändrats", send.call_args.args[0]["error"])
+            render.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "projektering"):
+            fund._pdf("annat")
+        fund.uppdatera(cc=-1)
+        with self.assertRaises(ValueError):
+            fund._pdf()
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright") and importlib.util.find_spec("pymupdf"),
+                         "PDF-tester kräver notebook-tilläggen.")
+    def test_pdf(self):
+        import pymupdf
+
+        cases = [
+            ("projektering", dict(typ="vagg", korg="nej", n_k=2)),
+            ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
+            ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
+                          b_x=250, cc=800, h=650, L=1600, B=1600, n=6, phi=25, s=100)),
+            ("berakning", dict(n_p=4, lika="nej", n_y=6, phi_y=16, nodarea="romb",
+                               felslagning="individuell", dx_2=30, tolerans=20, N_Ed=2500,
+                               lika_laster="nej", R_Ed_2=1200)),
+        ]
+        for kind, params in cases:
+            with self.subTest(params=params), tempfile.TemporaryDirectory() as td:
+                fund = Palfundament(titel="PF <A>", **params)
+                self.addCleanup(fund.close)
+                path = Path(td)/"test.pdf"
+                try:
+                    fund.exportera_pdf(path, kind, projekt="Hus B", revision="B")
+                except RuntimeError as err:
+                    if "kräver Chrome" in str(err):
+                        self.skipTest(str(err))
+                    raise
+                with pymupdf.open(path) as doc:
+                    pages = list(doc)
+                    start = int(kind != "berakning")
+                    if start:
+                        sheet = pages[0]
+                        self.assertAlmostEqual(sheet.rect.width, 1191, delta=2)
+                        self.assertAlmostEqual(sheet.rect.height, 842, delta=2)
+                        self.assertTrue(sheet.get_images())
+                        drawing = sheet.get_text()
+                        for text in ("Hus B", "PF <A>", "Snitt A", "Snitt B", "Armeringsförteckning"):
+                            self.assertIn(text, drawing)
+                        if params.get("korg") == "nej":
+                            self.assertNotIn("Stående C-byglar", drawing)
+                        if params.get("paltyp") == "stal":
+                            self.assertIn("RR170", drawing)
+                            self.assertIn("350 × 350 × 30", drawing)
+                    if kind == "projektering":
+                        self.assertEqual(len(doc), 1)
+                        continue
+                    report = pages[start:]
+                    self.assertGreaterEqual(len(report), 5)
+                    for i, page in enumerate(report, 1):
+                        self.assertAlmostEqual(page.rect.width, 595, delta=2)
+                        self.assertAlmostEqual(page.rect.height, 842, delta=2)
+                        self.assertIn(f"{i} av {len(report)}", page.get_text())
+                    links = report[0].get_links()
+                    self.assertGreater(len(links), 5)
+                    self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
+                    text = " ".join(" ".join(page.get_text().split()) for page in report)
+                    self.assertNotRegex(text, "undefined|NaN|null")
+                    for key in ("Residualnorm", "Sprickbredd", "Tryck i nodzonerna", "Insatta värden"):
+                        self.assertIn(key, text)
+                    if params.get("nodarea") == "romb":
+                        self.assertIn("Ej beräknad", text)
+                        self.assertIn("Pålläge utanför tolerans", text)
+                        self.assertIn("Dragband och sprickbredd · Y", text)
+                        self.assertIn("anslutande platta", text)
+                    if params.get("paltyp") == "stal":
+                        self.assertIn("83,5 %", text)
+                        self.assertIn("0,167 ≤ 0,200 mm", text)
+                        self.assertNotIn("Dragband Y", text)

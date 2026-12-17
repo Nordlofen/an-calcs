@@ -166,3 +166,51 @@ function projectMenu({root,model,add,button,title,upload,receive}){
     dialog.close();
   }};
 }
+
+function pdfDialog({root,actions,model,add,button,download}){
+  const dialog=add(root,'dialog','project-dialog pdf-dialog');
+  const open=button(actions,'Exportera PDF',()=>dialog.showModal(),PF.FileDown);
+  add(dialog,'strong','','Exportera PDF');
+  const select=add(add(dialog,'label','','Underlag'),'select');
+  const options={bada:'Båda i samma PDF',projektering:'Projekteringsunderlag · A3',berakning:'Beräkningsunderlag · A4'};
+  for(const [key,label] of Object.entries(options)) add(select,'option','',label).value=key;
+  const fields=add(dialog,'div','fields'),inputs={};
+  for(const [key,label] of Object.entries({projekt:'Projekt',projektnr:'Projektnummer',handlaggare:'Handläggare',revision:'Revision'})){
+    const input=add(add(fields,'label','',label),'input');
+    input.maxLength=key==='revision'?10:40;
+    inputs[key]=input;
+  }
+  const status=add(dialog,'output');
+  const buttons=add(dialog,'div','project-actions');
+  const close=button(buttons,'Avbryt',()=>dialog.close());
+  let pending=false,request,filename;
+  dialog.oncancel=e=>{if(request)e.preventDefault()};
+  function disable(busy){
+    pending=busy;
+    open.disabled=submit.disabled=busy||!!request;
+    close.disabled=select.disabled=!!request;
+    for(const field of Object.values(inputs)) field.disabled=!!request;
+  }
+  const submit=button(buttons,'Ladda ner',()=>{
+    const meta=Object.fromEntries(Object.entries(inputs).map(([k,input])=>[k,input.value.trim()]));
+    const underlag=select.value,titel=model.get('titel');
+    filename=titel+'-'+({bada:'Underlag',projektering:'Projekteringsunderlag',berakning:'Beräkningsunderlag'})[underlag];
+    request=crypto.randomUUID();
+    disable(pending);
+    status.className='';status.textContent='Skapar PDF…';
+    model.send({action:'pdf',pdf_request:request,inputs:model.get('inputs'),titel,underlag,meta});
+  },PF.Download);
+  function reply(msg,buffers){
+    if(msg.pdf_request!==request)return;
+    request=null;
+    disable(pending);
+    if(msg.error||!buffers?.length){
+      status.className='warning';status.textContent=msg.error||'Ingen PDF mottogs.';
+      return;
+    }
+    status.textContent='';
+    download(buffers[0],'application/pdf','.pdf',filename);
+    dialog.close();
+  }
+  return {disable,reply};
+}

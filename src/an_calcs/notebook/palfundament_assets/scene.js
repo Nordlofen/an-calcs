@@ -1,3 +1,29 @@
+// Shared centre lines for the interactive model and the dimensioned drawing.
+function reinforcementBars(data){
+  const {length:L,width:B,h,cover,values:v,bottom,actual_cc:cc}=data;
+  const bars=[];
+  const cage=data.cage, bands=data.bands||{x:{...v,c:data.check.c}};
+  const inset=cage?.levels.length?v.phi_h:0;
+  for(const [axis,b] of Object.entries(bands)){
+    const offsets=data.four?[-cc/2,cc/2]:[0];
+    const half=(axis==='x'?L:B)/2;
+    const top=cage?h-v.c_sida:h-.03*(h-(2*(b.center??bottom)-b.c));
+    for(const offset of offsets) for(let j=0;j<b.lager;j++) for(let i=0;i<b.n;i++){
+      const depth=offset+(i-(b.n-1)/2)*b.s, y=b.c+b.phi/2+j*(b.phi+b.s_v);
+      const r=b.phi/2,end=half-v.c_sida-inset-r-j*(b.phi+b.s_v);
+      if(Math.abs(depth)>(axis==='x'?B:L)/2+r) continue;
+      bars.push({axis,depth,y,end,height:top-y,r,layer:'Armering'});
+    }
+  }
+  if(!cage)return bars;
+  const r=v.phi_k/2, base=cover+r;
+  for(const offset of cage.offsets){
+    bars.push({axis:cage.axis,depth:offset,y:base,end:cage.end,height:h-v.c_sida-base,r,layer:'Korg'});
+  }
+
+  return bars;
+}
+
 function scene3d(host, highlight, pickNode, showDistance, movePile) {
   const T = PF, V = (x,y,z) => new T.Vector3(x,y,z);
   const scene = new T.Scene(), ortho = new T.OrthographicCamera(-1,1,1,-1,1,10000000);
@@ -195,26 +221,12 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
         }
       }
     }
-    const cage=data.cage, bands=data.bands||{x:{...v,c:data.check.c}};
-    const inset=cage?.levels.length?v.phi_h:0;
-    for(const [axis,b] of Object.entries(bands)){
-      const offsets=data.four?[-cc/2,cc/2]:[0];
-      const half=(axis==='x'?L:B)/2;
-      const top=cage?h-v.c_sida:h-.03*(h-(2*(b.center??bottom)-b.c));
-      for(const offset of offsets) for(let j=0;j<b.lager;j++) for(let i=0;i<b.n;i++){
-        const depth=offset+(i-(b.n-1)/2)*b.s, y=b.c+b.phi/2+j*(b.phi+b.s_v);
-        const r=b.phi/2,end=half-v.c_sida-inset-r-j*(b.phi+b.s_v);
-        if(Math.abs(depth)>(axis==='x'?B:L)/2+r) continue;
-        const vec=(a,b)=>axis==='x'?V(a,y+b,depth):V(depth,y+b,a);
-        cBar(vec,end,top-y,r,axis,'#52677c','Armering');
-      }
+    for(const {axis,depth,y,end,height,r,layer} of reinforcementBars(data)){
+      const vec=(a,b)=>axis==='x'?V(a,y+b,depth):V(depth,y+b,a);
+      cBar(vec,end,height,r,axis,layer==='Armering'?'#52677c':'#0caa68',layer);
     }
+    const cage=data.cage;
     if(!cage)return;
-    const r=v.phi_k/2, base=cover+r;
-    for(const offset of cage.offsets){
-      const vec=(a,b)=>cage.axis==='x'?V(a,base+b,offset):V(offset,base+b,a);
-      cBar(vec,cage.end,h-v.c_sida-base,r,cage.axis,'#0caa68','Korg');
-    }
     // Två motstående C per nivå. Förskjut en radie åt var sitt håll vid omlottläggningen.
     const half=L/2-cage.edge, rh=v.phi_h/2;
     for(const level of cage.levels)for(const side of [-1,1]){
@@ -1083,6 +1095,23 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
   };
   const ro=new ResizeObserver(resize); ro.observe(host);
   return {
+    illustration(next,reinforcement){
+      data=next;v=data.values;
+      layers={Betong:true,Nodzoner:false,Fackverk:!reinforcement,Armering:reinforcement,Korg:reinforcement,Sammanhållning:reinforcement};
+      opacity=.12;
+      geometry();resize();fit();
+      for(const obj of group.children){
+        const {key,layer}=obj.userData;
+        if(layer==='grid')obj.visible=false;
+        if(key==='column')Object.assign(obj.material,{transparent:true,opacity:.48,depthWrite:false});
+        if(layer==='Armering')obj.material.color.set('#b53526');
+        if(layer==='Sammanhållning')obj.material.color.set('#195790');
+      }
+      camera.zoom=1.18;
+      camera.updateProjectionMatrix();
+      renderer.render(scene,camera);
+      return canvas.toDataURL();
+    },
     measure(enabled,magnet,area=false){
       stopDrag();
       if(areaMode!==area)resetMeasure();

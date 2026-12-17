@@ -58,6 +58,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
     Välj paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30 för stålrör.
     Palfundament("PF01", state_file="Hus A") återställer ett fall. Spara med fund.spara().
+    PDF: fund.exportera_pdf("PF01.pdf", underlag="bada") för A3 och A4 i samma fil.
     Exportera med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
     """
 
@@ -67,6 +68,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     schema = traitlets.Dict().tag(sync=True)
     inputs = traitlets.Dict().tag(sync=True)
     result = traitlets.Dict().tag(sync=True)
+    calculated_inputs = traitlets.Dict().tag(sync=True)
     response = traitlets.Int().tag(sync=True)
     titel = traitlets.Unicode("PF01").tag(sync=True)
     storage = traitlets.Dict(default_value=None, allow_none=True).tag(sync=True)
@@ -111,6 +113,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
                 self.result = dict(geometry, numbers=numbers, figures=figures,
                                    checks=details["slutresultat"]["table"]["rows"])
         # Dolda fält eller två lika felmeddelanden kan ge oförändrat resultat.
+        # Koppla även fel och dolda fält till precis den indata som beräknades.
+        self.calculated_inputs = change["new"].copy()
         self.response += 1
 
     def uppdatera(self, **indata):
@@ -180,6 +184,18 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         """Skriv en fristående resultatvy med låsta indata och interaktiv 3D."""
         Path(fil).write_text(self._html(), encoding="utf-8")
 
+    def _pdf(self, underlag="bada", **meta):
+        from .palfundament_pdf import skapa_pdf
+
+        self._document()
+        return skapa_pdf(self.result, self.titel, underlag, **meta)
+
+    def exportera_pdf(self, fil, underlag="bada", *, projekt="", projektnr="", handlaggare="", revision=""):
+        """Skriv 'projektering' (A3), 'berakning' (A4) eller 'bada' till en PDF."""
+        data = self._pdf(underlag, projekt=projekt, projektnr=projektnr,
+                         handlaggare=handlaggare, revision=revision)
+        Path(fil).write_bytes(data)
+
     def _project_action(self, action, msg):
         key, filename = msg.get("key"), msg.get("state_file")
         if action == "save_choices":
@@ -215,6 +231,16 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     def _message(self, widget, message, buffers):
         if message.get("action") == "html" and self.details is not None:
             self.send({"html": self._html()})
+        elif message.get("action") == "pdf":
+            reply = {"pdf_request": message.get("pdf_request")}
+            try:
+                if message.get("inputs") != self.calculated_inputs or message.get("titel") != self.titel:
+                    raise ValueError("Indata har ändrats. Försök igen när beräkningen är klar.")
+                data = self._pdf(message["underlag"], **message["meta"])
+            except (ImportError, OSError, RuntimeError, ValueError, TypeError, KeyError) as err:
+                self.send(dict(reply, error=str(err)))
+            else:
+                self.send(reply, buffers=[data])
         elif message.get("action") == "foresla":
             try:
                 suggestion = foresla_antal(self.inputs)

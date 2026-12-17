@@ -307,6 +307,24 @@ fund.exportera_html("PF01.html")  # fristående resultatvy, låsta indata
 fund = Palfundament.oppna("PF01.json")
 ```
 
+**Exportera PDF** ger två separata underlag eller båda i samma fil. Ange vid behov
+projekt, projektnummer, handläggare och revision i dialogen. PDF-exporten
+körs i notebookens kernel med lokal Chrome, Edge eller Chromium
+(`python -m playwright install chromium`). Inga externa resurser hämtas.
+
+- **Projekteringsunderlag**: liggande A3 med måttsatt plan, snitt, 3D,
+  material, teoretiska pålkoordinater och principiell armering. Skriv ut i
+  faktisk storlek. Inte en bygghandling eller bockningsspecifikation.
+- **Beräkningsunderlag**: stående A4 med länkad kontrollöversikt, modell,
+  föreskrivna förskjutningar, laster, jämviktsresidualer, nodkontroller,
+  armering och sprickbredd. Samma avgränsningar som i widgeten gäller.
+
+```python
+fund.exportera_pdf("PF01.pdf", projekt="Hus A", projektnr="26001", handlaggare="AN", revision="A")
+fund.exportera_pdf("PF01-A3.pdf", underlag="projektering")
+fund.exportera_pdf("PF01-A4.pdf", underlag="berakning")
+```
+
 **Spara projekt** i Jupyter sparar namngivna fall i en lokal JSON-fil
 relativt kernelns arbetsmapp, precis som i Grundplan men med en separat
 projektfil för pålfundament. **Öppna** väljer ett fall eller importerar

@@ -1,7 +1,3 @@
-function num(value, decimals=1){
-  return value.toLocaleString('sv-SE',{maximumFractionDigits:decimals});
-}
-
 function notation(node,expr){
   node.classList.add('math');
   for(const part of expr.split(/(_[\p{L}\d,]+)/u)){
@@ -44,16 +40,17 @@ function mount(el, initial, model){
     title.value=title.value.trim()||'PF01';
     model.set('titel',title.value);model.save_changes();
   };
-  function download(content,type,ext){
+  function download(content,type,ext,filename=title.value){
     const url=URL.createObjectURL(new Blob([content],{type}));
     const a=add(root,'a');
-    a.download=title.value+ext;a.href=url;a.click();a.remove();
+    a.download=filename+ext;a.href=url;a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),2000);
   }
   const actions=add(header,'div','tools');
   const upload=add(actions,'input');
   upload.hidden=true;upload.type='file';upload.accept='.json';
-  let save,exporter,jsonExport,projects,timer;
+  let save,exporter,jsonExport,projects,timer,submitted;
+  let pdf;
   if(model) {
     button(actions,'Öppna',()=>projects.open(false),PF.FolderOpen);
     save=button(actions,'Spara projekt',()=>projects.open(true),PF.Save);
@@ -61,7 +58,8 @@ function mount(el, initial, model){
       format:'palfundament-1',titel:title.value,inputs:model.get('inputs')
     },null,2),'application/json','.json'),PF.FileDown);
     exporter=button(actions,'Exportera HTML',()=>model.send({action:'html'}),PF.Download);
-    projects=projectMenu({root,model,add,button,title,upload,receive});
+    pdf=pdfDialog({root,actions,model,add,button,download});
+    projects=projectMenu({root,model,add,button,title,upload,receive:loadProject});
   } else button(actions,'Exportera JSON',()=>download(JSON.stringify({
     format:initial.format,titel:title.value,inputs:initial.inputs
   },null,2),'application/json','.json'),PF.Save);
@@ -555,7 +553,7 @@ function mount(el, initial, model){
           for(const key of ['n','phi','lager','s','s_v'])fields[key+'_y'].value=fields[key].value;
         conditions();
         pending(true);
-        timer=setTimeout(send,120);
+        timer=setTimeout(send,choice?0:400);
       };
     }
     if(section.open){
@@ -683,6 +681,7 @@ function mount(el, initial, model){
       preview.replaceChildren();
       suggest.disabled=busy||!!state?.error||!!state?.transverse;
       save.disabled=jsonExport.disabled=exporter.disabled=busy;
+      pdf.disable(busy||!!state?.warning||!!state?.error);
     }
     work.classList.toggle('busy',busy);
   }
@@ -699,7 +698,16 @@ function mount(el, initial, model){
       if(document.activeElement!==f) f.value=values[k]??defaults[k]??'';
     }
   }
+  const sameInputs=(a,b)=>Object.keys(a).every(k=>a[k]===b[k]);
+  aside.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&e.target.type==='number'&&timer){
+      e.preventDefault();e.stopPropagation();
+      clearTimeout(timer);
+      send();
+    }
+  });
   function send(){
+    timer=null;
     const next=inputs();
     for(const [k,val] of Object.entries(next)){
       if(Number.isNaN(val)){
@@ -707,8 +715,12 @@ function mount(el, initial, model){
         else {show({error:'Fyll i '+fields[k].getAttribute('aria-label').toLowerCase()+'.'});return}
       }
     }
+    submitted=next;
+    if(sameInputs(next,model.get('inputs'))){
+      receive();
+      return;
+    }
     model.set('inputs',next);model.save_changes();
-    if(Object.keys(next).every(k=>next[k]===last[k])) show(model.get('result'));
   }
   let last=initial.inputs;
   function table(){
@@ -832,15 +844,10 @@ function mount(el, initial, model){
     message.textContent=next.warning||'';host.style.visibility='';
     if(next.warning&&model) save.disabled=jsonExport.disabled=exporter.disabled=true;
     const {spacing,values:v,angle_check:limits}=next;
-    const formatAngle=x=>{
-      const rounded=Number(x.toFixed(2));
-      const precision=x!==rounded&&[limits.minimum,55,limits.maximum].includes(rounded)?10:2;
-      return num(x,precision)+'°';
-    };
-    const angles=next.angles.map(pair=>({...pair,ok:pair.ok??(pair.alpha>=limits.minimum&&pair.alpha<=limits.maximum),slopeLabel:formatAngle(pair.theta),angleLabel:formatAngle(pair.alpha)}));
-    state={...next,angles,angle_range:limits.minimum+'–'+limits.maximum+'°',angle_label:formatAngle(next.angle)};
+    state=reportState(next);
+    const {angles}=state;
     angleInfo.textContent=(limits.ok?'Inom':'Utanför')+' rekommenderat intervall '+state.angle_range+'.';
-    if(next.individual||next.four&&!next.wall) angleInfo.textContent='Största vinkel: '+formatAngle(next.angle_max)+' · '+angleInfo.textContent;
+    if(next.individual||next.four&&!next.wall) angleInfo.textContent='Största vinkel: '+state.max_label+' · '+angleInfo.textContent;
     angleInfo.classList.toggle('bad',!limits.ok);
     report=calculationRows(state);
     diameter.lastChild.textContent=num(spacing.dimension)+' mm';
@@ -878,14 +885,23 @@ function mount(el, initial, model){
     fields.s_v.classList.toggle('bad',next.values.s_v<(next.free??next.bands.x.free));
     scene?.update(state);layers();showNode();table();
   }
-  function receive(){
+  function loadProject(){
     clearTimeout(timer);
+    timer=submitted=null;
+    receive();
+  }
+  function receive(){
+    // A previous response may arrive while typing or after the next send.
+    const calculated=model.get('calculated_inputs');
+    if(timer||!sameInputs(submitted||model.get('inputs'),calculated))return;
+    submitted=null;
     title.value=model.get('titel');
-    last=model.get('inputs');
+    last=calculated;
     restore(last);
     show(model.get('result'));
   }
-  function custom(msg){
+  function custom(msg,buffers){
+    if(msg.pdf_request) pdf.reply(msg,buffers);
     if(msg.project_request) projects.reply(msg);
     if(msg.html) download(msg.html,'text/html','.html');
     if(msg.suggestion && request && msg.request===request) showSuggestion(msg.suggestion);

@@ -678,6 +678,64 @@ class TestProjektering(unittest.TestCase):
             self.assertEqual("".join(reading.locator("output").inner_text().split()), "90000mm²")
             page.keyboard.press("Escape")
             self.assertEqual(reading.locator("output").text_content(), "")
+            # Keep replies under test control, as the notebook kernel can lag behind typing.
+            wall = Palfundament(n_p=4, typ="vagg", b_x=300)
+            self.addCleanup(wall.close)
+            html = wall._html().replace('mount(document.querySelector("#pf-root"),', 'const data=')
+            html = html.replace(');</script></html>', """;
+              const events={};
+              window.sent=[];
+              const model={get:k=>data[k],set:(k,v)=>data[k]=v,on:(k,v)=>events[k]=v,
+                           send:msg=>window.pdfRequest=msg,
+                           save_changes:()=>sent.push(data.inputs)};
+              window.downloadPdf=()=>events['msg:custom']({pdf_request:pdfRequest.pdf_request},
+                                                         [new TextEncoder().encode('%PDF-test')]);
+              window.reply=(index,result)=>{
+                data.calculated_inputs=sent[index];data.result=result;events['change:response']();
+              };
+              mount(document.querySelector('#pf-root'),data,model);</script></html>""")
+            page.set_content(html)
+            field = page.locator('[name=b_x]')
+            field.evaluate("e=>e.closest('details').open=true")
+            field.fill("2")
+            page.wait_for_timeout(175)
+            field.fill("20")
+            page.wait_for_function("sent.length===1")
+            self.assertEqual(page.evaluate("sent[0].b_x"), 20)
+            wall.uppdatera(b_x=20)
+            field.fill("200")
+            page.evaluate("r=>reply(0,r)", wall.result)
+            self.assertEqual(field.input_value(), "200")
+            page.wait_for_function("sent.length===2")
+            self.assertEqual(page.evaluate("sent[1].b_x"), 200)
+            page.evaluate("r=>reply(0,r)", wall.result)
+            self.assertTrue(page.get_by_role("button", name="Spara projekt").is_disabled())
+            export = page.get_by_role("button", name="Exportera PDF")
+            self.assertTrue(export.is_disabled())
+            wall.uppdatera(b_x=200)
+            page.evaluate("r=>reply(1,r)", wall.result)
+            self.assertIn("±50;", page.locator("aside").inner_text())
+            self.assertTrue(page.get_by_role("button", name="Spara projekt").is_enabled())
+            wall.uppdatera(b_x=20)
+            page.evaluate("r=>reply(0,r)", wall.result)
+            self.assertIn("±50;", page.locator("aside").inner_text())
+            self.assertEqual(field.input_value(), "200")
+            page.set_viewport_size(dict(width=390, height=850))
+            export.click()
+            dialog = page.locator(".pdf-dialog")
+            self.assertTrue(dialog.evaluate("d=>d.scrollWidth<=d.clientWidth"))
+            dialog.locator("select").select_option("berakning")
+            dialog.get_by_label("Revision").fill("C")
+            dialog.get_by_role("button", name="Ladda ner").click()
+            self.assertEqual(page.evaluate("pdfRequest.inputs.b_x"), 200)
+            self.assertEqual(page.evaluate("pdfRequest.meta.revision"), "C")
+            with page.expect_download() as downloaded:
+                page.evaluate("downloadPdf()")
+            self.assertEqual(downloaded.value.suggested_filename, "PF01-Beräkningsunderlag.pdf")
+            self.assertEqual(downloaded.value.path().read_bytes(), b"%PDF-test")
+            field.fill("220")
+            field.press("Enter")
+            self.assertEqual(page.evaluate("sent.map(s=>s.b_x)"), [20, 200, 220])
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
