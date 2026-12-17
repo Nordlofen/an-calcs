@@ -352,11 +352,42 @@ function scene3d(host, highlight) {
     pen.clearRect(0,0,W,H);
     annotate();
   }
-  controls.addEventListener('change',draw);
+  function pointerRay(e){
+    const r=canvas.getBoundingClientRect();
+    const ndc=new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2);
+    ray.setFromCamera(ndc,camera);
+    return ndc;
+  }
+  let pivot=null;
+  function startOrbit(e){
+    pivot=null;
+    if(!group||view!=='3D'||!e.isPrimary||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey) return;
+    const ndc=pointerRay(e);
+    const hits=ray.intersectObjects(group.children.filter(o=>o.isMesh&&o.visible),false);
+    // The truss is drawn on top, and the transparent cap lets us pick the steel inside.
+    const hit=hits.find(h=>h.object.userData.layer==='Fackverk')
+      ??hits.find(h=>h.object.userData.layer!=='Betong')
+      ??hits.find(h=>h.object.material.opacity>0);
+    // On empty space, use the plane through the current orbit target.
+    const point=hit?.point??V(ndc.x,ndc.y,controls.target.clone().project(camera).z).unproject(camera);
+    const offset=point.clone().sub(controls.target).applyQuaternion(camera.quaternion.clone().invert());
+    pivot={point,offset};
+  }
+  canvas.addEventListener('pointerdown',startOrbit);
+  controls.addEventListener('end',()=>{pivot=null});
+  controls.addEventListener('change',()=>{
+    if(pivot){
+      // Move camera and target together so the pivot stays at its original screen position.
+      const shift=pivot.point.clone().sub(pivot.offset.clone().applyQuaternion(camera.quaternion))
+        .sub(controls.target);
+      camera.position.add(shift);
+      controls.target.add(shift);
+    }
+    draw();
+  });
   canvas.onpointermove=e=>{
     if(!data||e.buttons) return;
-    const r=canvas.getBoundingClientRect();
-    ray.setFromCamera(new T.Vector2((e.clientX-r.left)/W*2-1,1-(e.clientY-r.top)/H*2),camera);
+    pointerRay(e);
     const hit=ray.intersectObjects(parts.filter(p=>p.visible),false)[0]?.object.userData.key;
     highlight(hit||'');
   };
@@ -372,6 +403,9 @@ function scene3d(host, highlight) {
     perspective(enabled){usePerspective=enabled;setCamera();draw()},
     layers(flags,alpha){layers=flags;opacity=alpha;draw()},
     highlight(key){if(selected!==key){selected=key;draw()}},
-    dispose(){ro.disconnect();clear();grain.dispose();controls.dispose();renderer.dispose()}
+    dispose(){
+      canvas.removeEventListener('pointerdown',startOrbit);
+      ro.disconnect();clear();grain.dispose();controls.dispose();renderer.dispose();
+    }
   };
 }
