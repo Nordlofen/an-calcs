@@ -19,7 +19,7 @@ h3{font-size:9pt;color:#00786f;margin:0}
 .hero{display:flex;align-items:center;height:61mm;justify-content:space-between}
 .hero>div{width:75mm;padding-left:4mm;border-left:.9mm solid #00786f}
 .hero b{font-size:12pt}.hero a{font-size:9.5pt}
-.math{font:italic 13pt Georgia;margin:2.5mm 0 5mm}
+.math{font:italic 9pt Georgia;margin:2.5mm 0 5mm}
 figure{margin:0;width:99mm;text-align:center}
 figure img{display:block;width:100%;height:55mm;object-fit:contain}
 figcaption{padding:1mm 0}
@@ -41,8 +41,7 @@ s{display:block;background:#007d72;height:100%}
 .eq{font-size:8.9pt}
 .eq td:last-child{font-weight:bold;white-space:normal}
 .eq td:not(:last-child),.eq th:not(:last-child){text-align:left}
-math{font-size:11.2pt;math-style:normal}
-.eq td:nth-child(3) math{font-size:10.4pt}
+math{font-size:9pt;math-style:normal}
 sub{line-height:0}
 
 @page drawing{size:A3 landscape;margin:0}
@@ -82,13 +81,25 @@ header em{max-width:37%;text-align:right}
 .nodes p{font-size:8.8pt;margin:1.3mm 0}
 .loads{font-size:8.65pt}
 .loads td{padding:1.25mm}
-.compact .eq td{padding:.67mm 1mm}
-.compact .eq small{margin-top:.45mm}
+.compact .eq td{padding:.45mm 1mm;font-size:8pt}
+.compact .eq td small{font-size:7.25pt;margin-top:.35mm}
+.compact .eq .formula{margin:.4mm 0}
+.compact .nodes svg{width:37mm}
+.compact .register :is(td,th){padding:.68mm 1mm}
+.eq .wide td{padding:0 1mm 1mm;text-align:left}
+.eq .wide td .formula{margin-bottom:0}
 .compact .eq th{padding:1mm}
-.compact .eq math{font-size:10pt}
-.compact .eq td:nth-child(3) math{font-size:9.7pt}
-.compact h2{margin:3mm 0 1.5mm}
+
+.compact h2{margin:2.5mm 0 1mm;padding-bottom:1mm}
 .big.exceeded{color:#982b1a}
 .truss{display:block;width:100%;height:44mm}
 .facts b{text-align:right}
 .facts>div{gap:1mm}
+footer b,footer span,.note,.sub{overflow-wrap:anywhere;white-space:normal}
+footer b{max-width:37%}
+footer span{padding:0 2mm}
+.sketch{display:block;width:120mm;margin:0 auto 2mm}
+.register :is(th,td){padding:1mm 1.4mm}
+.register :is(th,td):first-child{width:19%}
+.register :is(th,td):nth-child(2){width:53%;text-align:left}
+.register :is(th,td):last-child{width:11%}

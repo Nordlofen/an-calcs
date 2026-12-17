@@ -544,6 +544,9 @@ class TestProjektering(unittest.TestCase):
             self.addCleanup(fund.close)
             fund.exportera_html(path)
             page.goto(path.as_uri())
+            page.get_by_role("button", name="Beteckningar", exact=True).click()
+            page.locator(".glossary input").fill("alpha134")
+            self.assertIn("vid N3", page.locator(".glossary tbody tr:visible").inner_text())
             page.get_by_role("button", name="Vinklar", exact=True).click()
             self.assertEqual(page.locator(".output tbody sub").all_text_contents(), ["13", "134", "24", "243"])
             page.get_by_role("button", name="Kontroller", exact=True).click()
@@ -594,6 +597,11 @@ class TestProjektering(unittest.TestCase):
                 self.assertEqual(cells.nth(1).text_content(), formula)
                 self.assertEqual(" ".join(cells.nth(2).text_content().split()), substitution)
                 self.assertEqual(" ".join(cells.nth(3).inner_text().split()), result + " kN")
+            page.get_by_role("button", name="Beteckningar", exact=True).click()
+            page.locator(".glossary input").fill("stångdiameter")
+            self.assertIn("ϕy", page.locator(".glossary").inner_text())
+            page.locator(".glossary input").fill("α₁₅₈")
+            self.assertIn("N5–N8", page.locator(".glossary tbody tr:visible").inner_text())
             four.uppdatera(typ="vagg", h=None, cc=1500, s=60)
             four.exportera_html(path)
             page.reload()
@@ -684,10 +692,10 @@ class TestProjektering(unittest.TestCase):
             html = wall._html().replace('mount(document.querySelector("#pf-root"),', 'const data=')
             html = html.replace(');</script></html>', """;
               const events={};
-              window.sent=[];
+              window.sent=[];window.info=()=>data.projektuppgifter;
               const model={get:k=>data[k],set:(k,v)=>data[k]=v,on:(k,v)=>events[k]=v,
                            send:msg=>window.pdfRequest=msg,
-                           save_changes:()=>sent.push(data.inputs)};
+                           save_changes:()=>{if(sent.at(-1)!==data.inputs)sent.push(data.inputs)}};
               window.downloadPdf=()=>events['msg:custom']({pdf_request:pdfRequest.pdf_request},
                                                          [new TextEncoder().encode('%PDF-test')]);
               window.reply=(index,result)=>{
@@ -721,14 +729,21 @@ class TestProjektering(unittest.TestCase):
             self.assertIn("±50;", page.locator("aside").inner_text())
             self.assertEqual(field.input_value(), "200")
             page.set_viewport_size(dict(width=390, height=850))
+            page.locator("aside summary").filter(has_text="Projektuppgifter").click()
+            page.get_by_label("Revision").fill("C")
+            page.get_by_label("Beräkningsansvarig").fill("AN")
+            self.assertEqual(page.evaluate("info().revision"), "C")
             export.click()
             dialog = page.locator(".pdf-dialog")
             self.assertTrue(dialog.evaluate("d=>d.scrollWidth<=d.clientWidth"))
+            dialog.locator("select").select_option("projektering")
+            appendix = dialog.get_by_label("Inkludera nomenklatur")
+            self.assertTrue(appendix.is_hidden())
             dialog.locator("select").select_option("berakning")
-            dialog.get_by_label("Revision").fill("C")
+            appendix.uncheck()
             dialog.get_by_role("button", name="Ladda ner").click()
             self.assertEqual(page.evaluate("pdfRequest.inputs.b_x"), 200)
-            self.assertEqual(page.evaluate("pdfRequest.meta.revision"), "C")
+            self.assertEqual(page.evaluate("pdfRequest.meta"), {"nomenklatur": False})
             with page.expect_download() as downloaded:
                 page.evaluate("downloadPdf()")
             self.assertEqual(downloaded.value.suggested_filename, "PF01-Beräkningsunderlag.pdf")
@@ -751,6 +766,27 @@ class TestProjektering(unittest.TestCase):
             self.assertNotIn("c_top", f.inputs)
             self.assertEqual(f.inputs["c_sida"], 45)
             self.assertNotIn("Täckskikt upptill", f._html())
+
+    def test_projektuppgifter(self):
+        with tempfile.TemporaryDirectory() as td:
+            fil = Path(td)/"Hus A.json"
+            info = dict(projekt="Hus A", projektnr="0012", berakningsansvarig="AN",
+                        revision="A", datum="2026-12-17", kommentar="Etapp </script>")
+            f = Palfundament("PF01", state_file=fil, projektuppgifter=info)
+            self.addCleanup(f.close)
+            f.spara()
+            g = Palfundament("PF02", state_file=fil)
+            self.addCleanup(g.close)
+            self.assertEqual(g.projektuppgifter, dict(info, revision="", datum="", kommentar=""))
+            g._project_action("open_case", dict(state_file=str(fil), key="PF01"))
+            self.assertEqual(g.projektuppgifter, info)
+            self.assertNotIn("Etapp </script>", g._html())
+            with self.assertRaisesRegex(ValueError, "datum"):
+                g.projektuppgifter = {"datum": "2026-02-31"}
+            self.assertEqual(g.projektuppgifter, info)
+            g._project_action("import_json", {"document": dict(format="palfundament-1",
+                                                               titel="Äldre", inputs={"cc": 1500})})
+            self.assertFalse(any(g.projektuppgifter.values()))
 
     def test_namngivna_fall(self):
         with tempfile.TemporaryDirectory() as td:

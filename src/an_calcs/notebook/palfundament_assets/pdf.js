@@ -81,7 +81,7 @@ function calculationReport(m,meta,iso,checks){
     sheet.innerHTML='<header><b>'+esc(meta.titel)+'</b><span>Beräkningsunderlag</span><em>EJ BYGGHANDLING</em></header>'+
       '<div class="body"><h1>'+esc(title)+'</h1><p class="sub">'+esc(sub)+'</p><div class="contents"></div></div>'+
       '<footer><b>'+esc([meta.projektnr,meta.projekt].filter(Boolean).join(' · ')||desc)+'</b><span>'+
-      esc([meta.handlaggare,meta.datum,meta.revision&&'Rev. '+meta.revision].filter(Boolean).join(' · '))+
+      esc([meta.berakningsansvarig&&'Beräkningsansvarig: '+meta.berakningsansvarig,meta.datum,meta.revision&&'Rev. '+meta.revision].filter(Boolean).join(' · '))+
       '</span><a href="#p1">Översikt</a> &nbsp; / &nbsp; <strong></strong></footer>';
     document.body.append(sheet);
     pages.push(sheet);
@@ -90,15 +90,10 @@ function calculationReport(m,meta,iso,checks){
   const content=sheet=>sheet.querySelector('.contents');
   const fits=sheet=>sheet.querySelector('.body').getBoundingClientRect().bottom+9<sheet.querySelector('footer').getBoundingClientRect().top;
   function fit(sheet){
-    sheet.querySelector('.body').style.zoom=1;
     sheet.classList.remove('compact');
     if(fits(sheet))return true;
     sheet.classList.add('compact');
-    for(const z of [.97,.94,.91,.88]){
-      sheet.querySelector('.body').style.zoom=z;
-      if(fits(sheet))return true;
-    }
-    return false;
+    return fits(sheet);
   }
   function math(expr,vals){
     return mathNode('math',mathExpression(expr,vals)).outerHTML;
@@ -117,17 +112,20 @@ function calculationReport(m,meta,iso,checks){
         formula.innerHTML+='<span class="formula">'+sub.innerHTML+'</span>';
         sub.remove();
       }
-      for(const math of row.querySelectorAll('math')){
-        const available=math.closest('td').clientWidth-10;
-        if(math.getBoundingClientRect().width>available)
-          math.style.zoom=Math.min(1,available/math.getBoundingClientRect().width);
+      if(formula.scrollWidth>formula.clientWidth+1){
+        const wide=document.createElement('tr');
+        wide.className='wide';
+        row.after(wide);
+        row.cells[0].colSpan=3;
+        formula.colSpan=4;
+        wide.append(formula);
       }
     }
   }
   const equations=items=>table('Storhet / referens|Ekvation|Insatta värden|Resultat',items.map(equation).join(''),'eq');
   // Keep the five main chapters together when possible. Split at row boundaries for
   // extra layers, unequal loads, long substitutions or additional band directions.
-  function chapter(title,sub,sections){
+  function chapter(title,sub,sections,render=equations){
     let sheet=page(title,sub);
     for(const [name,items,before='',after=''] of sections){
       let left=items.slice(),first=true;
@@ -137,7 +135,7 @@ function calculationReport(m,meta,iso,checks){
         let count=left.length;
         function write(){
           part.innerHTML=block(name+(first?'':' · forts.'))+(first?before:'')+
-            (count?equations(left.slice(0,count)):'')+(count===left.length?after:'');
+            (count?render(left.slice(0,count)):'')+(count===left.length?after:'');
           layout(part);
         }
         write();
@@ -157,7 +155,7 @@ function calculationReport(m,meta,iso,checks){
             if(!fit(sheet))throw Error('Avsnittet '+name+' ryms inte på A4.');
           }
         }
-        for(const row of left.splice(0,count))refs.set(row.id,pages.length);
+        for(const row of left.splice(0,count))if(row.id)refs.set(row.id,pages.length);
         first=false;
         if(left.length)sheet=page(title,sub);
       }while(left.length);
@@ -175,7 +173,7 @@ function calculationReport(m,meta,iso,checks){
     ...bands.map(([axis,b])=>['Per band '+axis.toUpperCase(),bars(b)]),
     ['Korg / sammanhållning',(cage?.offsets.length?cage.offsets.length+' Ø'+v.phi_k:'–')+' / '+(cage?.levels.length?2*cage.levels.length+' Ø'+v.phi_h:'–')],
     ['TB / ballast',num(v.c_sida,2)+' / '+num(v.d_g,2)],['Sprickbreddsgräns',num(v.w_max,6)]];
-  const inputs='<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>'+
+  const inputs=(meta.kommentar?note('Kommentar.',meta.kommentar):'')+'<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>'+
     block('Pålreaktioner och anliggningslast','X₀, Y₀ teoretiska · X, Y med felslagning')+
     table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),num(sls.total,3)]),'loads')+
     '<p>Origo i fundamentets centrum.'+(v.tolerans?' Tolerans: Δr ≤ '+num(v.tolerans,2)+' mm.':'')+
@@ -254,6 +252,16 @@ function calculationReport(m,meta,iso,checks){
     const sheet=page('Mått och vinklar','Pålavstånd och vinkelintervall är rekommendationer.');
     content(sheet).innerHTML=checksTable(other);
     summary.insertAdjacentHTML('beforeend','<p>Mått och vinklar: '+link(pages.length)+'</p>');
+    if(!fit(overview)){
+      summary.innerHTML=lead+'<p>Mått, vinklar och kommentarer: '+link(pages.length)+'</p>';
+      content(sheet).insertAdjacentHTML('beforeend',caption);
+    }
+  }
+  if(meta.nomenklatur){
+    const groups=Array.from(nomenclature(m,rows),([name,items])=>[name,items,name==='Noder och vinklar'?indexSketch(m):'']);
+    const register=items=>table('Beteckning|Beskrivning|Värde|Enhet',
+      items.map(r=>tr([math(r.symbol),esc(r.name),esc(r.value),esc(r.unit)])).join(''),'register');
+    chapter('Bilaga · Nomenklatur','Beteckningar och värden för '+meta.titel,groups,register);
   }
   for(const [index,sheet] of pages.entries()){
     sheet.querySelector('footer strong').textContent=(index+1)+' av '+pages.length;

@@ -35,7 +35,7 @@ function mount(el, initial, model){
   const title=add(header,'input','title');
   title.value=initial.titel;
   title.maxLength=50;title.readOnly=!model;
-  title.setAttribute('aria-label','Projektnamn');
+  title.setAttribute('aria-label','Fundamentbeteckning i sidhuvudet');
   title.onchange=()=>{
     title.value=title.value.trim()||'PF01';
     model.set('titel',title.value);model.save_changes();
@@ -55,13 +55,13 @@ function mount(el, initial, model){
     button(actions,'Öppna',()=>projects.open(false),PF.FolderOpen);
     save=button(actions,'Spara projekt',()=>projects.open(true),PF.Save);
     jsonExport=button(actions,'Exportera JSON',()=>download(JSON.stringify({
-      format:'palfundament-1',titel:title.value,inputs:model.get('inputs')
+      format:'palfundament-1',titel:title.value,inputs:model.get('inputs'),projektuppgifter:model.get('projektuppgifter')
     },null,2),'application/json','.json'),PF.FileDown);
     exporter=button(actions,'Exportera HTML',()=>model.send({action:'html'}),PF.Download);
     pdf=pdfDialog({root,actions,model,add,button,download});
     projects=projectMenu({root,model,add,button,title,upload,receive:loadProject});
   } else button(actions,'Exportera JSON',()=>download(JSON.stringify({
-    format:initial.format,titel:title.value,inputs:initial.inputs
+    format:initial.format,titel:title.value,inputs:initial.inputs,projektuppgifter:initial.projektuppgifter
   },null,2),'application/json','.json'),PF.Save);
 
   const main=add(root,'div','main');
@@ -69,6 +69,7 @@ function mount(el, initial, model){
   const asideTitle=add(aside,'div','aside-title');
   add(asideTitle,'strong','','Indata');
   add(asideTitle,'span','','Projektering');
+  const projectInfo=projectFields(aside,model,initial,title,add);
   const work=add(main,'div','work');
   const bar=add(work,'div','bar');
   button(bar,'Visa eller dölj indata',()=>root.classList.toggle('collapsed'),PF.PanelLeft,true);
@@ -79,7 +80,7 @@ function mount(el, initial, model){
   function openCalculation(id){
     focus=id;
     expanded.add(report.find(row=>row.id===id).group);
-    nav.lastChild.click();
+    nav.querySelector('[aria-label="Beräkningar"]').click();
     output.querySelector('tr.mark')?.scrollIntoView({block:'nearest'});
     highlight('');
   }
@@ -347,7 +348,7 @@ function mount(el, initial, model){
     scene?.layers({...flags,...measures},Number(slider.value)/100);
   }
   const nav=add(work,'div','tabs results');
-  tabs(nav,['Pålpositioner','Nodkrafter','Stavkrafter','Vinklar','Kontroller','Beräkningar'],text=>{tab=text;table()});
+  tabs(nav,['Pålpositioner','Nodkrafter','Stavkrafter','Vinklar','Kontroller','Beräkningar','Beteckningar'],text=>{tab=text;table()});
   const output=add(work,'div','output');
   function highlight(key){
     scene?.highlight(key);
@@ -726,6 +727,7 @@ function mount(el, initial, model){
   function table(){
     output.replaceChildren();
     if(!state||state.error) return;
+    if(tab==='Beteckningar'){showNomenclature(output,state,report,{add,linked,notation});return}
     if(state.individual&&['Kontroller','Beräkningar'].includes(tab))
       add(output,'p','','Bandkrafter avser de flyttade noderna. Armeringen ligger kvar i projekterade remsor. Överföring till dessa och eventuell excentricitet kontrolleras inte.');
     if(state.transverse)add(output,'p','warning',state.transverse);
@@ -888,6 +890,7 @@ function mount(el, initial, model){
   function loadProject(){
     clearTimeout(timer);
     timer=submitted=null;
+    projectInfo.sync();
     receive();
   }
   function receive(){
@@ -912,6 +915,7 @@ function mount(el, initial, model){
   return ()=>{
     clearTimeout(timer);
     projects?.dispose();
+    projectInfo.dispose();
     model?.off('change:response',receive);
     model?.off('msg:custom',custom);
     scene?.dispose();root.remove();
@@ -920,6 +924,6 @@ function mount(el, initial, model){
 
 export default {
   render({el,model}){
-    return mount(el,Object.fromEntries(['schema','inputs','result','titel'].map(k=>[k,model.get(k)])),model);
+    return mount(el,Object.fromEntries(['schema','inputs','result','titel','projektuppgifter'].map(k=>[k,model.get(k)])),model);
   }
 };

@@ -47,11 +47,13 @@ class TestFundamentPdf(unittest.TestCase):
         ]
         for kind, params in cases:
             with self.subTest(params=params), tempfile.TemporaryDirectory() as td:
-                fund = Palfundament(titel="PF <A>", **params)
+                fund = Palfundament(titel="PF <A>", projektuppgifter=dict(
+                    berakningsansvarig="Anna Test", datum="2026-12-17", kommentar="Hus <B>"), **params)
                 self.addCleanup(fund.close)
                 path = Path(td)/"test.pdf"
                 try:
-                    fund.exportera_pdf(path, kind, projekt="Hus B", revision="B")
+                    fund.exportera_pdf(path, kind, projekt="Hus B", revision="B",
+                                       nomenklatur=params.get("n_p") == 4)
                 except RuntimeError as err:
                     if "kräver Chrome" in str(err):
                         self.skipTest(str(err))
@@ -65,7 +67,8 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertAlmostEqual(sheet.rect.height, 842, delta=2)
                         self.assertTrue(sheet.get_images())
                         drawing = sheet.get_text()
-                        for text in ("Hus B", "PF <A>", "Snitt A", "Snitt B", "Armeringsförteckning"):
+                        for text in ("Hus B", "PF <A>", "Snitt A", "Snitt B", "Armeringsförteckning",
+                                     "BERÄKNINGSANSVARIG", "Anna Test", "2026-12-17", "Hus <B>"):
                             self.assertIn(text, drawing)
                         if params.get("korg") == "nej":
                             self.assertNotIn("Stående C-byglar", drawing)
@@ -81,11 +84,20 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertAlmostEqual(page.rect.width, 595, delta=2)
                         self.assertAlmostEqual(page.rect.height, 842, delta=2)
                         self.assertIn(f"{i} av {len(report)}", page.get_text())
+                        # Chromium uses Type3 for MathML. Subscripts and nested fractions are smaller.
+                        sizes = [span["size"] for block in page.get_text("dict")["blocks"]
+                                 for line in block.get("lines", []) for span in line["spans"]
+                                 if span["font"].startswith("Type3")]
+                        if sizes:
+                            self.assertAlmostEqual(max(sizes), 9, delta=0.05)
                     links = report[0].get_links()
                     self.assertGreater(len(links), 5)
                     self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
                     text = " ".join(" ".join(page.get_text().split()) for page in report)
                     self.assertNotRegex(text, "undefined|NaN|null")
+                    self.assertIn("Beräkningsansvarig: Anna Test", text)
+                    self.assertIn("Hus <B>", text)
+                    self.assertEqual("Bilaga · Nomenklatur" in text, params.get("n_p") == 4)
                     for key in ("Residualnorm", "Sprickbredd", "Tryck i nodzonerna", "Insatta värden"):
                         self.assertIn(key, text)
                     if params.get("nodarea") == "romb":

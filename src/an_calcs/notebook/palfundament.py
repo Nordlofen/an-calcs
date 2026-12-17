@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from datetime import date
 from functools import wraps
 from pathlib import Path
 
@@ -22,6 +23,26 @@ def _asset(name):
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
+_PROJECT_FIELDS = ("projekt", "projektnr", "berakningsansvarig", "revision", "datum", "kommentar")
+
+
+def _uppgifter(data):
+    if not isinstance(data, dict) or set(data).difference(_PROJECT_FIELDS):
+        raise ValueError("Ogiltiga projektuppgifter.")
+    result = dict.fromkeys(_PROJECT_FIELDS, "")
+    for key, text in data.items():
+        limit = 160 if key == "kommentar" else 80
+        if not isinstance(text, str) or len(text) > limit:
+            raise ValueError(f"{key}: ange text med högst {limit} tecken.")
+        result[key] = text
+    if result["datum"]:
+        try:
+            result["datum"] = date.fromisoformat(result["datum"]).isoformat()
+        except ValueError as exc:
+            raise ValueError("Ange datum som ÅÅÅÅ-MM-DD.") from exc
+    return result
+
+
 def _unpack(data):
     if (not isinstance(data, dict) or data.get("format") != "palfundament-1"
             or not isinstance(data.get("titel"), str) or not isinstance(data.get("inputs"), dict)
@@ -30,7 +51,7 @@ def _unpack(data):
     inputs = data["inputs"].copy()
     inputs.setdefault("korg", "nej")  # Äldre projekt har dragband direkt på pålen.
     inputs.pop("c_top", None)  # Tidigare mått för skänklarnas ändar.
-    return data["titel"], inputs
+    return data["titel"], inputs, _uppgifter(data.get("projektuppgifter", {}))
 
 
 def _projekt(inputs):
@@ -58,30 +79,42 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
     Välj paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30 för stålrör.
     Palfundament("PF01", state_file="Hus A") återställer ett fall. Spara med fund.spara().
+    Projektuppgifter per fundament: projektuppgifter={"projekt": "Hus A", "berakningsansvarig": "AN"}.
+    Tomt datum ger exportdagen. Ange nomenklatur=False för A4 utan beteckningsbilaga.
     PDF: fund.exportera_pdf("PF01.pdf", underlag="bada") för A3 och A4 i samma fil.
     Exportera med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
     """
 
     _esm = "\n".join(_asset(f) for f in (
-        "vendor.js", "nodes.js", "scene.js", "projects.js", "report.js", "widget.js"))
+        "vendor.js", "nodes.js", "scene.js", "projects.js", "report.js", "nomenclature.js", "widget.js"))
     _css = _asset("widget.css")
     schema = traitlets.Dict().tag(sync=True)
     inputs = traitlets.Dict().tag(sync=True)
     result = traitlets.Dict().tag(sync=True)
     calculated_inputs = traitlets.Dict().tag(sync=True)
     response = traitlets.Int().tag(sync=True)
+    projektuppgifter = traitlets.Dict().tag(sync=True)
     titel = traitlets.Unicode("PF01").tag(sync=True)
     storage = traitlets.Dict(default_value=None, allow_none=True).tag(sync=True)
     STATE_FILENAME = ".an_calcs_palfundament_state.json"
     _STATE_FORMAT = "an-calcs-palfundament-state"
 
-    def __init__(self, key=None, *, state_file=None, titel="PF01", **indata):
+    @traitlets.validate("projektuppgifter")
+    def _validate_project(self, proposal):
+        return _uppgifter(proposal["value"])
+
+    def __init__(self, key=None, *, state_file=None, titel="PF01", projektuppgifter=None, **indata):
         self._init_storage(key, state_file)
         if self.key is not None:
             projects = self._read_state_file()["projects"]
             if self.key in projects:
-                titel, indata = _unpack(projects[self.key])
-        super().__init__(titel=titel, schema=GRUPPER, storage=self._storage())
+                titel, indata, projektuppgifter = _unpack(projects[self.key])
+            elif projects:
+                previous = _uppgifter(next(reversed(projects.values())).get("projektuppgifter", {}))
+                shared = {k: previous[k] for k in ("projekt", "projektnr", "berakningsansvarig")}
+                projektuppgifter = {**shared, **(projektuppgifter or {})}
+        super().__init__(titel=titel, schema=GRUPPER, storage=self._storage(),
+                         projektuppgifter=_uppgifter(projektuppgifter or {}))
         self.on_msg(self._message)
         self.inputs = med_standard(indata)
 
@@ -160,13 +193,14 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     def _document(self):
         if self.details is None:
             raise ValueError(self.result.get("error") or self.result["warning"])
-        return dict(format="palfundament-1", titel=self.titel, inputs=self.inputs)
+        return dict(format="palfundament-1", titel=self.titel, inputs=self.inputs,
+                    projektuppgifter=_uppgifter(self.projektuppgifter))
 
     @classmethod
     def oppna(cls, fil):
         """Öppna ett portabelt fall utan koppling till en lokal projektfil."""
-        titel, inputs = _unpack(json.loads(Path(fil).read_text(encoding="utf-8")))
-        fund = cls(titel=titel)
+        titel, inputs, info = _unpack(json.loads(Path(fil).read_text(encoding="utf-8")))
+        fund = cls(titel=titel, projektuppgifter=info)
         fund.inputs = med_standard(inputs)
         return fund
 
@@ -187,13 +221,17 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     def _pdf(self, underlag="bada", **meta):
         from .palfundament_pdf import skapa_pdf
 
-        self._document()
-        return skapa_pdf(self.result, self.titel, underlag, **meta)
+        info = self._document()["projektuppgifter"]
+        nomenklatur = meta.pop("nomenklatur", True)
+        if "handlaggare" in meta:
+            meta.setdefault("berakningsansvarig", meta.pop("handlaggare"))
+        return skapa_pdf(self.result, self.titel, underlag, _uppgifter({**info, **meta}), nomenklatur)
 
-    def exportera_pdf(self, fil, underlag="bada", *, projekt="", projektnr="", handlaggare="", revision=""):
-        """Skriv 'projektering' (A3), 'berakning' (A4) eller 'bada' till en PDF."""
-        data = self._pdf(underlag, projekt=projekt, projektnr=projektnr,
-                         handlaggare=handlaggare, revision=revision)
+    def exportera_pdf(self, fil, underlag="bada", *, nomenklatur=True, **uppgifter):
+        """Skriv 'projektering' (A3), 'berakning' (A4) eller 'bada'. Nyckelord ersätter
+        projektuppgifter endast för denna export. handlaggare är alias för berakningsansvarig.
+        """
+        data = self._pdf(underlag, nomenklatur=nomenklatur, **uppgifter)
         Path(fil).write_bytes(data)
 
     def _project_action(self, action, msg):
@@ -220,10 +258,11 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
             document = msg["document"]
         else:
             raise ValueError("Okänt projektkommando.")
-        titel, inputs = _unpack(document)
+        titel, inputs, info = _unpack(document)
         _projekt(inputs)
         self._key, self._state_file, self._state_file_argument = binding
         self.titel = titel
+        self.projektuppgifter = info
         self.inputs = med_standard(inputs)
         self._publish()
         return {}

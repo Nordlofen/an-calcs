@@ -25,6 +25,7 @@ function projectMenu({root,model,add,button,title,upload,receive}){
   }
   function edited(){dirty=true;updateInfo()}
   model.on('change:inputs',edited);
+  model.on('change:projektuppgifter',edited);
   model.on('change:titel',edited);
   model.on('change:storage',updateInfo);
   updateInfo();
@@ -162,8 +163,61 @@ function projectMenu({root,model,add,button,title,upload,receive}){
   return {open,reply,dispose(){
     model.off('change:storage',updateInfo);
     model.off('change:inputs',edited);
+    model.off('change:projektuppgifter',edited);
     model.off('change:titel',edited);
     dialog.close();
+  }};
+}
+
+function projectFields(aside,model,initial,title,add){
+  const section=add(aside,'details');
+  add(section,'summary','','Projektuppgifter').prepend(PF.createElement(PF.ChevronDown));
+  const box=add(section,'div','project-fields');
+  const fields={};
+  for(const [key,label] of Object.entries({projekt:'Projektnamn',projektnr:'Projektnummer',titel:'Fundamentbeteckning',
+    berakningsansvarig:'Beräkningsansvarig',revision:'Revision',datum:'Datum',kommentar:'Kommentar'})){
+    const row=add(box,'label','',label);
+    const input=fields[key]=add(row,key==='kommentar'?'textarea':'input');
+    input.maxLength=key==='kommentar'?160:key==='titel'?title.maxLength:80;
+    input.readOnly=!model;
+    if(key==='datum')input.type='date';
+    input.oninput=()=>{
+      if(key==='titel'){
+        title.value=input.value;
+        return;
+      }
+      model.set('projektuppgifter',{...model.get('projektuppgifter'),[key]:input.value});
+      model.save_changes();
+    };
+  }
+  const auto=add(box,'label','auto');
+  const cb=add(auto,'input');
+  cb.type='checkbox';cb.disabled=!model;
+  auto.append('Automatiskt datum vid export');
+  cb.onchange=()=>{
+    const now=new Date();
+    fields.datum.value=cb.checked?'':new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+    fields.datum.oninput();
+    sync();
+    if(!cb.checked)fields.datum.focus();
+  };
+  function sync(){
+    const data=model?.get('projektuppgifter')||initial.projektuppgifter||{};
+    title.value=fields.titel.value=model?.get('titel')??initial.titel;
+    for(const [k,input] of Object.entries(fields)){
+      if(k!=='titel'&&input.value!==(data[k]||''))input.value=data[k]||'';
+    }
+    cb.checked=fields.datum.disabled=!data.datum;
+  }
+  fields.titel.onchange=()=>{title.onchange();sync()};
+  title.oninput=()=>{fields.titel.value=title.value};
+  fields.datum.onchange=sync;
+  model?.on('change:projektuppgifter',sync);
+  model?.on('change:titel',sync);
+  sync();
+  return {sync,dispose(){
+    model?.off('change:projektuppgifter',sync);
+    model?.off('change:titel',sync);
   }};
 }
 
@@ -174,12 +228,11 @@ function pdfDialog({root,actions,model,add,button,download}){
   const select=add(add(dialog,'label','','Underlag'),'select');
   const options={bada:'Båda i samma PDF',projektering:'Projekteringsunderlag · A3',berakning:'Beräkningsunderlag · A4'};
   for(const [key,label] of Object.entries(options)) add(select,'option','',label).value=key;
-  const fields=add(dialog,'div','fields'),inputs={};
-  for(const [key,label] of Object.entries({projekt:'Projekt',projektnr:'Projektnummer',handlaggare:'Handläggare',revision:'Revision'})){
-    const input=add(add(fields,'label','',label),'input');
-    input.maxLength=key==='revision'?10:40;
-    inputs[key]=input;
-  }
+  const option=add(dialog,'label','appendix');
+  const appendix=add(option,'input');
+  appendix.type='checkbox';appendix.checked=true;
+  option.append('Inkludera nomenklatur');
+  select.onchange=()=>{option.hidden=select.value==='projektering'};
   const status=add(dialog,'output');
   const buttons=add(dialog,'div','project-actions');
   const close=button(buttons,'Avbryt',()=>dialog.close());
@@ -189,10 +242,10 @@ function pdfDialog({root,actions,model,add,button,download}){
     pending=busy;
     open.disabled=submit.disabled=busy||!!request;
     close.disabled=select.disabled=!!request;
-    for(const field of Object.values(inputs)) field.disabled=!!request;
+    appendix.disabled=!!request;
   }
   const submit=button(buttons,'Ladda ner',()=>{
-    const meta=Object.fromEntries(Object.entries(inputs).map(([k,input])=>[k,input.value.trim()]));
+    const meta={nomenklatur:appendix.checked};
     const underlag=select.value,titel=model.get('titel');
     filename=titel+'-'+({bada:'Underlag',projektering:'Projekteringsunderlag',berakning:'Beräkningsunderlag'})[underlag];
     request=crypto.randomUUID();

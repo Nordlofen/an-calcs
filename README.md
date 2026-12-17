@@ -307,8 +307,14 @@ fund.exportera_html("PF01.html")  # fristående resultatvy, låsta indata
 fund = Palfundament.oppna("PF01.json")
 ```
 
-**Exportera PDF** ger två separata underlag eller båda i samma fil. Ange vid behov
-projekt, projektnummer, handläggare och revision i dialogen. PDF-exporten
+**Indata → Projektuppgifter** sparar projekt, projektnummer, fundamentbeteckning,
+beräkningsansvarig, revision, datum och kommentar med fallet. Tomt datum ger
+exportdagen. En ny nyckel i samma projektfil ärver projektnamn, nummer och
+beräkningsansvarig från det senast tillagda fallet.
+
+**Exportera PDF** ger två separata underlag eller båda i samma fil.
+Fliken **Beteckningar** visar en sökbar förteckning med aktuella värden och
+enheter. Den kan inkluderas som bilaga i beräkningsunderlaget. PDF-exporten
 körs i notebookens kernel med lokal Chrome, Edge eller Chromium
 (`python -m playwright install chromium`). Inga externa resurser hämtas.
 
@@ -320,9 +326,10 @@ körs i notebookens kernel med lokal Chrome, Edge eller Chromium
   armering och sprickbredd. Samma avgränsningar som i widgeten gäller.
 
 ```python
-fund.exportera_pdf("PF01.pdf", projekt="Hus A", projektnr="26001", handlaggare="AN", revision="A")
+fund.projektuppgifter = dict(projekt="Hus A", projektnr="26001", berakningsansvarig="AN", revision="A")
+fund.exportera_pdf("PF01.pdf")
 fund.exportera_pdf("PF01-A3.pdf", underlag="projektering")
-fund.exportera_pdf("PF01-A4.pdf", underlag="berakning")
+fund.exportera_pdf("PF01-A4.pdf", underlag="berakning", nomenklatur=False)
 ```
 
 **Spara projekt** i Jupyter sparar namngivna fall i en lokal JSON-fil

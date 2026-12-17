@@ -78,7 +78,7 @@ function calculationRows(state){
   function row(id,name,symbol,rhs,value,unit,source,substitution){
     const formula=rhs?[symbol+' = ',rhs]:symbol;
     const result=value==null?'–':id==='rho_eff'?resultNumber(value*100,'%')+' %':id==='angle'&&!state.individual?state.angle_label:resultNumber(value,unit,id)+(unit?' '+unit:'');
-    rows.push({group,id:id+suffix,name,formula,substitution,rhs,result,source,vals});
+    rows.push({group,id:id+suffix,name,symbol,value,unit,formula,substitution,rhs,result,source,vals});
     vals[symbol]=value;
   }
   const memberName=i=>state.members[i].start+'–'+state.members[i].end;

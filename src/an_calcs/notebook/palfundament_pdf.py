@@ -5,13 +5,13 @@ from datetime import date
 from pathlib import Path
 
 
-def skapa_pdf(result, titel, underlag, *, projekt="", projektnr="", handlaggare="", revision=""):
+def skapa_pdf(result, titel, underlag, uppgifter, nomenklatur):
     if underlag not in ("projektering", "berakning", "bada"):
         raise ValueError("Välj projektering, berakning eller bada.")
-    meta = dict(titel=titel, projekt=projekt, projektnr=projektnr, handlaggare=handlaggare,
-                revision=revision, datum=date.today().isoformat())
-    if not all(isinstance(s, str) and len(s) <= 80 for s in meta.values()):
-        raise ValueError("Ange högst 80 tecken per fält.")
+    if not isinstance(nomenklatur, bool):
+        raise ValueError("Nomenklatur måste vara True eller False.")
+    meta = dict(uppgifter, titel=titel, nomenklatur=nomenklatur)
+    meta["datum"] = meta["datum"] or date.today().isoformat()
     # Sync Playwright cannot run on the notebook's asyncio thread.
     with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(_render, result, meta, underlag).result()
@@ -25,7 +25,7 @@ def _render(result, meta, underlag):
 
     assets = Path(__file__).with_name("palfundament_assets")
     script = "\n".join((assets / (name + ".js")).read_text(encoding="utf-8") for name in
-                       ("vendor", "nodes", "scene", "report", "drawing", "pdf"))
+                       ("vendor", "nodes", "scene", "report", "nomenclature", "drawing", "pdf"))
     try:
         with sync_playwright() as runtime:
             for channel in (None, "chrome", "msedge"):

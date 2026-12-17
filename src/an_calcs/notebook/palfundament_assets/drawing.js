@@ -86,16 +86,13 @@ function projectDrawing(m,meta,iso,checks){
   head(161,34,137,'02','Armeringskorg · 3D','Ej skalenlig');
   shape('image',{x:155,y:38,width:149,height:120,href:iso});
   const bars=reinforcementBars(m);
-  const X=x=>85+x/plan,Y=y=>107-y/plan;
+  const X=x=>85+x/plan,Y=y=>109.5-y/plan;
   const left=X(-L/2),right=X(L/2),top=Y(B/2),base=Y(-B/2);
   rect(left,top,L/plan,B/plan,'#f8fbfc',navy,.4);
   rect(X(-v.b_x/2),Y(m.by/2),v.b_x/plan,m.by/plan,'#e1ebee',gray,.24,'2 1');
   for(const [x,y] of nominal){
-    rect(X(x-a/2),Y(y+a/2),a/plan,a/plan,'#e4eaee',gray,.26,'1.6 .8');
-    if(steel)dot(X(x),Y(y),m.spacing.dimension/2/plan,'white',gray);
-    const r=a/2+plan*2;
-    line(X(x-r),Y(y),X(x+r),Y(y),gray,.17,'4 1 1 1');
-    line(X(x),Y(y-r),X(x),Y(y+r),gray,.17,'4 1 1 1');
+    rect(X(x-a/2),Y(y+a/2),a/plan,a/plan,'#dbe5eb','none');
+    if(steel)dot(X(x),Y(y),m.spacing.dimension/2/plan,'white');
   }
   const color=bar=>bar.layer==='Korg'?green:red;
   const weight=(bar,k)=>Math.max(.32,Math.min(1.12,2*bar.r/k));
@@ -109,16 +106,25 @@ function projectDrawing(m,meta,iso,checks){
     rect(X(e-L/2),Y(B/2-e),(L-2*e)/plan,(B-2*e)/plan,'none',blue,.78,'none',2);
     for(const sign of [-1,1])line(X(-.22*(L/2-e)),Y(sign*(B/2-e-v.phi_h)),X(.22*(L/2-e)),Y(sign*(B/2-e-v.phi_h)),blue,.52);
   }
-  chain(left,top-6,L,plan);
-  dim(left,top-13,L/plan,L,6);
-  chain(left-6,base,B,plan,true);
-  dim(left-13,base,B/plan,B,6,true);
+  chain(left,top-9,L,plan,false,false,8);
+  dim(left,top-15.5,L/plan,L,6.5);
+  chain(left-9,base,B,plan,true,!m.four,8);
+  dim(left-16,base,B/plan,B,7,true);
   nominal.forEach(([x,y],i)=>{
-    rect(X(x)-2.9,Y(y)-1.9,5.8,3.8,'white','none');
-    txt(X(x),Y(y)+1,'P'+(i+1),2.75,navy,true,'middle');
+    // Bar centres can coincide with the pile edges. Keep the true outline legible.
+    const cx=X(x),cy=Y(y),r=a/(2*plan),D=steel?m.spacing.dimension/plan:0;
+    for(const [stroke,w,dash] of [['white',.98,'none'],[gray,.37,'1.7 .72']]){
+      rect(cx-r,cy-r,2*r,2*r,'none',stroke,w,dash);
+      if(steel)shape('circle',{cx,cy,r:D/2,stroke,'stroke-width':w,'stroke-dasharray':dash,fill:'none'});
+    }
+    line(cx-r-2,cy,cx+r+2,cy,gray,.18,'4 1 1 1');
+    line(cx,cy-r-2,cx,cy+r+2,gray,.18,'4 1 1 1');
+    const label=(steel?D:2*r)<6?cy+(y>0?1:-1)*(r+3):cy;
+    rect(cx-2.55,label-1.6,5.1,3.2,'white','none');
+    txt(cx,label+.92,'P'+(i+1),2.52,navy,true,'middle');
   });
-  for(const x of [left-3,right+3])flag(x,Y(nominal[0][1]),'A');
-  for(const y of [top-3,base+3])flag(X(nominal[0][0]),y,'B');
+  for(const x of [left-4.5,right+4.5])flag(x,Y(nominal[0][1]),'A');
+  for(const y of [top-4.5,base+4.5])flag(X(nominal[0][0]),y,'B');
   txt(145,48,'Y ↑',2.8,teal,true,'end');
   txt(145,53,'X →',2.8,teal,true,'end');
   const legend=[[red,'Bärarmering']];
@@ -182,7 +188,7 @@ function projectDrawing(m,meta,iso,checks){
   const dims=(...values)=>values.map(t=>num(t,2)).join(' × ');
   pairs(42,[['Fundament L × B × h',dims(L,B,h)],[v.typ==='vagg'?'Vägg längs Y':'Pelare',dims(v.b_x,m.by)],
     ['Betong / armering',v.betong+' / '+v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)],['Pålavstånd c/c',num(v.cc,2)]]);
-  head(310,78,96,'06','Pålar och tryckplåtar','mm');
+  head(310,78,96,'06',steel?'Pålar och tryckplåtar':'Pålar','mm');
   pairs(86,steel?[['Stålrörspålar',v.n_p+' st '+v.profil],['Ytterdiameter × gods','Ø'+dims(m.spacing.dimension,v.t_p)],
     ['Tryckplåt per påle',dims(a,a,v.t_pl)],['Ingjutning till ÖK plåt',num(cover,2)]]:
     [['Betongpålar',v.n_p+' st '+dims(a,a)],['Ingjutning',num(cover,2)],['Pållängd',num(v.pallangd,2)+' m']]);
@@ -196,11 +202,12 @@ function projectDrawing(m,meta,iso,checks){
   head(310,154,96,'07','Armeringsförteckning','mm');
   const list=[];
   for(const [axis,b] of Object.entries(m.bands||{x:v})){
-    const info=b.lager+' lager per band, c/c '+num(b.s,2)+(b.lager>1?', fritt '+num(b.s_v,2)+' mellan lager':'');
+    const order=m.bands?.y?(axis===v.underst?'Underst · ':'Överst · '):'';
+    const info=order+b.lager+' lager per band, c/c '+num(b.s,2)+(b.lager>1?', fritt '+num(b.s_v,2)+' mellan lager':'');
     list.push([red,'Bärarmering '+axis.toUpperCase(),(m.four?'2 × ':'')+(b.lager*b.n)+' Ø'+num(b.phi),info]);
   }
   if(cage?.offsets.length)list.push([green,'Stående C-byglar '+cage.axis.toUpperCase(),cage.offsets.length+' Ø'+num(v.phi_k),
-    'Korg på påltopp, c/c '+num(cage.spacing,2)+'.']);
+    'Korg på '+(steel?'tryckplåt':'påltopp')+', c/c ≈ '+num(cage.spacing,0)+' mm.']);
   if(cage?.levels.length)list.push([blue,'Sammanhållning',2*cage.levels.length+' Ø'+num(v.phi_h),
     cage.levels.length>4?'Par vid i · h / '+(cage.levels.length+1)+' från UK, i = 1 … '+cage.levels.length:'Par från UK: '+cage.levels.map(t=>num(t,1)).join(' / ')+' mm.']);
   list.forEach(([c,t,q,s],i)=>{
@@ -216,13 +223,21 @@ function projectDrawing(m,meta,iso,checks){
   txt(310,219.3,'Principiell armering. Bockning, skarvar och',2.9);
   txt(310,224,'förankring detaljprojekteras separat.',2.9);
   line(305,231,413,231,navy,.37);
+  if(meta.kommentar){
+    const comment=meta.kommentar.trim().replace(/\s+/g,' ');
+    const split=comment.length>80?Math.max(60,comment.lastIndexOf(' ',90)):comment.length;
+    txt(309,248,'KOMMENTAR',2.4,gray,true);
+    txt(309,252,comment.slice(0,split),2.8,navy,false,'start',99);
+    txt(309,256,comment.slice(split).trim(),2.8,navy,false,'start',99);
+  }
   for(const [x,y,t,s,w] of [[309,236,'PROJEKT',meta.projekt,62],[378,236,'PROJEKTNR',meta.projektnr],
-    [309,249,'RITNING','Plan, snitt och armering',94],[309,263,'DATUM',meta.datum],[344,263,'HANDLÄGGARE',meta.handlaggare],
-    [378,263,'FORMAT','A3 · Mått i mm'],[309,277,'BETECKNING',meta.titel],[344,277,'REVISION',meta.revision],[378,277,'BLAD','01 / 01']]){
+    ...(meta.kommentar?[]:[[309,249,'RITNING','Plan, snitt och armering · A3',94]]),
+    [309,263,'DATUM',meta.datum],[344,263,'BERÄKNINGSANSVARIG',meta.berakningsansvarig,65],[309,277,'BETECKNING',meta.titel],[344,277,'REVISION',meta.revision],[378,277,'BLAD','01 / 01']]){
     txt(x,y,t,2.55,gray,true);
     txt(x,y+(y===277?8:5.2),s||'–',y===277?4.7:3.35,navy,true,'start',w||27);
   }
   for(const y of [244,258,272])line(305,y,413,y,navy,.23);
   line(374,231,374,244);
-  for(const x of [340,374])line(x,258,x,290);
+  line(340,258,340,290);
+  line(374,272,374,290);
 }
