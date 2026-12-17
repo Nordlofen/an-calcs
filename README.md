@@ -416,7 +416,9 @@ Under **Bottenplatta** anges basnät och eventuell centrerad förstärkning
 utbredning som basnätet men egen diameter och delning. I 3D och snitt tonas
 bara basnätet ned. Förstärkningen visas i rött. Planen visar korgen utan nätet.
 På A3-ritningen anges höjden i snitten och avsnitt 05 som totalhöjd inklusive
-bottenplattan, utan delmått. Avsnitt 08 hänvisar till bottenplattans
+bottenplattan, utan delmått. Avsnitt 06 visar ingjutning och pålläge utan
+att föreskriva pålprofil eller dimensioner på tryckplåten.
+Avsnitt 08 hänvisar till bottenplattans
 armeringsunderlag för diameter och delning för basnät och eventuell förstärkning.
 
 ### Fyrpålsfundament: geometri, krafter och lokala kontroller

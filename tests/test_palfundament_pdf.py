@@ -23,22 +23,27 @@ class TestFundamentPdf(unittest.TestCase):
             self.assertEqual(len(doc), 1)
             self.assertAlmostEqual(doc[0].rect.width, 1191, delta=2)
             text = " ".join(doc[0].get_text().split())
-            for part in ("Fältpålefundament", "P1", "RR170", "Stående C-byglar X 4 Ø12",
+            for part in ("Fältpålefundament", "P1 centrerad i fundamentet.", "Stående C-byglar X 4 Ø12",
                          "Stående C-byglar Y 5 Ø12", "Fundament L × B × h 800 × 800 × 570",
                          "h avser total höjd inklusive bottenplattans tjocklek.",
-                         "Fritt över tryckplåt", "Täckskikt ÖK bottenplatta", "Basnät X och Y",
+                         "Stålrörspålar eller betongpålar Ingjutning till ÖK plåt 100", "Basnät X och Y",
                          "Förstärkning X och Y", "dragen armering i bottenplattans överkant utförs separat."):
                 self.assertIn(part, text)
             self.assertEqual(text.count("Se armeringsunderlag bottenplatta"), 2)
-            self.assertEqual(text.count("h = 570¹"), 2)
+            self.assertEqual(text.count("h = 570"), 2)
+            self.assertNotRegex(text, "¹|Fundamenthöjden inkluderar|Fritt över|Täckskikt")
+            self.assertNotRegex(text, "RR170|Ytterdiameter|Tryckplåt per påle")
             self.assertNotRegex(text, r"Bottenplatta / förtjockning|\b(200|370)\b")
-            self.assertNotRegex(text, "Betong|Armeringsstål|Täckskikt sidor|FEM-Design|samma utbredning|Ø10 c/c")
+            self.assertNotRegex(text, "Betong|Armeringsstål|FEM-Design|samma utbredning|Ø10 c/c")
             self.assertNotRegex(text, "ULS|SLS|Felslagning|Beräkningsunderlag|NaN|undefined")
+        f.uppdatera(paltyp="betong", h_ing=120)
         for choice, label in (("x", "X"), ("y", "Y"), ("nej", "Ej föreskriven")):
             with self.subTest(extra_ok=choice):
                 f.uppdatera(extra_ok=choice)
                 with pymupdf.open(stream=f._pdf(), filetype="pdf") as doc:
                     text = " ".join(doc[0].get_text().split())
+                self.assertIn("Stålrörspålar eller betongpålar Ingjutning 120", text)
+                self.assertNotRegex(text, "Pållängd|Fritt över|Täckskikt|1 st 300")
                 reference = "Se armeringsunderlag bottenplatta"
                 expected = label if choice == "nej" else f"{label} {reference}"
                 self.assertIn(f"Basnät X och Y {reference} Förstärkning {expected} Principskiss", text)

@@ -307,25 +307,22 @@ function projectDrawing(m,meta,iso){
       if(cy<top+4)cy=base+5;
       pointer(key,mid-12*i++,cy,X,Y);
     }
-    dim(left-7-(field?m.wing/cut:0),base,h/cut,'h = '+num(h,2)+'¹',6,true);
+    dim(left-7-(field?m.wing/cut:0),base,h/cut,'h = '+num(h,2)+(field?'':'¹'),6,true);
     chain(left,274,span,cut,false,side&&!m.four,-5);
     dim(left,281,span/cut,span,-7);
     if(behind&&!wall)txt(mid,286,'Pelare i bakgrunden',2.55,gray,false,'middle');
   }
   section(false);section(true);
-  txt(157,286,'¹ Fundamenthöjden inkluderar bottenplattans tjocklek.',2.75,gray,false,'middle');
+  if(!field)txt(157,286,'¹ Fundamenthöjden inkluderar bottenplattans tjocklek.',2.75,gray,false,'middle');
   head(310,34,96,'05',field?'Geometri':'Geometri och material','Mått i mm');
   const dims=(...values)=>values.map(t=>num(t,2)).join(' × ');
   const geometryY=field?43:40.5;
   pairs(geometryY,[['Fundament L × B × h',dims(L,B,h)]]);
   txt(310,geometryY+(field?5:3.5),'h avser total höjd inklusive bottenplattans tjocklek.',2.65,gray).setAttribute('font-style','italic');
-  line(310,field?52:45.4,406,field?52:45.4,light,.16);
-  const clearance=[steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)];
-  rect(310,69.5,96,7,'#edf4f6','none');
-  if(field){
-    pairs(61,[clearance]);
-    pairs(74,[['Täckskikt ÖK bottenplatta',num(v.c_ok,2)]]);
-  }else{
+  if(!field){
+    line(310,45.4,406,45.4,light,.16);
+    const clearance=[steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)];
+    rect(310,69.5,96,7,'#edf4f6','none');
     pairs(48.7,[
       [wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
       ['Betong',v.betong],['Armeringsstål',v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)],clearance],4.7);
@@ -336,24 +333,31 @@ function projectDrawing(m,meta,iso){
     txt(361,74,'Armering totalt',2.85,gray);
     txt(404,74,Number.isFinite(kg)?'≈ '+num(kg,1)+' kg':'Ej beräknad',3,navy,true,'end',21);
   }
-  head(310,81,96,'06',steel?'Pålar och tryckplåtar':'Pålar','mm');
-  pairs(88,steel?[['Stålrörspålar',v.n_p+' st '+v.profil],['Ytterdiameter × gods','Ø'+dims(m.spacing.dimension,v.t_p)],
-    ['Tryckplåt per påle',dims(a,a,v.t_pl)],['Ingjutning till ÖK plåt',num(cover,2)]]:
-    [['Betongpålar',v.n_p+' st '+dims(a,a)],['Ingjutning',num(cover,2)],['Pållängd',num(v.pallangd,2)+' m']],5.6);
-  rect(310,109,96,6.6,'#edf4f6','none');
+  head(310,field?62:81,96,'06',steel?'Pålar och tryckplåtar':'Pålar','mm');
+  const embedment=[steel?'Ingjutning till ÖK plåt':'Ingjutning',num(cover,2)];
+  if(field){
+    pairs(71,[['Stålrörspålar eller betongpålar',''],embedment],9);
+  }else{
+    pairs(88,steel?[['Stålrörspålar',v.n_p+' st '+v.profil],['Ytterdiameter × gods','Ø'+dims(m.spacing.dimension,v.t_p)],
+      ['Tryckplåt per påle',dims(a,a,v.t_pl)],embedment]:
+      [['Betongpålar',v.n_p+' st '+dims(a,a)],embedment,['Pållängd',num(v.pallangd,2)+' m']],5.6);
+  }
+  const tableY=field?88:109;
+  rect(310,tableY,96,6.6,'#edf4f6','none');
   const coord=t=>(t>0?'+':'')+num(t,3);
   const individual=!field&&v.lika_laster==='nej',uls=m.loads?.uls.piles;
   const columns=individual?[312,348,375,404]:[312,366,404];
   [['Påle','X₀ [mm]','Y₀ [mm]','ULS [kN]'],...nominal.map(([x,y],i)=>['P'+(i+1),coord(x),coord(y),individual?num(uls[i],3):''])].forEach((row,i)=>{
-    columns.forEach((x,j)=>txt(x,113.5+i*6.2,row[j],2.88,navy,!i||!j,j?'end':'start',25));
-    line(310,115.5+i*6.2,406,115.5+i*6.2,light,.16);
+    const y=tableY+4.5+i*6.2;
+    columns.forEach((x,j)=>txt(x,y,row[j],2.88,navy,!i||!j,j?'end':'start',25));
+    line(310,y+2,406,y+2,light,.16);
   });
-  if(field)txt(310,127,'P1 centrerad i fundamentet.',2.75,gray);
+  if(field)txt(310,109,'P1 centrerad i fundamentet.',2.75,gray);
   else txt(310,145,'Teoretiska lägen från centrum · c/c '+num(v.cc,2)+' mm.',2.75,gray);
-  head(310,field?137:154,96,'07',field?'Korgarmering':'Armeringsförteckning','mm');
+  head(310,field?124:154,96,'07',field?'Korgarmering':'Armeringsförteckning','mm');
   if(!list.length)txt(310,148,'Ingen korgarmering föreskriven.');
   list.forEach(([,c,t,q,s],i)=>{
-    const y=field?147+i*14:list.length>3?162+i*11.5:166+i*14;
+    const y=field?136+i*17:list.length>3?162+i*11.5:166+i*14;
     flag(314,y+1.6,i+1,c);
     txt(320,y,t,3.2,navy,true);
     txt(406,y,q,3.2,c,true,'end',41);
