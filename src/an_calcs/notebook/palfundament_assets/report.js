@@ -88,7 +88,6 @@ function calculationRows(state){
   const slope=load=>'θ_'+state.angles.find(p=>p.strut[0]===String(load.governing)).strut;
   const diag=state.angles.find(p=>+p.strut[0]===uls.diagonal+1);
   function individualGeometry(){
-    if(state.four)row('sf','Avstånd mellan armeringsremsor','s_f','s_p',v.cc,'mm','Projekterat läge');
     const l='l_'+diag.strut;
     row('diag','Diagonallängd',l,null,state.members[uls.diagonal].length,'mm',diagonal,'Avstånd mellan noder');
     row('slope','Lutning mot horisontalplanet','θ_'+diag.strut,['arcsin(',frac('z',l),')'],diag.theta,'°',diagonal);
@@ -233,7 +232,8 @@ function calculationRows(state){
     group='Övre nod (CCC) · N1–N4';
     calc('sigma_Rd_CCC','Gräns vid övre nod','σ_Rd,CCC','ν′ · f_cd','MPa','EC2 (6.60)');
     if(state.wall){
-      calc('b_eff','Tryckbredd per pålrad','b_eff','min(s_f; B − s_f)','mm','Antagen centrerad remsa utan överlapp');
+      const pitch=state.individual?'s_p':'s_f';
+      calc('b_eff','Tryckbredd per pålrad','b_eff','min('+pitch+'; B − '+pitch+')','mm','Antagen centrerad remsa utan överlapp');
       calc('A_0','Yta under vägg','A_0',frac('b_x · b_eff','2'),'mm²','Per övre nod');
     }else calc('A_0','Yta under pelare','A_0',frac('b_x · b_y','4'),'mm²','En fjärdedel per nod');
     calc('sigma_0',state.wall?'Tryck under vägg':'Tryck under pelare','σ_Ed,0',frac('1 000 · N_Ed','4 · A_0'),'MPa','Jämnt tryck över fyra nodytor');
@@ -254,7 +254,7 @@ function calculationRows(state){
         stackHeights.map(x=>num(x,3)).join(' + ')+' mm');
       row('center','Stålcentrum från UK','y_s,'+axis,['c + ',frac('m · ϕ + (m − 1) · s_v','2')],b.center,'mm','Lika lager');
       row('depth','Effektiv höjd','d_'+axis,'h − y_s,'+axis,b.d,'mm','Till stålets tyngdpunkt');
-      row('gap','Fritt mellan banden','a_band','s_f − (n − 1) · s − ϕ',b.gap,'mm','Parallella band');
+      row('gap','Fritt mellan banden','a_band','s_p − (n − 1) · s − ϕ',b.gap,'mm','Parallella band');
       reinforcement(b,b,transverse,axis);
     }
     return rows;
@@ -328,7 +328,7 @@ function calculationRows(state){
   function reinforcement(v,q,width,axis){
     const tag=axis?' · '+axis.toUpperCase():'';
     const calc=(key,name,symbol,rhs,unit,source,sub)=>row(key,name,symbol,rhs,q[key],unit,source,sub);
-    if(axis) spacing(v,q,width+' − s_f');
+    if(axis) spacing(v,q,width+' − s_p');
     group='Dragbandsarmering (ULS)'+tag;
     calc('A_phi','Area per stång','A_ϕ',frac(['π · ',pow('ϕ','2')],'4'),'mm²','Cirkulärt tvärsnitt');
     calc('A_s','Vald armeringsarea','A_s','n · m · A_ϕ','mm²','Alla lager');
@@ -340,7 +340,7 @@ function calculationRows(state){
       row('w_k','Sprickbredd','w_k',null,null,'',q.error,'Ej beräknad');
       return;
     }
-    calc('b_verksam','Böjsnittets bredd','b',axis?'min(n · s; '+width+' − s_f; s_f)':'min(n · s; B)','mm','Antagen remsbredd');
+    calc('b_verksam','Böjsnittets bredd','b',axis?'min(n · s; '+width+' − s_p; s_p)':'min(n · s; B)','mm','Antagen remsbredd');
     calc('alpha_e','Modulkvot','α_e',frac('E_s','E_cm'),'','Utan krypning');
     calc('x','Neutralaxelns djup','x',frac('2 · d',['1 + ',root(['1 + ',frac('2 · b · d','α_e · A_s')])]),'mm','Från tryckkanten');
     calc('h_c_eff','Effektiv dragzonshöjd','h_c,eff',['min(2,5 · (h − d); ',frac('h − x','3'),'; ',frac('h','2'),')'],'mm','EC2 7.3.2(3)');

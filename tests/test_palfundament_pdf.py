@@ -73,7 +73,9 @@ class TestFundamentPdf(unittest.TestCase):
                         if params.get("a_p"):
                             self.assertIn("UK korg 125 mm", drawing)
                             self.assertIn("Fritt över påltopp", drawing)
-                        self.assertIn("ANMÄRKNING", drawing)
+                        self.assertNotIn("ANMÄRKNING", drawing)
+                        self.assertNotIn("Principiell armering", drawing)
+                        self.assertNotIn("detaljprojekteras separat", drawing)
                         self.assertNotIn("KONTROLLER ATT GRANSKA", drawing)
                         if params.get("typ") == "vagg":
                             self.assertIn("tvärs väggen", drawing)

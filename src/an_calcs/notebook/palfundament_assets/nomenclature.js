@@ -28,7 +28,7 @@ function nomenclature(m,rows){
   }else put(geo,'L_p','Pållängd',v.pallangd,'m');
   dimension('h_ing',m.steel?'Ingjutning till överkant tryckplåt':'Ingjutning till påltopp',m.cover);
   dimension('a_p',m.steel?'Fritt över tryckplåt':'Fritt över påltopp',v.a_p);
-  dimension('s_p','Projekterat pålavstånd c/c',v.cc,'cc');
+  dimension('s_p',m.four?'Projekterat c/c för pålar och armeringsremsor':'Projekterat pålavstånd c/c',v.cc,'cc');
   if(m.individual){
     if(v.tolerans)dimension('r','Tolerans för radiell förskjutning',v.tolerans);
     m.offsets.forEach((d,i)=>{

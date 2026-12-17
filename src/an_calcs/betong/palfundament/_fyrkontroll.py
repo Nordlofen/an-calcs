@@ -24,8 +24,8 @@ def stalnivaer(v):
 def _band(m, axis, band, n):
     v = m["values"]
     trans = m["width" if axis == "x" else "length"]
-    # Varje remsa centreras över pålraden. Räkna inte samma betong två gånger.
-    cc = m["actual_cc"]
+    # Armeringsremsorna ligger kvar över de teoretiska pålraderna.
+    cc = v["cc"]
     span = (n-1)*band["s"] + band["phi"]
     width = min(n*band["s"], trans-cc, cc)
     side = (trans-cc-span)/2

@@ -295,7 +295,6 @@ function projectDrawing(m,meta,iso){
     line(310,115.5+i*6.2,406,115.5+i*6.2,light,.16);
   });
   txt(310,145,'Teoretiska lägen från centrum · c/c '+num(v.cc,2)+' mm.',2.75,gray);
-  if(m.four&&m.actual_cc!==v.cc)txt(310,149,'Armeringsremsor c/c '+num(m.actual_cc,2)+' enligt beräknad geometri.',2.65,gray);
   head(310,154,96,'07','Armeringsförteckning','mm');
   list.forEach(([,c,t,q,s],i)=>{
     const y=list.length>3?163+i*12:167+i*14;
@@ -305,9 +304,6 @@ function projectDrawing(m,meta,iso){
     txt(320,y+4.7,s,2.85,gray,false,'start',86);
     line(310,y+7,406,y+7,light,.18);
   });
-  txt(310,214,'ANMÄRKNING',2.8,teal,true);
-  txt(310,219.3,'Principiell armering. Bockning, skarvar och',2.9);
-  txt(310,224,'förankring detaljprojekteras separat.',2.9);
   line(305,231,413,231,navy,.37);
   const comment=meta.kommentar_projektering.trim().replace(/\s+/g,' ');
   if(comment){

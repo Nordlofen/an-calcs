@@ -26,12 +26,12 @@ function drawnOuterDepth(data,axis,b,depth){
 
 // Shared centre lines for the interactive model and the dimensioned drawing.
 function reinforcementBars(data,nominalOnly=false){
-  const {length:L,width:B,h,cover,values:v,bottom,actual_cc:cc}=data;
+  const {length:L,width:B,h,cover,values:v,bottom}=data;
   const bars=[];
   const cage=data.cage, bands=data.bands||{x:{...v,c:data.check.c}};
   const inset=cage?.levels.length?v.phi_h:0;
   for(const [axis,b] of Object.entries(bands)){
-    const offsets=data.four?[-cc/2,cc/2]:[0];
+    const offsets=data.four?[-v.cc/2,v.cc/2]:[0];
     const half=(axis==='x'?L:B)/2;
     const top=cage?h-v.c_sida:h-.03*(h-(2*(b.center??bottom)-b.c));
     for(const offset of offsets) for(let j=0;j<b.lager;j++) for(let i=0;i<b.n;i++){

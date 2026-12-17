@@ -172,10 +172,11 @@ I individuellt läge kan du dra en påle i **Plan** eller ange signerade mått:
 inte ett normkrav. Noll stänger av cirkeln. **Nollställ felslagning** tar
 bort alla förskjutningar.
 
-Vid individuell felslagning ligger fundament, övre noder och armeringsremsor
-kvar i projekterade lägen. Dragbanden i fackverket följer pålnoderna.
+Armeringen ligger kvar i projekterat läge oavsett felslagning. Vid fyra pålar
+används teoretiskt pålavstånd `s_p = cc` mellan armeringsremsorna även för
+täckskikt, fritt avstånd och böjsnittets bredd. Dragbanden i fackverket följer pålnoderna.
 Överföringen mellan dessa och armeringsremsorna verifieras inte. Vid två
-pålar eller fyrpålsvägg behålls vertikal jämvikt och den horisontella
+pålar eller fyrpålsvägg med individuell felslagning behålls vertikal jämvikt och den horisontella
 komponenten projiceras på bandet. Om tvärkraft återstår visas endast
 jämförelsevärden och inga armeringsförslag. För fyrpålsfundament med pelare
 löses de två bandkrafterna gemensamt per pålnod, även vid sneda band.
@@ -376,7 +377,8 @@ felslagning. I individuellt läge ligger övre noder kvar vid y = ±cc/2. Höjde
 
 Undre noder räknas som CCT med rektangulär projektion. För övre CCC-noder
 antas en centrerad tryckremsa per rad med bredd `min(s_f, B − s_f)`,
-där `s_f = cc + 2·delta`. Bredden begränsas av kanten och av att remsorna
+där `s_f = cc + 2·delta` vid symmetrisk felslagning. Vid individuell
+felslagning används `s_p` för de övre noderna. Bredden begränsas av kanten och av att remsorna
 inte får överlappa. Detta är ett modellantagande. Lastöverföringen från
 väggen till dessa remsor, böjning längs väggen och tvärarmering i Y måste
 bedömas separat.

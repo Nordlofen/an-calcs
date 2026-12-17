@@ -206,7 +206,7 @@ function calculationReport(m,meta,iso,checks){
     table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),'–']),'loads')+
     '<p>Origo i fundamentets centrum.'+(v.tolerans?' Tolerans: Δr ≤ '+num(v.tolerans,2)+' mm.':'')+
     (m.wall?' Halva vägglasten per pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.':'')+
-    (m.individual?' Armeringen ligger i projekterade remsor. Lastöverföring vid excentricitet kontrolleras inte.':'')+'</p>';
+    (m.individual||m.four&&v.delta?' Armeringen ligger i projekterade remsor. Lastöverföring vid excentricitet kontrolleras inte.':'')+'</p>';
   const group=name=>rows.filter(r=>r.group.startsWith(name));
   chapter('Indata och laster','Längder i mm och krafter i kN om inget annat anges.',[
     ['Geometri, material och armering',[],inputs],

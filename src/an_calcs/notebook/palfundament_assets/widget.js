@@ -730,7 +730,7 @@ function mount(el, initial, model){
     output.replaceChildren();
     if(!state||state.error) return;
     if(tab==='Beteckningar'){showNomenclature(output,state,report,{add,linked,notation});return}
-    if(state.individual&&['Kontroller','Beräkningar'].includes(tab))
+    if((state.individual||state.four&&state.values.delta)&&['Kontroller','Beräkningar'].includes(tab))
       add(output,'p','','Bandkrafter avser de flyttade noderna. Armeringen ligger kvar i projekterade remsor. Överföring till dessa och eventuell excentricitet kontrolleras inte.');
     if(state.transverse)add(output,'p','warning',state.transverse);
     if(state.node_warning)add(output,'p','warning',state.node_warning);

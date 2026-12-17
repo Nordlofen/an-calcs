@@ -304,6 +304,9 @@ class TestProjektering(unittest.TestCase):
         self.assertEqual(m["nodes"]["N1"], [-150, -375, 0])
         self.assertEqual(m["nodes"]["N3"], [150, 375, 0])
         self.assertEqual(m["nominal"][2], [325, 325])
+        self.assertEqual(m["actual_cc"], 750)
+        self.assertEqual(m["bands"]["x"]["gap"], 650 - 5*90 - 20)
+        self.assertEqual(m["bands"]["x"]["side_cover"], (1450 - 650 - 5*90 - 20)/2)
         self.assertEqual(m["check"]["N_rad"], 1800)
         self.assertEqual(m["check"]["nodtyp"], "CCT")
         self.assertEqual(set(m["checks"]), {"1", "2", "0", "hx"})
@@ -374,6 +377,18 @@ class TestProjektering(unittest.TestCase):
                 shifted = fn(dict(delta=50, paltyp=typ))["modell"]
                 self.assertEqual(shifted["nominal"], fn(dict(paltyp=typ))["modell"]["nominal"])
                 self.assertEqual(shifted["actual_cc"], 1600)
+
+    def test_felslagning_flyttar_inte_armeringsremsor(self):
+        for typ in ("pelare", "vagg"):
+            for shift in (dict(delta=50), dict(felslagning="individuell", dx_1=-50, dy_1=-50)):
+                with self.subTest(typ=typ, shift=shift):
+                    m = projektera_fyrapal(dict(typ=typ, **shift))["modell"]
+                    self.assertEqual(m["nodes"]["N5"][:2], [-800, -800])
+                    for band in m["bands"].values():
+                        self.assertEqual(band["side_cover"], 40)
+                        self.assertEqual(band["gap"], 780)
+                        self.assertEqual(band["strip"], 800)
+                        self.assertEqual(band["b_verksam"], 800)
 
     def test_fyrapal_dragzon(self):
         px = dict(korg="nej", cc=750, L=1500, B=1500, b_x=500, b_y=500, t=150)
@@ -605,6 +620,10 @@ class TestProjektering(unittest.TestCase):
                 for typ in ("pelare", "vagg"):
                     f = Palfundament(n_p=count, typ=typ)
                     self.addCleanup(f.close)
+                    initial = page.evaluate("m=>reinforcementBars(m)", f.result)
+                    for shift in (dict(delta=50), dict(felslagning="individuell", dx_1=-50, dy_1=-50)):
+                        f.uppdatera(**shift)
+                        self.assertEqual(page.evaluate("m=>reinforcementBars(m)", f.result), initial)
                     for opts in (dict(), dict(underst="y"), dict(korg="nej"),
                                  dict(korg="ja", sammanhallning="nej"), dict(korg="nej")):
                         f.uppdatera(**opts)
@@ -695,19 +714,24 @@ class TestProjektering(unittest.TestCase):
             self.assertIn("Vägglast per fackverk", page.locator("[data-id=N_rad]").inner_text())
             self.assertIn("800 mm", page.locator("[data-id=b_eff]").inner_text())
             self.assertEqual(page.locator("[data-id=Ty], [data-id=ry], [data-id=sigma_hy]").count(), 0)
-            four.uppdatera(korg="ja", sammanhallning="ja", n_k=2)
+            four.uppdatera(korg="ja", sammanhallning="ja", n_k=2, delta=50)
             four.exportera_html(path)
             page.reload()
             page.get_by_role("button", name="Beräkningar", exact=True).click()
             page.locator(".calcs").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
             base = page.locator("[data-id=c_base] td")
+            for key in ("gap_x", "c_sida_x", "b_verksam_x"):
+                cells = page.locator(f"[data-id={key}] td")
+                self.assertIn("sp", cells.nth(1).text_content())
+                self.assertIn("1 500", " ".join(cells.nth(2).text_content().split()))
+            self.assertIn("700 mm", page.locator("[data-id=b_eff]").inner_text())
             self.assertEqual(base.nth(2).text_content(), "100+12")
             self.assertEqual(base.nth(3).text_content(), "112 mm")
             for label in ("Bärarmering", "Korg", "Sammanhållning"):
                 page.get_by_role("checkbox", name=label, exact=True).uncheck()
             self.assertEqual(base.nth(3).text_content(), "112 mm")
             four.uppdatera(typ="pelare", lika_laster="nej", R_Ed_4=1400, R_SLS_1=800,
-                           N_Ed=2300, korg="nej", sammanhallning="ja")
+                           N_Ed=2300, korg="nej", sammanhallning="ja", delta=0)
             four.exportera_html(path)
             page.reload()
             page.get_by_role("button", name="Kontroller", exact=True).click()
