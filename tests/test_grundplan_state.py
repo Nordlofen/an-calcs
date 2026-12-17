@@ -14,7 +14,7 @@ sys.path.insert(0, str(SOURCE))
 HAS_NOTEBOOK = all(importlib.util.find_spec(name) for name in ("anywidget", "PIL", "pypdfium2"))
 if HAS_NOTEBOOK:
     from PIL import Image
-    from an_calcs.notebook import Grundplan
+    from an_calcs.notebook import Grundplan, Palfundament
 
 
 @unittest.skipUnless(HAS_NOTEBOOK, "Installera an-calcs[notebook] för notebooktesterna.")
@@ -36,6 +36,66 @@ class TestGrundplanState(unittest.TestCase):
         with patch.object(plan, "send") as send:
             plan._on_message(None, message, [])
             return send.call_args.args[0]
+
+    def test_shared_project_keeps_cases_separate_in_both_save_orders(self):
+        for first in ("grundplan", "palfundament"):
+            with self.subTest(first=first):
+                path = self.folder / (first + ".json")
+                target = dict(key="A", state_file=str(path))
+                plan = self.plan(self.drawing, **target)
+                plan.lagg_till(.2, .3, littera="VS1")
+                fund = Palfundament(**target, n_p=4, cc=1300)
+                self.addCleanup(fund.close)
+                owner, other = (plan, fund) if first == "grundplan" else (fund, plan)
+                owner.spara()
+                before = path.read_bytes()
+                def keys(view):
+                    return next(c["keys"] for c in view._save_choices() if c["path"] == str(path))
+
+                self.assertEqual(keys(other), [])
+                self.assertEqual(path.read_bytes(), before)
+                self.assertTrue(other._save_as(**target))
+                self.assertEqual(json.loads(path.read_bytes())["projects"], json.loads(before)["projects"])
+                plan.titel = "Hus A"
+                plan.spara()
+                fund.uppdatera(cc=1400)
+                fund.spara()
+                restored = self.plan(**target)
+                self.assertEqual(restored.titel, "Hus A")
+                self.assertEqual(restored.taggar, plan.taggar)
+                opened = Palfundament()
+                self.addCleanup(opened.close)
+                self.assertTrue(opened._project_action("save", target)["conflict"])
+                opened._project_action("open_case", target)
+                self.assertEqual(opened.inputs["cc"], 1400)
+                opened._project_action("rename_saved_case", dict(target, new_key="B"))
+                self.assertEqual(keys(plan), ["A"])
+                self.assertEqual(keys(opened), ["B"])
+                self.assertTrue(self.command(plan, action="delete_saved_case", **target, confirmed=True)["ok"])
+                saved = Palfundament("B", state_file=path)
+                self.addCleanup(saved.close)
+                self.assertEqual(saved.inputs, fund.inputs)
+                self.assertEqual(keys(self.plan(**target)), [])
+                self.assertEqual(json.loads(path.read_bytes())["format"], owner._STATE_FORMAT)
+
+    def test_shared_project_rejects_portable_overwrite_and_invalid_sections(self):
+        plan = self.plan(self.drawing, key="Plan", state_file=self.store)
+        plan.spara()
+        fund = Palfundament("PF01", state_file=self.store)
+        self.addCleanup(fund.close)
+        before = self.store.read_bytes()
+        with self.assertRaisesRegex(ValueError, "export"):
+            fund.spara(self.store)
+        with patch.object(Path, "replace", side_effect=OSError("Skrivfel")):
+            with self.assertRaises(OSError):
+                fund.spara()
+        self.assertEqual(self.store.read_bytes(), before)
+        for changes in (dict(palfundament_projects=[]), dict(version=2), dict(format="okänd")):
+            invalid = json.dumps(dict(json.loads(before), **changes)).encode()
+            self.store.write_bytes(invalid)
+            with self.assertRaises(ValueError):
+                fund.spara()
+            self.assertEqual(self.store.read_bytes(), invalid)
 
     def test_first_ui_save_binds_destination_and_generates_pasteable_arguments(self):
         plan = self.plan(self.drawing)

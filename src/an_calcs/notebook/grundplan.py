@@ -540,7 +540,7 @@ class Grundplan(ProjectStorage, anywidget.AnyWidget):
                        "bulk_same_type": sorted(_BULK_SAME_TYPE)}
         self.background = {}
         try:
-            projects = self._read_state_file()["projects"] if self._key is not None else {}
+            projects = self._projects(self._read_state_file()) if self._key is not None else {}
             if self._key in projects:
                 self._load_document(json.dumps(projects[self._key], ensure_ascii=False, allow_nan=False).encode("utf-8"))
             else:

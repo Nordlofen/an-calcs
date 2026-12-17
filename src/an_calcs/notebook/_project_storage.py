@@ -1,8 +1,29 @@
 """Lokal lagring av namngivna fall för notebookvyer."""
 
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import tempfile
+
+
+_PROJECT_SECTIONS = {
+    "an-calcs-grundplan-state": "grundplan_projects",
+    "an-calcs-palfundament-state": "palfundament_projects",
+}
+
+
+@contextmanager
+def _writing(path):
+    # Lock the whole read-modify-replace operation, even across notebook kernels.
+    lock = path.with_name(f".{path.name}.lock")
+    try:
+        lock.touch(exist_ok=False)
+    except FileExistsError as exc:
+        raise ValueError(f"Projektfilen är låst. Försök spara igen: {path.name}") from exc
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
 
 
 def _storage_settings(key, state_file):
@@ -67,10 +88,19 @@ class ProjectStorage:
             return {"format": self._STATE_FORMAT, "version": 1, "projects": {}}
         except json.JSONDecodeError as exc:
             raise ValueError(f"State-filen innehåller ogiltig JSON: {path}") from exc
-        if (not isinstance(state, dict) or state.get("format") != self._STATE_FORMAT
-                or state.get("version") != 1 or not isinstance(state.get("projects"), dict)):
-            raise ValueError(f"Filen är inte en {type(self).__name__}-state-fil: {path}")
+        if (not isinstance(state, dict) or not isinstance(state.get("format"), str)
+                or state["format"] not in _PROJECT_SECTIONS or state.get("version") != 1
+                or not isinstance(state.get("projects"), dict)
+                or any(not isinstance(state.get(k, {}), dict) for k in _PROJECT_SECTIONS.values())):
+            raise ValueError(f"{path.name} är inte en giltig projektfil för Grundplan eller "
+                             "Pålfundament. Välj ett annat filnamn.")
         return state
+
+    def _projects(self, state):
+        # The original view keeps its v1 "projects" map, including in older clients.
+        if state["format"] == self._STATE_FORMAT:
+            return state["projects"]
+        return state.setdefault(_PROJECT_SECTIONS[self._STATE_FORMAT], {})
 
     def _storage(self):
         if self._key is None:
@@ -83,12 +113,14 @@ class ProjectStorage:
         if key is None:
             raise ValueError("Ange key för projektet.")
         key, path, argument = _storage_settings(key, state_file)
-        state = self._read_state_file(path)
-        if (key, path) != (self._key, self._state_file) and key in state["projects"] and not overwrite:
-            return False
-        state["projects"][key] = self._document()
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._write_json(path, state)
+        with _writing(path):
+            state = self._read_state_file(path)
+            projects = self._projects(state)
+            if (key, path) != (self._key, self._state_file) and key in projects and not overwrite:
+                return False
+            projects[key] = self._document()
+            self._write_json(path, state)
         # Only bind the new destination after a successful write.
         self._key, self._state_file, self._state_file_argument = key, path, argument
         self._publish()
@@ -100,17 +132,19 @@ class ProjectStorage:
         if not isinstance(key, str):
             raise ValueError("Välj ett sparat fall att ta bort.")
         key, path, _ = _storage_settings(key, state_file)
-        state = self._read_state_file(path)
-        if key not in state["projects"]:
-            raise ValueError("Det sparade fallet finns inte längre i projektfilen.")
-        del state["projects"][key]
-        self._write_json(path, state)
+        with _writing(path):
+            state = self._read_state_file(path)
+            projects = self._projects(state)
+            if key not in projects:
+                raise ValueError("Det sparade fallet finns inte längre i projektfilen.")
+            del projects[key]
+            self._write_json(path, state)
         detached = (key, path) == (self._key, self._state_file)
         if detached:
             # Keep the working document and its history; unbind only after a successful write.
             self._key = self._state_file = self._state_file_argument = None
             self._publish()
-        return {"deleted_key": key, "keys": sorted(key for key in state["projects"]
+        return {"deleted_key": key, "keys": sorted(key for key in projects
                 if isinstance(key, str) and key), "storage": self._storage(), "detached": detached}
 
     def _rename_saved_case(self, key, state_file, new_key):
@@ -120,22 +154,24 @@ class ProjectStorage:
         new_key = _heading_text(new_key.strip(), "Fallnamn")
         if not new_key:
             raise ValueError("Fallnamnet får inte vara tomt.")
-        state = self._read_state_file(path)
-        if key not in state["projects"]:
-            raise ValueError("Det sparade fallet finns inte längre i projektfilen.")
         changed = key != new_key
-        if changed and new_key in state["projects"]:
-            raise ValueError(f"Det finns redan ett sparat fall med namnet ‘{new_key}’ i projektfilen.")
-        if changed:
-            # Rename the saved document, without replacing it with unsaved working edits.
-            state["projects"][new_key] = state["projects"].pop(key)
-            self._write_json(path, state)
+        with _writing(path):
+            state = self._read_state_file(path)
+            projects = self._projects(state)
+            if key not in projects:
+                raise ValueError("Det sparade fallet finns inte längre i projektfilen.")
+            if changed and new_key in projects:
+                raise ValueError(f"Det finns redan ett sparat fall med namnet ‘{new_key}’ i projektfilen.")
+            if changed:
+                # Rename the saved document, without replacing it with unsaved working edits.
+                projects[new_key] = projects.pop(key)
+                self._write_json(path, state)
         renamed_current = (key, path) == (self._key, self._state_file)
         if changed and renamed_current:
             self._key = new_key
             self._publish()
         return {"renamed_key": new_key, "changed": changed, "renamed_current": renamed_current,
-                "keys": sorted(key for key in state["projects"] if isinstance(key, str) and key),
+                "keys": sorted(key for key in projects if isinstance(key, str) and key),
                 "storage": self._storage()}
 
     def _save_choices(self):
@@ -158,27 +194,35 @@ class ProjectStorage:
             if path == self._state_file:
                 argument = self._state_file_argument
             choices.append({"state_file": argument, "path": str(path), "name": path.name,
-                            "keys": sorted(key for key in state["projects"] if isinstance(key, str) and key)})
+                            "keys": sorted(key for key in self._projects(state) if isinstance(key, str) and key)})
         return choices
 
     def spara(self, fil=None):
         """Spara till nyckelns lokala state-fil eller exportera till en angiven fil.
 
-        Namngivna projekt delar en state-fil
-        utan att skriva över varandras nycklar. En explicit fil är alltid portabel.
+        Grundplan och Pålfundament kan dela en state-fil med separata fallnamn.
+        En explicit fil är alltid portabel.
         """
         document = self._document()
         if fil is None:
             if self._key is None:
                 raise ValueError(f"Ange en fil eller skapa {type(self).__name__} med key för lokal lagring.")
             path = self._state_file
-            state = self._read_state_file()
-            state["projects"][self._key] = document
-            document = state
             path.parent.mkdir(parents=True, exist_ok=True)
-        else:
-            path = Path(fil)
-        return self._write_json(path, document)
+            with _writing(path):
+                state = self._read_state_file()
+                self._projects(state)[self._key] = document
+                return self._write_json(path, state)
+        path = Path(fil)
+        with _writing(path):
+            if path.is_file():
+                try:
+                    existing = json.loads(path.read_bytes())
+                except (ValueError, UnicodeError):
+                    existing = None
+                if isinstance(existing, dict) and existing.get("format") in tuple(_PROJECT_SECTIONS):
+                    raise ValueError("En export får inte ersätta en projektfil. Välj ett annat filnamn.")
+            return self._write_json(path, document)
 
     @staticmethod
     def _write_json(path, document):

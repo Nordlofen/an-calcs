@@ -84,7 +84,11 @@ function projectMenu({root,model,add,button,title,upload,receive}){
     key.value=selected||'';
     refresh();
   }
-  files.onchange=()=>{filename.value='';showKeys('')};
+  files.onchange=()=>{
+    const name=saving?(key.hidden?'':key.value.trim())||title.value:'';
+    filename.value='';
+    showKeys(name);
+  };
   keys.onchange=()=>{key.value='';refresh();if(!key.hidden) key.focus()};
   dialog.onkeydown=e=>{
     e.stopPropagation();
@@ -139,7 +143,7 @@ function projectMenu({root,model,add,button,title,upload,receive}){
       return;
     }
     if(msg.choices){
-      choices=msg.choices;
+      choices=saving?msg.choices:msg.choices.filter(c=>c.keys.length);
       const storage=model.get('storage');
       files.replaceChildren(...choices.map(c=>new Option(c.name,c.state_file)));
       if(saving) files.prepend(new Option('Nytt projekt…',''));

@@ -353,8 +353,10 @@ fund.exportera_pdf("PF01-A4.pdf", underlag="berakning", nomenklatur=False)
 ```
 
 **Spara projekt** i Jupyter sparar namngivna fall i en lokal JSON-fil
-relativt kernelns arbetsmapp, precis som i Grundplan men med en separat
-projektfil för pålfundament. **Öppna** väljer ett fall eller importerar
+relativt kernelns arbetsmapp. Grundplan och Pålfundament kan använda samma
+projektfil, även om filen skapades i en äldre version. Varje vy visar och
+ändrar bara sina egna fall. Samma nyckel kan användas i båda vyerna.
+**Öppna** väljer ett fall eller importerar
 en portabel JSON-fil. **Exportera JSON** laddar ner enbart det aktuella fallet.
 Använd **Kopiera projekt + key** för att återställa fallet i en ny kernel:
 

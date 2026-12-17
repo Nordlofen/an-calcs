@@ -90,6 +90,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
     Välj paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30 för stålrör.
     Palfundament("PF01", state_file="Hus A") återställer ett fall. Spara med fund.spara().
+    Samma state_file kan användas för Grundplan och Pålfundament. Fallnamn är separata.
     Projektuppgifter per fundament: projektuppgifter={"projekt": "Hus A", "berakningsansvarig": "AN"}.
     kommentar_projektering och kommentar_berakning sparas separat i projektuppgifter.
     Tomt datum ger exportdagen. Ange nomenklatur=False för A4 utan beteckningsbilaga.
@@ -118,7 +119,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     def __init__(self, key=None, *, state_file=None, titel="PF01", projektuppgifter=None, **indata):
         self._init_storage(key, state_file)
         if self.key is not None:
-            projects = self._read_state_file()["projects"]
+            projects = self._projects(self._read_state_file())
             if self.key in projects:
                 titel, indata, projektuppgifter = _unpack(projects[self.key])
             elif projects:
@@ -264,7 +265,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
             if not isinstance(key, str):
                 raise ValueError("Välj ett sparat fall.")
             binding = _storage_settings(key, filename)
-            document = self._read_state_file(binding[1])["projects"].get(binding[0])
+            document = self._projects(self._read_state_file(binding[1])).get(binding[0])
         elif action == "import_json":
             binding = (None, None, None)
             document = msg["document"]
