@@ -46,7 +46,7 @@ def _band(m, axis, band, n):
             raise ValueError("Stånggruppen ryms inte under övre tryckzonen.")
         _sprickbredd(params, area, q["f_ctm"], q["E_cm"], steps, results, formulas)
     except ValueError as exc:
-        data["error"] = str(exc)
+        data["error"] = f"Dragband {axis.upper()}: {exc}"
     data.update({p["namn"]: p["value"] for p in steps+results if isinstance(p["value"], (int, float))})
     data["fits"] = (side >= v["c_sida"] and min(data["a_h"], data["gap"]) >= data["free"]
                     and (band["lager"] == 1 or band["s_v"] >= data["free"]))

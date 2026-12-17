@@ -483,7 +483,17 @@ def _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv):
     x = 2 * d / (1 + math.sqrt(1 + 2 * b * d / (alpha * As)))
     hc = min(2.5 * (h - d), (h - x) / 3, h / 2)
     if h - d > hc:
-        raise ValueError("Armeringens tyngdpunkt ligger utanför den effektiva dragzonen.")
+        # Visa fler decimaler om avrundningen annars döljer skillnaden.
+        digits = 1
+        while digits < 16 and round(h - d, digits) == round(hc, digits):
+            digits += 1
+        centrum, zon = (str(round(matt, digits)).removesuffix(".0").replace(".", ",")
+                        for matt in (h - d, hc))
+        raise ValueError(
+            f"Armeringens centrum ligger {centrum} mm från underkant. "
+            f"Den effektiva dragzonen når {zon} mm från underkant. "
+            "Öka fundamenthöjden eller se över armeringsplaceringen."
+        )
     Ac = b * hc
     rho = As / Ac
     if not 0 < rho < 1:

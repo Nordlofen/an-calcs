@@ -82,6 +82,21 @@ class TestProjektering(unittest.TestCase):
                 self.assertEqual(shifted["nominal"], fn(dict(paltyp=typ))["modell"]["nominal"])
                 self.assertEqual(shifted["actual_cc"], 1600)
 
+    def test_fyrapal_dragzon(self):
+        px = dict(cc=750, L=1500, B=1500, b_x=500, b_y=500, t=150)
+        for lower, upper in (("x", "y"), ("y", "x")):
+            bands = projektera_fyrapal(dict(px, h=450, underst=lower))["modell"]["bands"]
+            self.assertIn("w_k", bands[lower])
+            self.assertNotIn("w_k", bands[upper])
+            self.assertEqual(bands[upper]["error"], (
+                f"Dragband {upper.upper()}: Armeringens centrum ligger 130 mm från underkant. "
+                "Den effektiva dragzonen når 119 mm från underkant. "
+                "Öka fundamenthöjden eller se över armeringsplaceringen."
+            ))
+        for band in projektera_fyrapal(dict(px, h=500))["modell"]["bands"].values():
+            self.assertNotIn("error", band)
+            self.assertIn("w_k", band)
+
     def test_fyrapal_projekt(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td)/"fyra.json"

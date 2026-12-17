@@ -567,7 +567,7 @@ function mount(el, initial, model){
     output.replaceChildren();
     if(!state||state.error) return;
     if(state.node_warning)add(output,'p','warning',state.node_warning);
-    for(const [axis,b] of Object.entries(state.bands||{}))if(b.error)add(output,'p','warning',axis.toUpperCase()+': '+b.error);
+    for(const b of Object.values(state.bands||{}))if(b.error)add(output,'p','warning',b.error);
     if(state.warning) add(output,'p','warning','Lokala kontroller saknas: '+state.warning);
     const {values:v,actual_cc:cc,angle_check:limits,members}=state;
     const angleStatus=limits.ok?'Inom intervallet':'Utanför intervallet';
