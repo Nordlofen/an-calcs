@@ -79,7 +79,8 @@ function projectDrawing(m,meta,iso){
       line(...p(t,off),...p(t,off>0?-1.5:1.5),gray,.17);
       line(...p(t-1,1),...p(t+1,-1),navy,.32);
     }
-    txt(...p(length/2,-1.15),num(value,2),2.85,navy,false,'middle',length-.5,vertical?-90:0);
+    const label=typeof value==='string'?value:num(value,2);
+    txt(...p(length/2,-1.15),label,2.85,navy,false,'middle',length-.5,vertical?-90:0);
   }
   function chain(x,y,size,k,vertical=false,single=vertical&&!m.four,off=5){
     const span=single?0:v.cc,edge=(size-span)/2;
@@ -289,24 +290,28 @@ function projectDrawing(m,meta,iso){
       if(cy<top+4)cy=base+5;
       pointer(key,mid-12*i++,cy,X,Y);
     }
-    dim(left-7,base,h/cut,h,6,true);
+    dim(left-7,base,h/cut,'h = '+num(h,2)+'¹',6,true);
     chain(left,274,span,cut,false,side&&!m.four,-5);
     dim(left,281,span/cut,span,-7);
     if(behind&&!wall)txt(mid,286,'Pelare i bakgrunden',2.55,gray,false,'middle');
   }
   section(false);section(true);
+  txt(157,286,'¹ Fundamenthöjden inkluderar bottenplattans tjocklek.',2.75,gray,false,'middle');
   head(310,34,96,'05','Geometri och material','Mått i mm');
   const dims=(...values)=>values.map(t=>num(t,2)).join(' × ');
-  pairs(41,[['Fundament L × B × h',dims(L,B,h)],[wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
+  pairs(40.5,[['Fundament L × B × h',dims(L,B,h)]]);
+  txt(310,44,'h avser total höjd inklusive bottenplattans tjocklek.',2.65,gray).setAttribute('font-style','italic');
+  line(310,45.4,406,45.4,light,.16);
+  pairs(48.7,[[wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
     ['Betong',v.betong],['Armeringsstål',v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)],
-    [steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)]],5.1);
+    [steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)]],4.7);
   const kg=reinforcementKg(m,bars);
-  rect(310,68.5,96,7,'#edf4f6','none');
-  line(359,69.5,359,74.5,light,.2);
-  txt(312,73,'Betong, brutto',2.85,gray);
-  txt(357,73,num(L*B*h/1e9,3)+' m³',3,navy,true,'end',22);
-  txt(361,73,'Armering totalt',2.85,gray);
-  txt(404,73,Number.isFinite(kg)?'≈ '+num(kg,1)+' kg':'Ej beräknad',3,navy,true,'end',21);
+  rect(310,69.5,96,7,'#edf4f6','none');
+  line(359,70.5,359,75.5,light,.2);
+  txt(312,74,'Betong, brutto',2.85,gray);
+  txt(357,74,num(L*B*h/1e9,3)+' m³',3,navy,true,'end',22);
+  txt(361,74,'Armering totalt',2.85,gray);
+  txt(404,74,Number.isFinite(kg)?'≈ '+num(kg,1)+' kg':'Ej beräknad',3,navy,true,'end',21);
   head(310,81,96,'06',steel?'Pålar och tryckplåtar':'Pålar','mm');
   pairs(88,steel?[['Stålrörspålar',v.n_p+' st '+v.profil],['Ytterdiameter × gods','Ø'+dims(m.spacing.dimension,v.t_p)],
     ['Tryckplåt per påle',dims(a,a,v.t_pl)],['Ingjutning till ÖK plåt',num(cover,2)]]:

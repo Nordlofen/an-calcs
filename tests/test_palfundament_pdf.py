@@ -81,6 +81,10 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertTrue(sheet.get_images())
                         drawing = sheet.get_text()
                         quantities = " ".join(drawing.split())
+                        self.assertIn("h avser total höjd inklusive bottenplattans tjocklek.", quantities)
+                        self.assertEqual(quantities.count("¹ Fundamenthöjden inkluderar bottenplattans tjocklek."), 1)
+                        height = f"{fund.result['h']:,.0f}".replace(",", " ")
+                        self.assertEqual(quantities.count(f"h = {height}¹"), 2)
                         self.assertIn("Betong, brutto", quantities)
                         self.assertIn("Armering totalt", quantities)
                         if params.get("paltyp") == "stal":
