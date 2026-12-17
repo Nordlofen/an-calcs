@@ -134,6 +134,18 @@ function mount(el, initial, model){
         add(tr,'td','',row.result);
         add(tr,'td','',row.source);
       }
+      if(name==='Fackverkskrafter'){
+        add(section,'p','','Lokal nodjämvikt styr. Varje dragband dimensioneras för största ändbehovet. Krafterna utgör inte nödvändigtvis ett gemensamt jämviktssystem.');
+        for(const [key,load] of Object.entries(state.loads)){
+          const label=key.toUpperCase();
+          if(load.difference!==0)add(section,'p','',label+': ΣR − N = '+num(load.difference,3)+
+            ' kN. Skillnaden kan t.ex. bero på anslutande platta. Den lastöverföringen modelleras inte separat.');
+          const relative=load.relative==null?'ej definierad':num(100*load.relative,3)+' %';
+          add(section,'p','',label+' · Global jämförelse, minsta kvadratmetoden: rang '+load.rank+
+            ' · ‖Ax − b‖₂ = '+num(load.residual,3)+' kN · relativt ‖b‖₂: '+relative+'.');
+        }
+        add(section,'p','','Jämförelsen använder pålreaktioner och fria reaktionskomponenter i övre noder. Residualen avser detta system, inte anliggningslasten eller de dimensionerande ändkrafterna.');
+      }
       if(relevant.length){
         const summary=reportTable(section,'comparisons',['Kontroll','Villkor','Utnyttjande','Status']);
         for(const c of relevant){
@@ -279,9 +291,9 @@ function mount(el, initial, model){
     value.textContent=slider.value+' %';
     for(const n of [...legend.children].slice(0,2))n.hidden=!flags.Fackverk;
     const cage=state?.cage;
-    layerBoxes.Korg.parentElement.hidden=!cage;
+    layerBoxes.Korg.parentElement.hidden=!cage?.offsets.length;
     layerBoxes.Sammanhållning.parentElement.hidden=!cage?.levels.length;
-    cageLegend.hidden=!cage||!flags.Korg;
+    cageLegend.hidden=!cage?.offsets.length||!flags.Korg;
     tieLegend.hidden=!cage?.levels.length||!flags.Sammanhållning;
     zoneLegend.hidden=!flags.Nodzoner;
     nominalLegend.hidden=!flags.Teoretiska||!state?.values?.delta;
@@ -305,7 +317,9 @@ function mount(el, initial, model){
   }
   const fields={}, metrics={}, defaults={}, automatic={};
   const dimensions={L:'length',B:'width',h:'h',y_s:'bottom'};
-  const symbols={n_p:'n_p',y_s:'y_s',cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
+  const loadFields={N_Ed:'uls',N_SLS:'sls'};
+  const autoValue=(s,k)=>loadFields[k]?s?.loads?.[loadFields[k]].total:s?.[dimensions[k]];
+  const symbols={N_Ed:'N_Ed',N_SLS:'N_SLS',phi_h:'ϕ_h',n_p:'n_p',y_s:'y_s',cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
     t_pl:'t_pl',h_ing:'h_ing',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
     R_Ed:'R_Ed',R_SLS:'R_SLS',delta:'Δx',phi:'ϕ',n:'n',s:'s',lager:'m',s_v:'s_v',
     L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max'};
@@ -315,9 +329,9 @@ function mount(el, initial, model){
     y_s:'Gemensam nivå från underkant. Auto: medelvärde av stålcentrum i X och Y, ett modellantagande.',
     a_pl:'Hela plattan antas fördela lasten jämnt. Plåtens bärförmåga kontrolleras inte.',
     h_ing:'Från fundamentets underkant till överkant påle eller tryckplatta. Korg eller första bärlager ligger direkt ovanpå.',
-    phi_k:'Samma diameter för stående och liggande C-byglar. Bärarmeringen lyfts en bygeldiameter.',
+    phi_k:'Stående C-byglar lyfter bärarmeringen en bygeldiameter.',
     s_k:'Stående byglar fördelas jämnt, tvärs det understa bärlagret.',
-    n_k:'Två motstående liggande C-byglar per nivå. 0 ger endast stående byglar.',
+    n_k:'Två motstående liggande C-byglar per nivå. 0 ger inga liggande byglar.',
     kant_x:'Från pålens eller plattans kant till gaveln före felslagning.',
     kant_y:'Från pålens eller plattans kant till fundamentets långsida.',
     s:'Centrum till centrum i samma lager. Fritt avstånd är c/c minus stångdiametern.',
@@ -328,7 +342,11 @@ function mount(el, initial, model){
   const targets={cc:'dim:cc',alpha_target:'dim:angle',kant_x:'dim:kant_x',kant_y:'dim:kant_y',
     a_0:'dim:a_0',a_pl:'dim:a_0',h_ing:'dim:h_ing',steg:'dim:h',t:'dim:t',u:'dim:u',
     b_x:'dim:b_x',b_y:'dim:b_y',delta:'P1',R_Ed:'P1',R_SLS:'P1'};
-  let nodeInfo, diameter, spacingInfo, steelInfo, coverInfo, edgeInfo, angleInfo, topInfo, deltaInfo;
+  for(let i=1;i<=4;i++)for(const key of ['R_Ed','R_SLS']){
+    symbols[key+'_'+i]=key+','+i;
+    targets[key+'_'+i]='P'+i;
+  }
+  let loadInfo, nodeInfo, diameter, spacingInfo, steelInfo, coverInfo, edgeInfo, angleInfo, topInfo, deltaInfo;
   let cageInfo, ySection, areaTable, areaNote, barTitle;
 
   function showAreas(){
@@ -395,7 +413,7 @@ function mount(el, initial, model){
     if(name==='Armering Y')ySection=section;
     if(name==='Armering')barTitle=section.firstChild.lastChild;
     for(const [k,text,def,unit] of items){
-      const adjustable=Object.hasOwn(dimensions,k);
+      const adjustable=Object.hasOwn(dimensions,k)||!!loadFields[k];
       const row=add(content,adjustable?'div':'label','field');
       defaults[k]=def;
       const caption=add(row,'span','',text);
@@ -410,7 +428,7 @@ function mount(el, initial, model){
         cb.onchange=()=>{
           fields[k].disabled=cb.checked;
           if(!cb.checked){
-            fields[k].value=state?.[dimensions[k]]??fields[k].value;
+            fields[k].value=autoValue(state,k)??fields[k].value;
             fields[k].focus();
             fields[k].select();
           }
@@ -418,7 +436,7 @@ function mount(el, initial, model){
         };
       }
       if(symbols[k]) notation(add(row,'span','symbol'),symbols[k]);
-      const target=adjustable?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering Y'?'M5':'');
+      const target=loadFields[k]?'column':adjustable?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering Y'?'M5':'');
       if(target) linked(row,target);
       const cell=add(row,'div','cell');
       const choice=typeof unit==='object';
@@ -456,6 +474,13 @@ function mount(el, initial, model){
       input.disabled=!model||!!automatic[k]?.checked;
       input.oninput=()=>{
         clearTimeout(timer);
+        if(k==='lika_laster'&&input.value==='nej'&&last.lika_laster==='ja'){
+          for(const key of ['R_Ed','R_SLS']){
+            const individual=[1,2,3,4].map(i=>key+'_'+i);
+            if(individual.every(id=>fields[id].valueAsNumber===defaults[id]))
+              for(const id of individual)fields[id].value=fields[key].value;
+          }
+        }
         if(k==='lika'&&input.value==='nej'&&state?.values?.lika==='ja')
           for(const key of ['n','phi','lager','s','s_v'])fields[key+'_y'].value=fields[key].value;
         conditions();
@@ -485,7 +510,7 @@ function mount(el, initial, model){
       cageInfo.setAttribute('aria-live','polite');
       add(content,'p','','Montagearmering. Ingår inte i dragbandens area.');
     }
-    if(name==='Pålreaktioner') add(content,'p','','Samma vertikala reaktion på varje påle i respektive lastfall.');
+    if(name==='Laster')loadInfo=add(content,'p');
     if(name==='Felslagning') deltaInfo=add(content,'p');
     if(name==='Fundament') edgeInfo=add(content,'p');
     if(name==='Pålar') steelInfo=add(content,'p','','Hela plattan antas verksam. Röret och plattan dimensioneras separat.');
@@ -509,8 +534,24 @@ function mount(el, initial, model){
     const four=fields.n_p.value==='4';
     const wall=four&&fields.typ.value==='vagg', spatial=four&&!wall;
     area.classList.toggle('four',four);
-    for(const key of ['phi_k','s_k','n_k'])
+    for(const key of ['phi_k','s_k'])
       fields[key].closest('.field').hidden=fields.korg.value==='nej';
+    for(const key of ['phi_h','n_k'])
+      fields[key].closest('.field').hidden=fields.sammanhallning.value==='nej';
+    const common=fields.lika_laster.value==='ja';
+    for(const key of ['R_Ed','R_SLS']){
+      fields[key].closest('.field').hidden=!common;
+      for(let i=1;i<=4;i++)fields[key+'_'+i].closest('.field').hidden=common||i>Number(fields.n_p.value);
+    }
+    for(const [key,caseId] of Object.entries(loadFields)){
+      const text=(fields.typ.value==='vagg'?'Vägg':'Pelare')+' '+caseId.toUpperCase();
+      fields[key].closest('.field').firstChild.textContent=text;
+      fields[key].setAttribute('aria-label',text);
+      automatic[key].setAttribute('aria-label','Auto '+text);
+    }
+    loadInfo.textContent=automatic.N_Ed.checked&&automatic.N_SLS.checked?
+      'Auto: summan av pålreaktionerna i respektive lastfall.':
+      'Egen last avser anliggningen. Övrig last, t.ex. från anslutande platta, fördelas inte i modellen. Stavkrafterna utgår från pålreaktionerna.';
     const linkedBars=fields.lika.value==='ja';
     fields.y_s.closest('.field').hidden=areaTable.parentElement.hidden=!spatial;
     fields.lika.closest('.field').hidden=fields.underst.closest('.field').hidden=!spatial;
@@ -589,9 +630,10 @@ function mount(el, initial, model){
     for(const b of Object.values(state.bands||{}))if(b.error)add(output,'p','warning',b.error);
     if(state.warning) add(output,'p','warning','Lokala kontroller saknas: '+state.warning);
     const {values:v,actual_cc:cc,angle_check:limits,members}=state;
+    const {uls,sls}=state.loads;
     const angleStatus=limits.ok?'Inom intervallet':'Utanför intervallet';
     if(state.wall&&['Kontroller','Beräkningar'].includes(tab))
-      add(output,'p','','Halva vägglasten antas gå till varje pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.');
+      add(output,'p','','Anliggningstrycket beräknas med halva vägglasten per pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.');
     if(tab==='Beräkningar'){calculations();return}
     let headers,rows,keys=[],note='';
     if(tab==='Pålpositioner'){
@@ -599,7 +641,7 @@ function mount(el, initial, model){
       keys=Array.from({length:v.n_p},(_,i)=>'P'+(i+1));
       rows=keys.map((p,i)=>{
         const [x,y]=state.nodes['N'+(v.n_p+i+1)];
-        return [p,num(x),num(y),num(v.R_Ed),num(v.R_SLS)];
+        return [p,num(x),num(y),num(uls.piles[i]),num(sls.piles[i])];
       });
       if(v.delta){
         headers=['Påle','X₀ [mm]','Y₀ [mm]','X [mm]','Y [mm]','ULS [kN]','SLS [kN]'];
@@ -610,13 +652,13 @@ function mount(el, initial, model){
       headers=['Nod','X [mm]','Y [mm]','Djup [mm]','Fz ULS [kN]','Fz SLS [kN]'];
       keys=Object.keys(state.nodes);
       rows=keys.map((key,i)=>[key,num(state.nodes[key][0]),num(state.nodes[key][1]),num(i<v.n_p?v.t/2:state.d),
-        num((i<v.n_p?-1:1)*v.R_Ed),num((i<v.n_p?-1:1)*v.R_SLS)]);
-      note='Djup från överkant. Yttre krafter, positivt uppåt.';
+        ...[uls,sls].map(load=>num(i<v.n_p?-load.total/v.n_p:load.piles[i-v.n_p]))]);
+      note='Djup från överkant. Positivt uppåt. Anliggningslasten antas jämnt fördelad på övre noder. Pålnoderna visar angivna reaktioner.';
     }else if(tab==='Stavkrafter'){
-      headers=['Stav','Typ','Längd [mm]','ULS [kN]','SLS [kN]'];
-      rows=members.map(m=>[m.start+'–'+m.end,m.uls>0?'Dragband':'Trycksträva',num(m.length),num(m.uls),num(m.sls)]);
+      headers=['Stav','Typ','Längd [mm]','Dim. ULS [kN]','Dim. SLS [kN]','Global ULS [kN]','Global SLS [kN]'];
+      rows=members.map(m=>[m.start+'–'+m.end,m.uls>0?'Dragband':'Trycksträva',num(m.length),num(m.uls),num(m.sls),...[m.uls_global,m.sls_global].map(x=>x==null?'–':num(x))]);
       keys=members.map((_,i)=>'M'+i);
-      note='Positivt värde för drag, negativt för tryck.';
+      note='Drag positivt, tryck negativt. Dim.: lokal nodjämvikt, största ändbehov per band. Global: minsta kvadratmetoden med reaktioner i övre noder i stället för övre strävor.';
     }else if(tab==='Vinklar'){
       headers=['Nod','Mot horisontalplanet','Mot dragbandet','Målvinkel α','Råd för α','Status'];
       keys=state.angles.map((pair,i)=>state.four?'joint:'+pair.joint:'M'+i);
@@ -630,8 +672,8 @@ function mount(el, initial, model){
       const controls=reportChecks(state);
       rows=controls.map(c=>Object.assign([c.name,c.expr,c.a,c.b,c.unit,c.percent,c.status],{ref:c.ref,group:c.group||'Geometri',review:c.ok===null}));
       keys=controls.map(c=>c.key);
-      note='P1 och P2 är symmetriska. Pålavstånd och vinkelintervall är rekommendationer. Minimiarmering, förankring och strävor i fält ingår inte.';
-      if(state.four)note='Symmetriska pålrader. Lokala kontroller med antagna tryckytor, inte hela nodens spänningstillstånd. Minimiarmering, förankring och strävor i fält ingår inte. '+areaTips[state.area_model];
+      note='Lokal nodjämvikt. Pålavstånd och vinkelintervall är rekommendationer. Minimiarmering, förankring och strävor i fält ingår inte.';
+      if(state.four)note='Lokala kontroller med antagna tryckytor, inte hela nodens spänningstillstånd. Minimiarmering, förankring och strävor i fält ingår inte. '+areaTips[state.area_model];
       if(state.steel) note+=' Hela tryckplattan antas verksam. Rör och platta kontrolleras inte.';
     }
     const tbl=add(output,'table'),head=add(add(tbl,'thead'),'tr');
@@ -665,14 +707,14 @@ function mount(el, initial, model){
     cageInfo.replaceChildren();
     if(next.cage){
       const {axis,offsets,spacing,levels}=next.cage;
-      add(cageInfo,'div','',offsets.length+' stående i '+axis.toUpperCase()+' · c/c '+num(spacing,2)+' mm');
+      if(offsets.length)add(cageInfo,'div','',offsets.length+' stående i '+axis.toUpperCase()+' · c/c '+num(spacing,2)+' mm');
       if(levels.length)add(cageInfo,'div','',2*levels.length+' liggande · '+levels.map(z=>num(z,1)).join(' / ')+' mm från UK');
-      add(cageInfo,'div','','UK bärarmering: '+num(next.cover+next.values.phi_k,2)+' mm');
+      add(cageInfo,'div','','UK bärarmering: '+num(next.cover+(offsets.length?next.values.phi_k:0),2)+' mm');
     }
     showAreas();
     conditions();
-    for(const [k,key] of Object.entries(dimensions)){
-      if(automatic[k].checked) fields[k].value=next.error?'':Number(next[key].toFixed(4));
+    for(const k of Object.keys(automatic)){
+      if(automatic[k].checked) fields[k].value=next.error?'':Number(autoValue(next,k).toFixed(4));
     }
     if(next.error){
       detail.hidden=true;area.classList.remove('split');

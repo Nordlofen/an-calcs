@@ -15,6 +15,83 @@ from an_calcs.notebook import Palfundament
 
 
 class TestProjektering(unittest.TestCase):
+    def test_lokala_lastfall(self):
+        for n in (2, 4):
+            for typ in ("pelare", "vagg"):
+                with self.subTest(n=n, typ=typ):
+                    # rx = 500 mm, ry = 400 mm för rumsligt fackverk.
+                    f = Palfundament(n_p=n, typ=typ, cc=1200, b_x=400, b_y=800, h=1000,
+                                    lika_laster="nej", R_Ed_1=750, R_Ed_2=1100, R_Ed_3=960,
+                                    R_Ed_4=1500, R_SLS_1=790, R_SLS_2=450, R_SLS_3=620, R_SLS_4=500)
+                    self.addCleanup(f.close)
+                    m = f.result
+                    uls, sls = m["loads"]["uls"], m["loads"]["sls"]
+                    self.assertEqual((uls["governing"], sls["governing"]), (n, 1))
+                    self.assertEqual(m["check"]["N_Ed"], sum(uls["piles"]))
+                    self.assertGreater(uls["residual"], 0)
+                    self.assertAlmostEqual(uls["relative"], uls["residual"]/math.hypot(*uls["piles"]))
+                    self.assertEqual(uls["rank"], 9 if n == 2 else 18 if typ == "vagg" else 20)
+                    ry = 400 if n == 4 and typ == "pelare" else 0
+                    z = m["z"]
+                    for case, load in m["loads"].items():
+                        for i, r in enumerate(load["piles"]):
+                            self.assertAlmostEqual(m["members"][i][case], -r*math.hypot(z, 500, ry)/z)
+                        for bar in m["members"]:
+                            if case+"_ends" not in bar:
+                                continue
+                            a, b = bar["start"], bar["end"]
+                            run = 500 if m["nodes"][a][1] == m["nodes"][b][1] else ry
+                            for node in (a, b):
+                                expected = load["piles"][int(node[1])-n-1]*run/z
+                                self.assertAlmostEqual(bar[case+"_ends"][node], expected)
+                            self.assertAlmostEqual(bar[case], max(bar[case+"_ends"].values()))
+                    self.assertAlmostEqual(m["check"]["C_Ed"], -m["members"][n-1]["uls"])
+                    for axis, run in (("x", 500), ("y", ry)):
+                        if not run:
+                            continue
+                        q = m["bands"][axis] if n == 4 else m["numbers"]
+                        self.assertAlmostEqual(q["A_s_req"], 1000*max(uls["piles"])*run/z/(500/1.15))
+                        self.assertAlmostEqual(q["sigma_s"], 1000*790*run/z/q["A_s"])
+                    f.uppdatera(N_Ed=1250, N_SLS=880)
+                    self.assertEqual(f.result["members"], m["members"])
+                    self.assertEqual(f.result["loads"]["uls"]["residual"], uls["residual"])
+                    self.assertEqual(f.result["loads"]["sls"]["difference"], sum(sls["piles"])-880)
+                    self.assertAlmostEqual(f.result["numbers"]["sigma_0"],
+                                           m["numbers"]["sigma_0"]*1250/sum(uls["piles"]))
+
+    def test_separat_montage(self):
+        for fn in (projektera_tvapal, projektera_fyrapal):
+            for typ in ("pelare", "vagg"):
+                base = dict(typ=typ, h=1100, korg="nej", sammanhallning="nej")
+                bare = fn(base)["modell"]
+                horizontal = fn(dict(base, sammanhallning="ja", phi_h=16, n_k=2))["modell"]
+                vertical = fn(dict(base, korg="ja", phi_k=10))["modell"]
+                self.assertIsNone(bare["cage"])
+                self.assertEqual(horizontal["cage"]["offsets"], [])
+                self.assertEqual(len(horizontal["cage"]["levels"]), 2)
+                self.assertEqual(horizontal["members"], bare["members"])
+                self.assertEqual(vertical["cage"]["levels"], [])
+                self.assertAlmostEqual(vertical["d"], bare["d"]-10)
+
+    def test_individuella_laster_projekt(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"laster.json"
+            f = Palfundament(n_p=4, typ="vagg", lika_laster="nej", R_Ed_3=1200, N_Ed=3200,
+                             korg="nej", sammanhallning="ja", phi_h=10)
+            self.addCleanup(f.close)
+            f.spara(path)
+            g = Palfundament.oppna(path)
+            self.addCleanup(g.close)
+            self.assertEqual(f.result, g.result)
+            self.assertEqual(g.result["loads"]["uls"]["governing"], 3)
+            g.uppdatera(n_p=2, R_Ed_3=-10, R_SLS_1=0, R_SLS_2=0)
+            self.assertIsNone(g.result["loads"]["sls"]["relative"])
+            self.assertEqual(g.result["check"]["T_SLS"], 0)
+            g.uppdatera(n_p=4)
+            self.assertIn("P3", g.result["error"])
+            g.uppdatera(lika_laster="ja", N_Ed=None)
+            self.assertEqual(g.result["check"]["N_Ed"], 3600)
+
     def test_korg(self):
         for fn in (projektera_tvapal, projektera_fyrapal):
             for typ in ("pelare", "vagg"):
@@ -463,7 +540,7 @@ class TestProjektering(unittest.TestCase):
             self.assertIn("Vägglast per fackverk", page.locator("[data-id=N_rad]").inner_text())
             self.assertIn("800 mm", page.locator("[data-id=b_eff]").inner_text())
             self.assertEqual(page.locator("[data-id=Ty], [data-id=ry], [data-id=sigma_hy]").count(), 0)
-            four.uppdatera(korg="ja", n_k=2)
+            four.uppdatera(korg="ja", sammanhallning="ja", n_k=2)
             four.exportera_html(path)
             page.reload()
             page.get_by_role("button", name="Beräkningar", exact=True).click()
@@ -474,6 +551,25 @@ class TestProjektering(unittest.TestCase):
             for label in ("Bärarmering", "Korg", "Sammanhållning"):
                 page.get_by_role("checkbox", name=label, exact=True).uncheck()
             self.assertEqual(base.nth(3).text_content(), "112 mm")
+            four.uppdatera(typ="pelare", lika_laster="nej", R_Ed_4=1400, R_SLS_1=800,
+                           N_Ed=2300, korg="nej", sammanhallning="ja")
+            four.exportera_html(path)
+            page.reload()
+            page.get_by_role("button", name="Kontroller", exact=True).click()
+            output = page.locator(".output")
+            self.assertIn("Armering ULS · N7–N8 (P4)", output.inner_text())
+            self.assertIn("Sprickbredd SLS · N5–N6 (P1)", output.inner_text())
+            self.assertNotIn("Global jämförelse", output.inner_text())
+            page.get_by_role("button", name="Beräkningar", exact=True).click()
+            page.locator(".calcs").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
+            self.assertEqual(page.locator("[data-id=c_base]").count(), 0)
+            self.assertEqual(page.locator("[data-id=Tx]").count(), 1)
+            self.assertIn("α487", page.locator("[data-id=Tx] math").first.text_content())
+            self.assertIn("α156", page.locator("[data-id=Tsx] math").first.text_content())
+            self.assertIn("Global jämförelse", output.inner_text())
+            self.assertIn("anslutande platta", output.inner_text())
+            self.assertIn("1 400", " ".join(page.locator("[data-id=C] td").nth(2).text_content().split()))
+            self.assertIn("2 300", " ".join(page.locator("[data-id=sigma_0] td").nth(2).text_content().split()))
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
@@ -540,6 +636,18 @@ class TestProjektering(unittest.TestCase):
             with self.assertRaises(ValueError):
                 f.spara()
             self.assertEqual(fil.read_bytes(), before)
+
+    def test_panel_vald_pale(self):
+        f = Palfundament(lika_laster="nej", R_Ed_1=750, R_Ed_2=950, R_SLS_1=670,
+                         R_SLS_2=520, N_Ed=1300, korg="nej", sammanhallning="ja")
+        self.addCleanup(f.close)
+        panel = f.panel("P1")
+        self.addCleanup(panel.widget.close)
+        values = {p["namn"]: p["value"] for p in panel.calculate()["indata"]["items"]}
+        self.assertEqual(values["R_Ed"], 750)
+        self.assertAlmostEqual(values["C_Ed"], -f.result["members"][0]["uls"])
+        self.assertAlmostEqual(values["T_Ed"], f.result["check"]["T_Ed"])
+        self.assertEqual(values["N_Ed"], 1300)
 
     def test_panel(self):
         f = Palfundament(typ="vagg", b_x=300, lager=2, delta=80, paltyp="stal", h_ing=130, a_pl=270)

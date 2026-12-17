@@ -10,7 +10,7 @@ import traitlets
 
 from ..betong.palfundament._skisser import rapportfigurer
 from ..betong.palfundament.projektering import (
-    GRUPPER, STANDARD, foresla_antal, projektera_fyrapal, projektera_tvapal,
+    GRUPPER, STANDARD, foresla_antal, med_standard, projektera_fyrapal, projektera_tvapal,
 )
 from ._project_storage import ProjectStorage, _storage_settings
 
@@ -40,13 +40,16 @@ def _projekt(inputs):
 
 
 class Palfundament(ProjectStorage, anywidget.AnyWidget):
-    """Projektera ett symmetriskt tvåpålsfundament eller ett fyrpålsfundament.
+    """Projektera ett tvåpålsfundament eller ett fyrpålsfundament.
 
     Korgarmering: korg="ja", phi_k=12 mm, s_k=300 mm (max c/c), n_k=1 nivå.
+    Välj liggande byglar separat med sammanhallning="ja" och phi_h i mm.
+    lika_laster="nej": R_Ed_1, R_SLS_1 osv. i kN. N_Ed/N_SLS=None summerar
+    pålreaktionerna. Egen last ändrar inte lokala stavkrafter eller LS-residual.
     Stående korgbyglar höjer bärarmeringen men tillgodoräknas inte som dragband.
     Palfundament(n_p=4, typ="vagg") ger två parallella tvåpålsfackverk i X.
     Väggen löper längs Y över hela B. Lastfördelning och armering i Y verifieras inte.
-    Palfundament(n_p=4) ger en centrerad pelare, lika pålreaktioner och separata band.
+    Palfundament(n_p=4) ger en centrerad pelare, separata band och lokal nodjämvikt.
     y_s=None använder medelvärdet av stålnivåerna. Ange y_s i mm för att låsa nivån.
     Nodareorna är modellantaganden, inte en verifiering av hela den rumsliga noden.
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
@@ -77,7 +80,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
                 titel, indata = _unpack(projects[self.key])
         super().__init__(titel=titel, schema=GRUPPER, storage=self._storage())
         self.on_msg(self._message)
-        self.inputs = {**STANDARD, **indata}
+        self.inputs = med_standard(indata)
 
     def _publish(self):
         self.storage = self._storage()
@@ -123,6 +126,9 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         if self.details is None:
             raise ValueError(self.result.get("error") or self.result["warning"])
         values = self.result["check"].copy()
+        i = int(pale[1])-1
+        values.update(R_Ed=self.result["loads"]["uls"]["piles"][i],
+                      C_Ed=-self.result["members"][i]["uls"])
         # Egen låst ingjutningsnivå för kopian, utan att ändra fristående paneler.
         @wraps(Palfundament_kontroll)
         def kontroll(px):
@@ -131,7 +137,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         kontroll.panel_schema = deepcopy(Palfundament_kontroll.panel_schema)
         fields = {f["name"]: f for f in kontroll.panel_schema["fields"]}
         fields["c"]["default"] = values["c"]
-        if self.result["cage"]:
+        if self.result["values"]["korg"] == "ja":
             fields["c"]["help"] = "Ingjutningsdjup plus korgbygelns diameter."
         fields["d"]["computed"]["fields"].append("c")
         panel = Panel(kontroll, key=f"{self.titel} {pale}")
@@ -150,7 +156,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         """Öppna ett portabelt fall utan koppling till en lokal projektfil."""
         titel, inputs = _unpack(json.loads(Path(fil).read_text(encoding="utf-8")))
         fund = cls(titel=titel)
-        fund.inputs = {**STANDARD, **inputs}
+        fund.inputs = med_standard(inputs)
         return fund
 
     def _html(self):
@@ -195,7 +201,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         _projekt(inputs)
         self._key, self._state_file, self._state_file_argument = binding
         self.titel = titel
-        self.inputs = {**STANDARD, **inputs}
+        self.inputs = med_standard(inputs)
         self._publish()
         return {}
 

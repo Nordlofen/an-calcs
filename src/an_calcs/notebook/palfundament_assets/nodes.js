@@ -88,7 +88,7 @@ function nodeDetail(parent,m,id,projection,axis,add){
     box(160-w/2,185-v.u*scale,w,v.u*scale,zone,rim);
     label(160,215,'Påltopp');
     label(160,20,'u = '+num(v.u)+' mm',rim);
-    if(m.cage){
+    if(m.cage?.offsets.length){
       const radius=v.phi_k*scale/2;
       if(axis===m.cage.axis)box(4,185-2*radius,312,2*radius,'#0caa68','#008559');
       else for(const offset of m.cage.offsets){
@@ -120,7 +120,7 @@ function nodeDetail(parent,m,id,projection,axis,add){
     for(const [key,b] of Object.entries(bands))
       add(parent,'p','','Stålcentrum '+key.toUpperCase()+' · Ø'+num(b.phi)+': '+num(b.center,2)+' mm');
     add(parent,'p','','Fackverksnod: '+num(m.bottom,2)+' mm');
-    if(m.cage)add(parent,'p','','Korg Ø'+num(v.phi_k)+' · centrum: '+num(m.cover+v.phi_k/2,2)+' mm');
+    if(m.cage?.offsets.length)add(parent,'p','','Korg Ø'+num(v.phi_k)+' · centrum: '+num(m.cover+v.phi_k/2,2)+' mm');
     add(parent,'p','','Påltopp: '+num(m.cover)+' mm');
   }
   svg.setAttribute('aria-label',parent.firstChild.textContent+' · '+(projection?'Projektion':'Snitt '+axis.toUpperCase()));

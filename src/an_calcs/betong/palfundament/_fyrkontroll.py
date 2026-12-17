@@ -31,8 +31,9 @@ def _band(m, axis, band, n):
     side = (trans-cc-span)/2
     data = dict(band, n=n, d=m["h"]-band["center"], side_cover=side, strip=width,
                 gap=cc-span, span=span)
-    member = m["members"][4 if axis == "x" else 5]
-    params = dict(data, h=m["h"], w_max=v["w_max"], T_Ed=member["uls"], T_SLS=member["sls"],
+    uls = m["members"][m["loads"]["uls"][axis]]
+    sls = m["members"][m["loads"]["sls"][axis]]
+    params = dict(data, h=m["h"], w_max=v["w_max"], T_Ed=uls["uls"], T_SLS=sls["sls"],
                   d_g=v["d_g"], bredd="manuell", b_sprick=width, varaktighet="lang",
                   vidhaftning="god", sprickregel="EKS12")
     if band["lager"] == 1:
@@ -75,7 +76,8 @@ def kontrollera(m, bands):
     if not wall:
         areas = {"romb": base+extra/math.sqrt(2) if symmetric else None, **areas,
                  "sexhorning": base+extra*(math.cos(beta)+math.sin(beta))}
-    force = -m["members"][0]["uls"]
+    uls = m["loads"]["uls"]
+    force = -m["members"][uls["diagonal"]]["uls"]
     m["areas"] = {}
     for key, area in areas.items():
         stress = 1000*force/area if area else None
@@ -85,25 +87,27 @@ def kontrollera(m, bands):
         model = "romb" if symmetric else "rektangel"
     m["area_model"] = model
     chosen = m["areas"][model]
-    m["check"].update(C_Ed=force, nodtyp=node)
+    m["check"] = dict(C_Ed=force, nodtyp=node, R_Ed=max(uls["piles"]), N_Ed=uls["total"])
+    if wall:
+        m["check"]["N_rad"] = uls["total"]/2
     q = m["numbers"] = dict(f_ck=fck, f_yk=fyk, f_ctm=fctm, E_cm=Ecm, f_cd=fcd, f_yd=fyd,
                             gamma_c=1.5, gamma_s=1.15, alpha_cc=1, nu_prim=nu, k_i=ki, k_0=k0,
                             sigma_Rd=limit, theta_min=m["angle"], beta=math.degrees(beta),
                             A_2=chosen["area"], sigma_2=chosen["stress"], sigma_Rd_CCC=nu*fcd,
-                            sigma_1=1000*v["R_Ed"]/a**2)
+                            sigma_1=1000*m["check"]["R_Ed"]/a**2)
     if wall:
         # Centrerade tryckremsor utan överlapp eller utstick vid långsidorna.
         q["b_eff"] = min(m["actual_cc"], m["width"]-m["actual_cc"])
         q["A_0"] = v["b_x"]*q["b_eff"]/2
     else:
         q["A_0"] = v["b_x"]*m["by"]/4
-    q["sigma_0"] = 1000*v["R_Ed"]/q["A_0"]
+    q["sigma_0"] = 1000*uls["total"]/(4*q["A_0"])
     axes = "x" if wall else "xy"
-    for i, axis in enumerate(axes):
+    for axis in axes:
         breadth = q["b_eff"] if wall else v["b_y" if axis == "x" else "b_x"]/2
         area = breadth*v["t"]
         q["A_h"+axis] = area
-        q["sigma_h"+axis] = -1000*m["members"][6 if wall else 8+i]["uls"]/area
+        q["sigma_h"+axis] = -1000*m["members"][uls["upper_"+axis]]["uls"]/area
     m["bands"] = {axis: _band(m, axis, bands[axis], bands[axis]["n"]) for axis in axes}
     warnings = []
     if not chosen["area"]:

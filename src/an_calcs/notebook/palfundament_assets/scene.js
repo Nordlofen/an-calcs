@@ -150,7 +150,7 @@ function scene3d(host, highlight, pickNode) {
       }
     }
     const cage=data.cage, bands=data.bands||{x:{...v,c:data.check.c}};
-    const inset=cage?.levels.length?v.phi_k:0;
+    const inset=cage?.levels.length?v.phi_h:0;
     for(const [axis,b] of Object.entries(bands)){
       const offsets=data.four?[-cc/2,cc/2]:[0];
       const half=(axis==='x'?L:B)/2;
@@ -170,10 +170,10 @@ function scene3d(host, highlight, pickNode) {
       cBar(vec,cage.end,h-v.c_sida-base,r,cage.axis,'#0caa68','Korg');
     }
     // Två motstående C per nivå. Förskjut en radie åt var sitt håll vid omlottläggningen.
-    const half=L/2-cage.edge;
+    const half=L/2-cage.edge, rh=v.phi_h/2;
     for(const level of cage.levels)for(const side of [-1,1]){
-      const vec=(a,b)=>V(side*(half-b),level+side*r,a);
-      cBar(vec,B/2-cage.edge,half*1.22,r,'y','#006252','Sammanhållning',side);
+      const vec=(a,b)=>V(side*(half-b),level+side*rh,a);
+      cBar(vec,B/2-cage.edge,half*1.22,rh,'y','#006252','Sammanhållning',side);
     }
   }
 
@@ -350,7 +350,7 @@ function scene3d(host, highlight, pickNode) {
     const half=pen.measureText(text).width/2+5;
     const tx=Math.max(half,Math.min(W-half,x));
     let ty=y;
-    for(let i=0;i<=(data.wall?18:6);i++){
+    for(let i=0;i<=18;i++){
       const dy=Math.ceil(i/2)*(i%2?18:-18);
       ty=Math.max(11,Math.min(H-11,y+dy));
       if(!occupied.some(([a,b,w])=>Math.abs(a-tx)<half+w&&Math.abs(b-ty)<17))break;
@@ -366,13 +366,17 @@ function scene3d(host, highlight, pickNode) {
       ? [-cc/2,cc/2].map(z=>({x:0,z,load:check.N_rad,down:true}))
       : [{x:0,z:0,load:check.N_Ed,down:true}];
     const grouped=side||(data.four&&view==='Snitt X');
-    for(const {x,z} of piles){
+    const loads=data.loads.uls.piles;
+    for(const [i,{x,z}] of piles.entries()){
       if((side&&x<0)||(view==='Snitt X'&&z<0)) continue;
-      values.push({x,z,load:check.R_Ed,down:false});
+      const twin=grouped?piles.findIndex((p,j)=>i!==j&&(side?p.z===z:p.x===x)):-1;
+      const load=twin<0?num(loads[i],1):loads[i]===loads[twin]?'2 × '+num(loads[i],1):
+        num(loads[i],1)+' + '+num(loads[twin],1);
+      values.push({x,z,load,down:false});
     }
     for(const {x,z,load,down} of values){
       const [cx,cy]=project(V(x,down?h+.17*L:-.19*L,z));
-      const text=(grouped&&!down?'2 × ':'')+num(load,1)+' kN';
+      const text=(down?num(load,1):load)+' kN';
       const compact=data.four&&!down&&view==='3D';
       if(plan){
         if(data.four&&!down){
@@ -393,6 +397,8 @@ function scene3d(host, highlight, pickNode) {
         continue;
       }
       const angle=Math.atan2(py-cy,px-cx);
+      if(data.four&&down)for(const d of [0,len/2,len])
+        occupied.push([cx+d*Math.cos(angle),cy+d*Math.sin(angle),4]);
       pen.save();pen.translate(cx,cy);pen.rotate(angle);
       for(const [ink,width] of [['white',4.5],[color,2]]){
         line([0,0],[len,0],ink,width);
@@ -401,7 +407,8 @@ function scene3d(host, highlight, pickNode) {
       pen.restore();
       if(compact){note(cx,cy+14,text,color);continue;}
       const dir=down||(side&&!data.four)?1:cx<W/2?-1:1;
-      const space=(narrow?3.4:4.2)*text.length+9;
+      pen.font='600 '+(narrow?11:13)+'px system-ui';
+      const space=pen.measureText(text).width/2+12;
       const tx=cx+dir*space;
       const offset=tx<space||tx>W-space?-dir:dir;
       note(cx+offset*space,cy+Math.sin(angle)*len*.4,text,color);
@@ -436,7 +443,13 @@ function scene3d(host, highlight, pickNode) {
     const active=members.findIndex((_,i)=>selected==='M'+i);
     const firstUpper=data.wall?6:8;
     if(layers.Krafter||active>=0){
-      const indices=active>=0?[active]:data.wall?(side?[1]:front?[0,4,6]:[0,4]):side?[1,5,9]:front?[0,4,8]:[0,4,5];
+      const uls=data.loads.uls;
+      const varied=uls.piles.some(r=>r!==uls.piles[0]);
+      const governing=[uls.diagonal,uls.x,uls.y].filter(i=>i!=null);
+      if(section&&!data.wall)governing.splice(1,2,...(side?[uls.y,uls.upper_y]:[uls.x,uls.upper_x]));
+      if(data.wall&&front)governing.push(uls.upper_x);
+      if(data.wall&&side)governing.length=1;
+      const indices=active>=0?[active]:varied?governing:data.wall?(side?[1]:front?[0,4,6]:[0,4]):side?[1,5,9]:front?[0,4,8]:[0,4,5];
       for(const i of indices){
         if(active<0&&i>=firstUpper&&narrow)continue;
         const m=members[i];

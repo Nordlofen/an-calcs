@@ -57,6 +57,7 @@
 .apf .field.choice:not(:has(.symbol)){grid-template-columns:1fr 54%}
 .apf aside .scope{margin:0 4px 12px;color:#425b6a}
 .apf .field.dimension{grid-template-columns:minmax(0,1fr) 54px 20px 38%}
+.apf .field.dimension:has([name^="N_"]){grid-template-columns:minmax(0,1fr) 54px 38px 38%}
 .apf .auto{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
 .apf .auto input{accent-color:var(--teal);height:14px;width:14px}
 .apf .dimension input[type=number]:disabled{background:var(--soft);border-color:transparent;opacity:1;color:var(--teal);font-weight:600}

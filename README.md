@@ -177,6 +177,31 @@ påltvärsnitt, överbyggnad och måttkedjan för N1 och N2 i plan.
 **Krafter** visar brottlasterna (ULS): total pelar- eller vägglast,
 reaktion per påle och stavkrafter. I plan betyder ⊗ nedåt och ⊙ uppåt.
 
+Under **Laster** kan du välja olika pålreaktioner och låsa pelar- eller
+vägglasten separat för ULS och SLS. Exempel för två pålar:
+
+```python
+fund.uppdatera(lika_laster="nej", R_Ed_1=950, R_Ed_2=850,
+               R_SLS_1=590, R_SLS_2=630, N_Ed=1600, N_SLS=None)
+```
+
+Vid fyra pålar används även suffixen `_3` och `_4`. Auto (`None`) summerar
+reaktionerna. Eget `N_Ed` styr det jämnt fördelade anliggningstrycket,
+inte stavkrafterna. `N_SLS` redovisas men styr inte sprickbredden.
+Differensen ΣR − N kan exempelvis bero på en anslutande platta. Denna
+lastöverföring modelleras inte separat.
+
+Diagonalens kraft bestäms ur lokal nodjämvikt vid respektive påle.
+Största lokala ändbehovet styr varje dragband, separat i ULS och SLS.
+Övre horisontella strävor antas ha samma kraftbelopp som motsvarande band.
+Kontroller och beräkningar redovisar bara styrande fall per kontrolltyp och
+riktning. Både kapacitet och geometri är lika inom respektive riktning.
+Under **Stavkrafter** jämförs med en global minsta kvadratlösning där
+övre nodreaktioner är fria i tre riktningar i stället för övre strävor.
+Rang och residualnorm avser enbart detta system (båda delsystemen ihop för
+fyrpålsvägg) och visas under **Beräkningar → Fackverkskrafter**. Lokala
+maxvärden är inte en verifiering av global jämvikt eller lastvägen.
+
 I **Beräkningar** visar avsnittens rubriker kontrollstatus och, där det är
 relevant, högsta utnyttjande. Fäll ut ett avsnitt för ekvationer, insatta
 värden, referenser och numeriska jämförelser. Fackverksgeometri, båda
@@ -201,10 +226,12 @@ Sidotäckskiktet jämförs separat med valt krav, inte ett normbestämt förval.
 
 **Korgarmering** finns för två och fyra pålar, med pelare eller vägg.
 Nya fall har stående C-byglar Ø12 med högst 300 mm c/c och ett par
-liggande C-byglar vid halva höjden. Äldre sparade fall öppnas utan korg.
+liggande C-byglar vid halva höjden. Äldre projekt behåller sitt
+tidigare bygelval. Stående korg och liggande sammanhållning väljs oberoende.
 
 ```python
-fund.uppdatera(korg="ja", phi_k=12, s_k=300, n_k=2)
+fund.uppdatera(korg="ja", phi_k=12, s_k=300, sammanhallning="nej")
+fund.uppdatera(korg="nej", sammanhallning="ja", phi_h=12, n_k=2)
 ```
 
 Stående byglar går tvärs det understa bärlagret. Undersidan av det lagret
@@ -216,7 +243,7 @@ Varje nivå har två motstående liggande C-byglar. `n_k=2` ger fyra byglar
 vid h/3 och 2h/3, `n_k=0` enbart stående. Placering, böjar och överlapp
 är schematiska. Kontrollera montage, upplag och kollisioner separat.
 **Bärarmering**, **Korg** och **Sammanhållning** styr bara visningen.
-Välj `korg="nej"` för att räkna utan korg.
+Välj `korg="nej", sammanhallning="nej"` för att stänga av båda.
 
 Under **Grundgeometri** styrs **Auto** separat för längd, bredd och höjd.
 Med en 270 mm påle och 250 mm kantmått blir bredden 770 mm. Avmarkera
@@ -246,10 +273,11 @@ Klicka på ett villkor i **Kontroller** för att öppna tillhörande rad i
 Valda lastfall och mått är exempel. Fliken Kontroller använder den lokala
 kontrollen nedan (CCT och CCC), inte en fullständig dimensionering.
 Med `an-print` installerat ger `fund.panel("P1")` en redigerbar kopia,
-inte en dubbelriktad länk. Båda pålarna ger samma kontroll.
+inte en dubbelriktad länk. Pålkraft och diagonal avser vald påle,
+medan dragbandet dimensioneras för båda ändarna.
 
 ```python
-fund.uppdatera(typ="vagg", b_x=300, R_Ed=800, R_SLS=560)
+fund.uppdatera(typ="vagg", b_x=300, lika_laster="ja", R_Ed=800, R_SLS=560, N_Ed=None)
 fund.spara("PF01.json")
 fund.exportera_html("PF01.html")  # fristående resultatvy, låsta indata
 fund = Palfundament.oppna("PF01.json")
@@ -285,7 +313,8 @@ fund
 **Vägg:** Välj **Pelare / vägg → Överbyggnad → Vägg** eller ange
 `Palfundament(n_p=4, typ="vagg", b_x=300, s=60)`. Väggen är centrerad,
 har tjocklek `b_x` och löper längs hela B i Y. Två plana fackverk i X
-antas bära halva vägglasten vardera (två lika pålreaktioner per rad).
+beräknas var för sig med reaktionerna för P1/P2 respektive P4/P3.
+Anliggningen antas ta halva vägglasten per rad.
 Övre noder ligger vid x = ±bₓ/4 i respektive pålrads plan även efter
 felslagning. Höjden beräknas som för två pålar. Armering anges per dragband.
 

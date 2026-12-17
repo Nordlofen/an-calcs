@@ -34,6 +34,7 @@ function resultNumber(value,unit,id){
 
 function calculationRows(state){
   const {values:v,spacing:p,numbers:q,check}=state;
+  const {uls,sls}=state.loads;
   const rows=[];
   let vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
     a_0:state.a,B:state.width,L:state.length,h:state.h,d:state.d,z:state.z,b_y:state.by,
@@ -52,6 +53,31 @@ function calculationRows(state){
     rows.push({group,id:id+suffix,name,formula,substitution,rhs,result,source,vals});
     vals[symbol]=value;
   }
+  const memberName=i=>state.members[i].start+'–'+state.members[i].end;
+  const diagonal=memberName(uls.diagonal);
+  const reaction=(load,key)=>key+(v.lika_laster==='ja'?'':','+load.governing);
+  const R=reaction(uls,'R_Ed'), S=reaction(sls,'R_SLS');
+  const slope=load=>'θ_'+state.angles.find(p=>p.strut[0]===String(load.governing)).strut;
+  function forces(){
+    group='Fackverkskrafter';
+    for(const pair of state.angles){
+      vals['θ_'+pair.strut]=pair.theta;
+      vals['α_'+pair.joint]=pair.alpha;
+    }
+    for(const [load,key,symbol,id,label] of [[uls,'R_Ed','N_Ed','N','ULS'],[sls,'R_SLS','N_SLS','Ns','SLS']]){
+      const names=load.piles.map((r,i)=>{
+        const name=key+','+(i+1);
+        vals[name]=r;
+        return name;
+      });
+      const sum=v.lika_laster==='ja'?v.n_p+' · '+key:names.join(' + ');
+      const manual=v[symbol]!=null;
+      row(id,(v.typ==='vagg'?'Vägglast':'Pelarlast')+' ('+label+')',symbol,manual?null:sum,load.total,'kN',
+        manual?'Föreskriven anliggningslast':'Summa pålreaktioner',manual?'Indata':undefined);
+    }
+    if(state.wall)row('N_rad','Vägglast per fackverk (ULS)','N_rad',frac('N_Ed','2'),check.N_rad,'kN','Antagen lika anliggning');
+    row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac(R,'sin('+slope(uls)+')'),check.C_Ed,'kN',diagonal+' · Lokal nodjämvikt');
+  }
   group='Pålavstånd';
   if(state.steel){
     vals.D_min=p.start;vals.D_max=p.end;
@@ -63,7 +89,7 @@ function calculationRows(state){
   }
   row('cc','Projekterat pålavstånd','s_p',null,v.cc,'mm','Indata','c/c '+num(v.cc,4)+' mm');
   group='Fackverksgeometri';
-  if(state.cage){
+  if(v.korg==='ja'){
     row('c_base','UK bärarmering','c','h_ing + ϕ_k',v.h_ing+v.phi_k,'mm','Korg direkt på påltopp eller platta');
   }
   if(v.L==null) row('L','Fundamentlängd','L','s_p + a_0 + 2 · e_x',state.length,'mm','Före felslagning');
@@ -104,17 +130,13 @@ function calculationRows(state){
       row(pair.joint,'Vinkel mot dragband i '+pair.axis+'-led','α_'+pair.joint,
         ['arccos(',frac('r_'+pair.axis,'l_15'),')'],pair.alpha,'°','N5 · Symmetri');
     }
-    group='Fackverkskrafter';
-    row('N',state.wall?'Vägglast totalt (ULS)':'Pelarlast (ULS)','N_Ed','4 · R_Ed',check.N_Ed,'kN','Vertikal jämvikt');
-    if(state.wall) row('N_rad','Vägglast per fackverk (ULS)','N_rad',frac('N_Ed','2'),check.N_rad,'kN','Antagen lika fördelning');
-    const sinTheta='sin(θ_15)';
-    row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed',sinTheta),-state.members[0].uls,'kN','Belopp per diagonal');
-    for(const [i,axis] of axes.entries()){
-      const m=state.members[4+i];
-      const cosAlpha=axis==='x'?'cos(α_156)':'cos(α_158)';
-      row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,'C_Ed · '+cosAlpha,m.uls,'kN','Per dragband');
-      row('Ch'+axis,'Tryckkraft i '+axis+'-led (ULS)','C_'+axis,'T_'+axis,-state.members[state.wall?6:8+i].uls,'kN','Per övre sträva');
-      row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac('R_SLS · '+cosAlpha,sinTheta),m.sls,'kN','Per dragband');
+    forces();
+    for(const axis of axes){
+      const cosAlpha=load=>'cos(α_'+state.angles.find(p=>p.axis===axis&&p.joint[0]===String(load.governing)).joint+')';
+      const tie=load=>memberName(load[axis])+' · P'+load.governing;
+      row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,'C_Ed · '+cosAlpha(uls),state.members[uls[axis]].uls,'kN',tie(uls));
+      row('Ch'+axis,'Tryckkraft i '+axis+'-led (ULS)','C_'+axis,'T_'+axis,-state.members[uls['upper_'+axis]].uls,'kN',memberName(uls['upper_'+axis])+' · Antaget lika dragband');
+      row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac(S+' · '+cosAlpha(sls),'sin('+slope(sls)+')'),state.members[sls[axis]].sls,'kN',tie(sls));
     }
     material();
     group='Undre nod ('+check.nodtyp+') · N5–N8';
@@ -125,7 +147,7 @@ function calculationRows(state){
     else calc('k_i','Nodfaktor CTT','k_i',null,'','EC2 (6.62)','Två riktningar');
     calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)',q.k_0>1?'Alla α ≥ 55°':'Minst en α < 55°');
     calc('sigma_Rd','Gräns vid pålnod','σ_Rd,nod','k_0 · k_i · ν′ · f_cd','MPa','EC2 6.5.4(4–5)');
-    calc('sigma_1','Tryck på påltoppen','σ_Ed,1',frac('1 000 · R_Ed',pow('a_0','2')),'MPa',check.nodtyp+' · Per påle');
+    calc('sigma_1','Tryck på påltoppen','σ_Ed,1',frac('1 000 · '+R,pow('a_0','2')),'MPa',check.nodtyp+' · P'+uls.governing);
     for(const [key,item] of Object.entries(state.areas)){
       if(item.area==null) continue;
       const factor={romb:[' / ',root('2')],rektangel:[],sexhorning:[' · (cos(β) + sin(β))']}[key];
@@ -134,15 +156,15 @@ function calculationRows(state){
     }
     if(q.A_2!=null){
       calc('A_2','Vald modell','A_2','A_'+state.area_model,'mm²',areaNames[state.area_model]);
-      calc('sigma_2','Diagonal N1–N5','σ_Ed,2',frac('1 000 · C_Ed','A_2'),'MPa','Vid pålnod');
-    }else row('sigma_2','Diagonal N1–N5','σ_Ed,2',null,null,'','Romb kräver 45°','Ej beräknad');
+      calc('sigma_2','Diagonal '+diagonal,'σ_Ed,2',frac('1 000 · C_Ed','A_2'),'MPa','Vid pålnod');
+    }else row('sigma_2','Diagonal '+diagonal,'σ_Ed,2',null,null,'','Romb kräver 45°','Ej beräknad');
     group='Övre nod (CCC) · N1–N4';
     calc('sigma_Rd_CCC','Gräns vid övre nod','σ_Rd,CCC','ν′ · f_cd','MPa','EC2 (6.60)');
     if(state.wall){
       calc('b_eff','Tryckbredd per pålrad','b_eff','min(s_f; B − s_f)','mm','Antagen centrerad remsa utan överlapp');
       calc('A_0','Yta under vägg','A_0',frac('b_x · b_eff','2'),'mm²','Per övre nod');
     }else calc('A_0','Yta under pelare','A_0',frac('b_x · b_y','4'),'mm²','En fjärdedel per nod');
-    calc('sigma_0',state.wall?'Tryck under vägg':'Tryck under pelare','σ_Ed,0',frac('1 000 · R_Ed','A_0'),'MPa','Centrerad last');
+    calc('sigma_0',state.wall?'Tryck under vägg':'Tryck under pelare','σ_Ed,0',frac('1 000 · N_Ed','4 · A_0'),'MPa','Jämnt tryck över fyra nodytor');
     for(const axis of axes){
       if(state.wall) calc('A_hx','Tryckyta X','A_h,x','b_eff · t','mm²','Per fackverk');
       else calc('A_h'+axis,'Tryckyta '+axis.toUpperCase(),'A_h,'+axis,frac((axis==='x'?'b_y':'b_x')+' · t','2'),'mm²','Antagen halv bredd');
@@ -155,7 +177,7 @@ function calculationRows(state){
       vals={...common,...b,'ϕ':b.phi,m:b.lager,T_Ed:common['T_'+axis],T_SLS:common['T_SLS,'+axis]};
       group='Dragband '+axis.toUpperCase()+' · '+(axis==='x'?'N5–N6, N7–N8':'N6–N7, N8–N5');
       const stackHeights=[v.h_ing];
-      if(state.cage)stackHeights.push(v.phi_k);
+      if(v.korg==='ja')stackHeights.push(v.phi_k);
       if(axis!==v.underst)stackHeights.push(state.bands[v.underst].height);
       row('c','Till understa stångens yta','c',null,b.c,'mm','Från underkant',
         stackHeights.map(x=>num(x,3)).join(' + ')+' mm');
@@ -186,12 +208,10 @@ function calculationRows(state){
     'N3. Rekommenderat: '+state.angle_range);
   row('angle243','Vinkel mellan trycksträva och dragband','α_243','θ_24',right.alpha,'°',
     'N4. Rekommenderat: '+state.angle_range);
-  group='Fackverkskrafter';
-  row('N',v.typ==='vagg'?'Vägglast (ULS)':'Pelarlast (ULS)','N_Ed','2 · R_Ed',check.N_Ed,'kN','Vertikal jämvikt');
-  row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed','sin(θ_13)'),check.C_Ed,'kN','Belopp per diagonal');
-  row('T','Dragkraft (ULS)','T_Ed',frac('R_Ed','tan(θ_13)'),check.T_Ed,'kN','Dragband N3–N4');
-  row('Ch','Horisontell tryckkraft (ULS)','C_h','T_Ed',check.C_h,'kN','Övre sträva N1–N2');
-  row('Ts','Dragkraft (SLS)','T_SLS',frac('R_SLS','tan(θ_13)'),check.T_SLS,'kN','Dragband N3–N4');
+  forces();
+  row('T','Dragkraft (ULS)','T_Ed',frac(R,'tan('+slope(uls)+')'),check.T_Ed,'kN','N3–N4 · P'+uls.governing);
+  row('Ch','Horisontell tryckkraft (ULS)','C_h','T_Ed',check.C_h,'kN','N1–N2 · Antaget lika dragband');
+  row('Ts','Dragkraft (SLS)','T_SLS',frac(S,'tan('+slope(sls)+')'),check.T_SLS,'kN','N3–N4 · P'+sls.governing);
   group='Armeringsavstånd';
   spacing(v,state,'B');
   if(!q) return rows;
@@ -212,7 +232,7 @@ function calculationRows(state){
   calc('theta_min','Minsta vinkel mot dragband','α_min','min(α_134; α_243)','°','N3 och N4');
   calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)','αₘᵢₙ = '+num(q.theta_min,q.theta_min<55&&q.theta_min>=54.995?10:2)+(q.k_0>1?'° ≥ 55°':'° < 55°'));
   calc('sigma_Rd','Tillåten tryckspänning','σ_Rd,nod','k_0 · k_i · ν′ · f_cd','MPa','EC2 6.5.4(4–5)');
-  calc('sigma_1','Tryck på påltoppen','σ_Ed,1',frac('1 000 · R_Ed',pow('a_0','2')),'MPa','EC2 6.5.4, CCT');
+  calc('sigma_1','Tryck på påltoppen','σ_Ed,1',frac('1 000 · '+R,pow('a_0','2')),'MPa','EC2 6.5.4, CCT · P'+uls.governing);
   calc('sigma_2','Tryck från diagonalen','σ_Ed,2',frac('1 000 · C_Ed','A_2'),'MPa','EC2 6.5.4, CCT');
   group='Övre nod (CCC)';
   calc('A_0','Anliggningsarea','A_0','b_x · b_y','mm²',v.typ==='vagg'?'Vägg: bᵧ = B':'Pelare');
@@ -274,6 +294,21 @@ function reportChecks(state){
     }
     const status=ok?'Uppfyller':'Uppfyller inte';
     const comparison=a+(ok?' ≤ ':' > ')+b+' '+unit;
+    if(v.lika_laster==='nej'){
+      const {uls,sls}=state.loads;
+      const axis=ref.endsWith('y')?'y':'x';
+      const load=ref.startsWith('w_k')?sls:uls;
+      if(ref==='sigma_1'){
+        key='P'+uls.governing;
+        name+=' · '+key;
+      }else if(ref==='sigma_2'||ref.startsWith('sigma_h')||/^(A_s_req|w_k)/.test(ref)){
+        const index=ref==='sigma_2'?uls.diagonal:ref.startsWith('sigma_h')?uls['upper_'+axis]:load[axis];
+        key='M'+index;
+        const member=state.members[index];
+        name+=' · '+member.start+'–'+member.end;
+        if(member.uls_ends)name+=' (P'+load.governing+')';
+      }
+    }
     checks.push({ref,key,name,expr,a,b,unit,ok,eta,percent,status,comparison});
   }
   if(q&&!state.four){

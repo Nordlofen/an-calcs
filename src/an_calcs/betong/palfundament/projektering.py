@@ -1,9 +1,9 @@
-"""Symmetriska två- och fyrpålsfundament."""
+"""Två- och fyrpålsfundament med symmetrisk geometri och individuella pållaster."""
 
 import math
 
 from ._avstand import minsta_fria
-from .fyrpalsfundament_teoretiskt import fyrpalsfundament_teoretiskt_innan_slagning
+from ._lastfall import lastfall, stavkrafter
 from ._fyrkontroll import kontrollera, forslag, stalnivaer
 from .kontroll import Palfundament_kontroll, _effektiv_hojd, _INGJUTNING, _BETONG, _STAL, _nodvinkel
 from .tvapalsfundament_teoretiskt import tvapalsfundament_teoretiskt_innan_slagning
@@ -50,9 +50,15 @@ GRUPPER = {
         ("b_x", "Mått i x-led", 500, "mm"),
         ("b_y", "Mått i y-led", 500, "mm"),
     ],
-    "Pålreaktioner": [
+    "Laster": [
+        ("lika_laster", "Samma pålreaktioner", "ja", {"ja": "Ja", "nej": "Nej"}),
         ("R_Ed", "ULS per påle", 900, "kN"),
         ("R_SLS", "SLS per påle", 630, "kN"),
+        *[(f"{key}_{i}", f"P{i} · {case}", default, "kN")
+          for i in range(1, 5)
+          for key, case, default in (("R_Ed", "ULS", 900), ("R_SLS", "SLS", 630))],
+        ("N_Ed", "Pelare ULS", None, "kN"),
+        ("N_SLS", "Pelare SLS", None, "kN"),
     ],
     "Felslagning": [
         ("delta", "Utåt per påle i x-led", 0, "mm"),
@@ -69,10 +75,12 @@ GRUPPER = {
     ],
     "Armering Y": [],
     "Korgarmering": [
-        ("korg", "Använd korgarmering", "ja", {"ja": "Ja", "nej": "Nej"}),
+        ("korg", "Stående korgbyglar", "ja", {"ja": "Ja", "nej": "Nej"}),
         ("phi_k", "Bygeldiameter", 12, "mm"),
         ("s_k", "Max c/c stående", 300, "mm"),
-        ("n_k", "Sammanhållningsnivåer", 1, "st"),
+        ("sammanhallning", "Sammanhållning", "ja", {"ja": "Ja", "nej": "Nej"}),
+        ("phi_h", "Liggande diameter", 12, "mm"),
+        ("n_k", "Antal nivåer", 1, "st"),
     ],
     "Material": [
         ("betong", "Betongklass", "C40/50", {k: k for k in _BETONG}),
@@ -108,10 +116,20 @@ def _palavstand(v):
     return dict(rule, minimum=limit, ok=v["cc"] >= limit)
 
 
+def med_standard(px):
+    """Före separata montageval styrde korg och phi_k båda bygeltyperna."""
+    v = {**STANDARD, **px}
+    if "sammanhallning" not in px:
+        v["sammanhallning"] = v["korg"]
+    if "phi_h" not in px:
+        v["phi_h"] = v["phi_k"] if v["korg"] == "ja" else STANDARD["phi_h"]
+    return v
+
+
 def _indata(px):
     if not isinstance(px, dict) or set(px) - STANDARD.keys():
         raise ValueError("Ange endast kända fält för pålfundament.")
-    v = {**STANDARD, **px}
+    v = med_standard(px)
     if type(v["n_p"]) is not int or v["n_p"] not in (2, 4):
         raise ValueError("Ange 2 eller 4 pålar.")
     hidden = ({"profil", "t_p", "a_pl", "t_pl"} if v["paltyp"] == "betong"
@@ -122,7 +140,15 @@ def _indata(px):
     if planar or v["lika"] == "ja":
         hidden.update(k for k, *_ in GRUPPER["Armering Y"])
     if v["korg"] == "nej":
-        hidden.update(("phi_k", "s_k", "n_k"))
+        hidden.update(("phi_k", "s_k"))
+    if v["sammanhallning"] == "nej":
+        hidden.update(("phi_h", "n_k"))
+    if v["lika_laster"] == "nej":
+        hidden.update(("R_Ed", "R_SLS"))
+    for i in range(1, 5):
+        if i > v["n_p"] or v["lika_laster"] == "ja":
+            hidden.update((f"R_Ed_{i}", f"R_SLS_{i}"))
+    hidden.update(k for k in ("N_Ed", "N_SLS") if v[k] is None)
     if v["y_s"] is None:
         hidden.add("y_s")
     if v["lager_y"] == 1:
@@ -146,7 +172,7 @@ def _indata(px):
                 continue
             if type(x) not in (int, float) or not 0 <= x <= 1e6:
                 raise ValueError(f"{label}: ange ett tal mellan 0 och 1 000 000.")
-            if not x and k not in ("steg", "delta", "R_SLS", "s_v", "s_v_y", "n_k"):
+            if not x and not k.startswith("R_SLS") and k not in ("steg", "delta", "N_SLS", "s_v", "s_v_y", "n_k"):
                 raise ValueError(f"{label} måste vara positivt.")
             if k == "n_k":
                 if x != int(x) or x > 10:
@@ -161,27 +187,33 @@ def _indata(px):
 
 
 def _korg(v, length, width, h):
-    """Principskiss: en stående grupp tvärs det understa dragbandet."""
-    if v["korg"] == "nej":
+    """Stående byglar tvärs understa dragbandet, liggande par på egna nivåer."""
+    standing = v["korg"] == "ja"
+    levels = v["n_k"] if v["sammanhallning"] == "ja" else 0
+    if not standing and not levels:
         return None
-    phi, levels = v["phi_k"], v["n_k"]
+    phi, horizontal = v["phi_k"], v["phi_h"]
     along_x = v["underst"] == "y"
     span, run = (width, length) if along_x else (length, width)
-    # Liggande byglar utanför skänklarna. Lämna plats för böjar i hörnen.
-    edge = v["c_sida"] + phi/2
-    extent = span/2 - edge - 5*phi
-    end = run/2 - edge - phi
-    if min(extent, end-3*phi, h-v["h_ing"]-edge-4*phi) <= 0:
+    edge = v["c_sida"] + horizontal/2
+    if levels and (min(span, run)/2 <= edge+3*horizontal or h/(levels+1) < 2*horizontal):
+        raise ValueError("Sammanhållningen ryms inte. Kontrollera mått, diameter och nivåer.")
+    cage = dict(axis="x" if along_x else "y", edge=edge, offsets=[],
+                levels=[h*i/(levels+1) for i in range(1, levels+1)])
+    if not standing:
+        return cage
+    inset = v["c_sida"] + phi/2
+    extent = span/2 - inset - 5*phi
+    end = run/2 - inset - (horizontal if levels else phi)
+    if min(extent, end-3*phi, h-v["h_ing"]-inset-4*phi) <= 0:
         raise ValueError("Korgen ryms inte. Kontrollera mått, täckskikt och bygeldiameter.")
     if 2*extent > (MAX_STANGER-1)*v["s_k"]:
         raise ValueError(f"Öka korgens c/c. Högst {MAX_STANGER} stående byglar kan visas.")
     intervals = max(1, math.ceil(2*extent/v["s_k"]))
     step = 2*extent/intervals
-    if step < phi or (levels and h/(levels+1) < 2*phi):
-        raise ValueError("Korgbyglar överlappar. Öka c/c eller minska antalet nivåer.")
-    return dict(axis="x" if along_x else "y", end=end, edge=edge,
-                offsets=[-extent+i*step for i in range(intervals+1)], spacing=step,
-                levels=[h*i/(levels+1) for i in range(1, levels+1)])
+    if step < phi:
+        raise ValueError("Korgbyglar överlappar. Öka c/c.")
+    return dict(cage, end=end, offsets=[-extent+i*step for i in range(intervals+1)], spacing=step)
 
 
 def projektera_tvapal(px, *, forhandsvisa=False):
@@ -194,6 +226,8 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     c/c avser projekterade centrum. delta flyttar båda pålar utåt i x-led
     efter höjdvalet, utan att flytta fundamentkant eller övre noder.
     Korgens diameter phi_k lyfter dragbandet från påltoppen (korg="nej" utan korg).
+    lika_laster="nej": R_Ed_1, R_SLS_1 osv. N_Ed ersätter endast anliggningslasten.
+    Lokal nodjämvikt styr, största ändbehov per band och lastfall.
     Kontrollens u är ett separat antaget nodmått, inte stånggruppens höjd.
     forhandsvisa=True tillåter en geometri utan lokala resultat vid fel.
     """
@@ -271,16 +305,8 @@ def _tvapal(v, forhandsvisa):
     # Undvik flyttalsbrus när höjden ger exakt gränsvinkel.
     if abs(angle-round(angle)) < 1e-12 and 0 < round(angle) < 90:
         angle = float(round(angle))
-    model = tvapalsfundament_teoretiskt_innan_slagning(
-        dict(top, d=actual_cc, alpha_target=angle, Rz=v["R_Ed"]))
-    eq = model["krafter"]["global_equilibrium"]
-    if eq["rank"] != 9 or not eq["residual_norm"] <= 1e-8*v["R_Ed"]:
-        raise ValueError("Fackverket är inte i jämvikt. Kontrollera mått och vinkel.")
-    forces = eq["member_forces"]
-    tie = forces["N34"]
-    # Den horisontella strävan sluter kraftparet i de övre noderna.
-    ratio = v["R_SLS"]/v["R_Ed"]
-    geometry = model["geometri"]
+    loads, models = lastfall(v, dict(top, d=actual_cc, alpha_target=angle))
+    geometry = models["uls"][0]["geometri"]
     nodes = geometry["nodes"]
     # Samma vinkel i det symmetriska tvåpålsfallet. Behåll exakta gränsvärden
     # när vektorberäkningen bara skiljer sig från atan2 genom flyttalsbrus.
@@ -294,28 +320,26 @@ def _tvapal(v, forhandsvisa):
         for ij, ijk in (("13", "134"), ("24", "243"))
     ]
     alpha_min = min(pair["alpha"] for pair in angles)
-    rows = []
-    for i, j, force in [(1, 3, forces["N13"]), (2, 4, forces["N24"]),
-                         (1, 2, -tie), (3, 4, tie)]:
-        start, end = f"N{i}", f"N{j}"
-        rows.append(dict(start=start, end=end, length=math.dist(nodes[start], nodes[end]),
-                         uls=force, sls=force*ratio, angle=angles[i-1]["theta"] if j-i == 2 else 0))
     geometry = dict(
         length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
         nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
-        a=a, steel=steel, members=rows, values=v, cage=_korg(v, length, width, h),
+        a=a, steel=steel, loads=loads, values=v, cage=_korg(v, length, width, h),
     )
     if v["n_p"] == 4:
-        return _vaggrader(geometry, model)
+        return _vaggrader(geometry, models)
+    stavkrafter(geometry, models)
+    uls = loads["uls"]
+    diagonal = geometry["members"][uls["diagonal"]]
+    tie = geometry["members"][uls["x"]]
 
     side_cover = (width - (v["n"]-1)*v["s"] - v["phi"]) / 2
     strip = min(width, v["n"]*v["s"])
-    check = {k: v[k] for k in ("a_0", "t", "u", "b_x", "typ", "R_Ed", "phi", "n",
+    check = {k: v[k] for k in ("a_0", "t", "u", "b_x", "typ", "phi", "n",
                                 "lager", "s", "s_v", "betong", "stal", "d_g", "w_max")}
     check.update(h=h, c=c, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=angles[0]["theta"],
-                 theta_min=alpha_min, N_Ed=2*v["R_Ed"], C_Ed=-forces["N13"], C_h=tie,
-                 T_Ed=tie, T_SLS=tie*ratio)
+                 theta_min=alpha_min, R_Ed=max(uls["piles"]), N_Ed=uls["total"],
+                 C_Ed=-diagonal["uls"], C_h=tie["uls"], T_Ed=tie["uls"], T_SLS=tie["sls"])
     if strip < v["n"]*v["s"]:
         check.update(bredd="manuell", b_sprick=strip)
     geometry.update(side_cover=side_cover, strip=strip, check=check, free=minsta_fria(v["phi"], v["d_g"]))
@@ -329,35 +353,34 @@ def _tvapal(v, forhandsvisa):
     return details
 
 
-def _vaggrader(m, model):
+def _vaggrader(m, models):
     """Placera ett likadant plant tvåpålsfackverk vid varje pålrad."""
     v = m["values"]
-    nodes, members, angles = {}, [], []
+    nodes, angles = {}, []
     # Lokal ordning: övre vänster/höger, undre vänster/höger.
     for sign, ids in ((-1, (1, 2, 5, 6)), (1, (4, 3, 8, 7))):
         for i, j in enumerate(ids, 1):
             x, _, z = m["nodes"][f"N{i}"]
             nodes[f"N{j}"] = [x, sign*m["actual_cc"]/2, z]
-    for i, j, source in ((1, 5, 0), (2, 6, 1), (3, 7, 1), (4, 8, 0),
-                         (5, 6, 3), (7, 8, 3), (1, 2, 2), (3, 4, 2)):
-        members.append(dict(m["members"][source], start=f"N{i}", end=f"N{j}"))
-        if source < 2:
-            k = j+1 if j % 2 else j-1
-            pair = m["angles"][source]
-            angles.append(dict(pair, strut=f"{i}{j}", joint=f"{i}{j}{k}", axis="x",
-                               ok=_nodvinkel(pair["alpha"])["ok"]))
-    m.update(four=True, wall=True, nodes=dict(sorted(nodes.items())), members=members,
-             angles=angles, angle_max=max(p["alpha"] for p in angles),
-             check=dict(R_Ed=v["R_Ed"], N_Ed=4*v["R_Ed"], N_rad=2*v["R_Ed"]))
+    for i, j, source in ((1, 5, 0), (2, 6, 1), (3, 7, 1), (4, 8, 0)):
+        k = j+1 if j % 2 else j-1
+        pair = m["angles"][source]
+        angles.append(dict(pair, strut=f"{i}{j}", joint=f"{i}{j}{k}", axis="x",
+                           ok=_nodvinkel(pair["alpha"])["ok"]))
+    m.update(four=True, wall=True, nodes=dict(sorted(nodes.items())),
+             angles=angles, angle_max=max(p["alpha"] for p in angles))
+    stavkrafter(m, models)
     kontrollera(m, stalnivaer(v))
-    return {"modell": m, "per_fackverk": model}
+    return {"modell": m, "per_fackverk": models["uls"][0], "fackverk": models}
 
 
 def projektera_fyrapal(px):
-    """Kvadratiskt pålmönster, centrerad pelare eller vägg och lika pålreaktioner.
+    """Kvadratiskt pålmönster, centrerad pelare eller vägg och lokala dimensioneringskrafter.
+
+    lika_laster="nej": R_Ed_1, R_SLS_1 osv. N_Ed ersätter endast anliggningslasten.
 
     typ="vagg": vägg längs Y över hela B, två plana fackverk i X med
-    halva vägglasten vardera. Lastöverföring i Y kontrolleras inte.
+    halva anliggningslasten vardera. Lastöverföring i Y kontrolleras inte.
     Stående korgbyglar läggs under båda bärlagren. Liggande par vid i·h/(n_k+1).
     För pelare gäller följande:
 
@@ -396,16 +419,11 @@ def projektera_fyrapal(px):
     if h > 1e6 or h <= bottom+v["t"]:
         raise ValueError("Kontrollera höjden. Dragbanden ska ligga under den övre tryckzonen.")
     actual = cc+2*v["delta"]
-    details = fyrpalsfundament_teoretiskt_innan_slagning(
-        dict(top, d=actual, cx=0, cy=0, theta=0, h=z, Rz=v["R_Ed"]))
+    loads, models = lastfall(v, dict(top, d=actual, cx=0, cy=0, theta=0, h=z))
+    details = models["uls"][0]
     geom = details["geometri"]
     nodes = geom["nodes"]
-    eq = details["krafter"]["global_equilibrium"]
-    if eq["rank"] != 20 or not eq["residual_norm"] <= 1e-8*v["R_Ed"]:
-        raise ValueError("Fackverket är inte i jämvikt. Kontrollera mått och vinkel.")
-    forces = eq["member_forces"]
-    angles, rows = [], []
-    ratio = v["R_SLS"]/v["R_Ed"]
+    angles = []
     for i, j in enumerate((5, 6, 7, 8), 1):
         ij = f"{i}{j}"
         theta = geom["strut_horizontal_angles"]["alpha"+ij]
@@ -415,24 +433,16 @@ def projektera_fyrapal(px):
                 alpha = float(round(alpha))
             angles.append(dict(strut=ij, joint=ij+str(k), theta=theta, alpha=alpha,
                                axis="x" if {j,k} in ({5,6}, {7,8}) else "y", ok=_nodvinkel(alpha)["ok"]))
-    # Slut de horisontella reaktionerna i övre nodplanet med en tryckring.
-    for i, (start, end) in enumerate(geom["members"]):
-        force = forces[start+end[1:]]
-        rows.append(dict(start=start, end=end, length=math.dist(nodes[start], nodes[end]),
-                         uls=force, sls=force*ratio, angle=angles[2*i]["theta"] if i<4 else 0))
-    for i, j in ((1, 2), (2, 3), (3, 4), (4, 1)):
-        force = -forces[f"N{i+4}{j+4}"]
-        rows.append(dict(start=f"N{i}", end=f"N{j}", length=math.dist(nodes[f"N{i}"], nodes[f"N{j}"]),
-                         uls=force, sls=force*ratio, angle=0))
     low, high = min(p["alpha"] for p in angles), max(p["alpha"] for p in angles)
     limits = _nodvinkel(low)
     limits["ok"] = all(p["ok"] for p in angles)
     details["modell"] = dict(
         four=True, length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=v["h_ing"], by=by, angle=low, angle_max=high, actual_cc=actual, nodes=nodes,
-        nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=limits, a=a, steel=steel, members=rows,
-        check=dict(R_Ed=v["R_Ed"], N_Ed=4*v["R_Ed"]), values=v, cage=_korg(v, length, width, h),
+        nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=limits, a=a, steel=steel, loads=loads,
+        values=v, cage=_korg(v, length, width, h),
     )
+    stavkrafter(details["modell"], models)
     kontrollera(details["modell"], bands)
     return details
 
