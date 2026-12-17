@@ -155,7 +155,9 @@ function projectDrawing(m,meta,iso){
   if(cage?.levels.length){
     const e=cage.edge,w=pen(v.phi_h,plan,1,.82);
     rect(X(e-L/2),Y(B/2-e),(L-2*e)/plan,(B-2*e)/plan,'none',blue,w,'none',2);
-    for(const sign of [-1,1])line(X(-.22*(L/2-e)),Y(sign*(B/2-e-v.phi_h)),X(.22*(L/2-e)),Y(sign*(B/2-e-v.phi_h)),blue,w*.68);
+    if(!field){
+      for(const sign of [-1,1])line(X(-.22*(L/2-e)),Y(sign*(B/2-e-v.phi_h)),X(.22*(L/2-e)),Y(sign*(B/2-e-v.phi_h)),blue,w*.68);
+    }
   }
   chain(left,top-9,L,plan,false,false,8);
   dim(left,top-15.5,L/plan,L,6.5);
