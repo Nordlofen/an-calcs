@@ -50,6 +50,38 @@ class TestProjektering(unittest.TestCase):
             with self.assertRaises(ValueError):
                 projektera_fyrapal(px)
 
+    def test_fyrapal_tryckytor(self):
+        m = projektera_fyrapal({})["modell"]
+        self.assertEqual(m["area_model"], "romb")
+        self.assertAlmostEqual(m["numbers"]["sigma_0"], 14.4)
+        self.assertAlmostEqual(m["numbers"]["sigma_1"], 10)
+        for key, expected in (("romb", 73147.9089), ("rektangel", 78344.9682), ("sexhorning", 85694.7200)):
+            case = projektera_fyrapal(dict(nodarea=key))["modell"]
+            self.assertAlmostEqual(case["numbers"]["A_2"], expected, places=4)
+            self.assertIs(case["checks"]["2"]["ok"], None if key == "sexhorning" else True)
+        self.assertEqual(projektera_fyrapal(dict(b_y=600))["modell"]["area_model"], "rektangel")
+        for options in (dict(b_y=600, nodarea="romb"), dict(u=15)):
+            case = projektera_fyrapal(options)["modell"]
+            self.assertTrue(case["node_warning"])
+            self.assertIsNone(case["checks"]["2"]["ok"])
+
+    def test_fyrapal_stalnivaer(self):
+        m = projektera_fyrapal(dict(s=60))["modell"]
+        self.assertEqual(m["bottom"], 120)
+        self.assertEqual([m["bands"][k]["d"] for k in "xy"], [890, 870])
+        p = foresla_antal(dict(n_p=4, s=60))["bands"]
+        for axis in "xy":
+            self.assertEqual(p[axis]["n"], 8)
+            self.assertAlmostEqual(p[axis]["wk"], m["bands"][axis]["w_k"])
+        m = projektera_fyrapal(dict(underst="y", lika="nej", phi_y=16, lager_y=2, s_v_y=25))["modell"]
+        self.assertEqual(m["bands"]["y"]["center"], 128.5)
+        self.assertEqual(m["bands"]["x"]["center"], 167)
+        for fn in (projektera_tvapal, projektera_fyrapal):
+            for typ in ("stal", "betong"):
+                shifted = fn(dict(delta=50, paltyp=typ))["modell"]
+                self.assertEqual(shifted["nominal"], fn(dict(paltyp=typ))["modell"]["nominal"])
+                self.assertEqual(shifted["actual_cc"], 1600)
+
     def test_fyrapal_projekt(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td)/"fyra.json"
@@ -57,7 +89,8 @@ class TestProjektering(unittest.TestCase):
             self.addCleanup(f.close)
             self.assertEqual(f.result["values"]["kant_y"], 350)
             self.assertEqual(f.result["nodes"]["N7"][:2], [775, 775])
-            self.assertNotIn("checks", f.result)
+            self.assertEqual(set(f.result["checks"]), {"1", "2", "0", "hx", "hy"})
+            self.assertEqual(f.result["nominal"][2], [750, 750])
             with self.assertRaisesRegex(ValueError, "nodkontroll"):
                 f.panel()
             f.spara(path)

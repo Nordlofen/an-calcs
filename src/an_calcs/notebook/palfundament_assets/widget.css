@@ -104,6 +104,33 @@
 .apf .legend span+span:before{background:#1162be}
 .apf .message{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#a52d1e;background:#fff7f4}
 .apf .message.banner{top:auto;padding:7px;pointer-events:none;font-size:13px}
+.apf .legend span.zone:before{background:#ffcf88;border:1px solid #c46200;height:9px}
+.apf .legend span.nominal:before{background:none;border-top:2px dashed #71459c;border-radius:0;height:0}
+.apf .legend{flex-wrap:wrap;row-gap:4px;max-width:90%}
+.apf .node-detail{padding:10px 14px;border-top:1px solid var(--line);background:white;min-width:0}
+.apf .node-bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.apf .node-bar button{margin-left:auto;color:var(--teal)}
+.apf .node-bar select{padding:5px;border:1px solid #b8c6d0;background:white;border-radius:4px}
+.apf .node-diagram svg{display:block;height:auto;max-height:270px;margin:6px auto;width:100%}
+.apf .node-diagram p{margin:4px 0}
+.apf .area-choice{margin-block:10px;padding-block:10px;border-block:1px solid var(--line);font-size:13px}
+.apf .area-choice :is(label,.area-head){display:grid;align-items:center;grid-template-columns:16px minmax(75px,1.3fr) 1fr .73fr .88fr;gap:3px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;padding:7px 3px}
+.apf .area-choice .area-head span:first-child{grid-column:span 2}
+.apf .area-choice .area-head{color:var(--muted)}
+.apf .area-choice label,.apf .area-choice input{cursor:pointer;accent-color:var(--teal)}
+.apf .area-choice .current{background:#e2f5ef;color:#07584f}
+.apf .area-choice :is(.hint,.area-head span:first-child){text-align:left}
+.apf .area-choice button{font-size:12px;padding:4px 0;color:var(--teal)}
+.apf .output th.group{text-align:left;background:#e1eff5}
+.apf .output tr.review{background:#fff4db;color:#844514}
+@container(min-width:1350px){
+  .apf .work:has(.area.split){display:grid;grid-template-columns:minmax(0,1fr) 305px}
+  .apf .work:has(.area.split)>:not(.area,.node-detail){grid-column:1/-1}
+  .apf .area.split+.node-detail{border-left:1px solid var(--line);border-top:0}
+}
+@container(max-width:540px){
+  .apf .legend{max-width:53%}
+}
 .apf .busy :is(.area,.output){opacity:.5}
 .apf .layers{gap:9px 14px;flex-wrap:wrap;font-size:13px;border-block:1px solid var(--line);padding:12px 16px}
 .apf .layers label{gap:5px;white-space:nowrap}

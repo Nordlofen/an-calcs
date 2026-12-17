@@ -1,4 +1,4 @@
-"""Interaktiv projektering av tvåpålsfundament i Jupyter."""
+"""Interaktiv projektering av två- och fyrpålsfundament i Jupyter."""
 
 import json
 from copy import deepcopy
@@ -39,9 +39,11 @@ def _projekt(inputs):
 
 
 class Palfundament(ProjectStorage, anywidget.AnyWidget):
-    """Projektera ett symmetriskt tvåpålsfundament eller studera ett fyrpålsfackverk.
+    """Projektera ett symmetriskt tvåpålsfundament eller ett fyrpålsfundament.
 
-    Palfundament(n_p=4) ger geometri och krafter för en centrerad pelare, utan kapacitetskontroller.
+    Palfundament(n_p=4) gäller en centrerad pelare, lika pålreaktioner och separata band.
+    y_s=None använder medelvärdet av stålnivåerna. Ange y_s i mm för att låsa nivån.
+    Nodareorna är modellantaganden, inte en verifiering av hela den rumsliga noden.
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
     Lås t.ex. bredden med fund.uppdatera(B=800), återgå med fund.uppdatera(B=None).
     fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
@@ -51,7 +53,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     """
 
     _esm = "\n".join(_asset(f) for f in (
-        "vendor.js", "scene.js", "projects.js", "report.js", "widget.js"))
+        "vendor.js", "nodes.js", "scene.js", "projects.js", "report.js", "widget.js"))
     _css = _asset("widget.css")
     schema = traitlets.Dict().tag(sync=True)
     inputs = traitlets.Dict().tag(sync=True)
@@ -110,7 +112,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         from ..betong.palfundament import Palfundament_kontroll
 
         if self.inputs["n_p"] == 4:
-            raise ValueError("Lokal nodkontroll ingår inte för fyrpålsfundament.")
+            raise ValueError("Fristående nodkontroll gäller två pålar. Se fliken Kontroller för fyra pålar.")
         if pale not in ("P1", "P2"):
             raise ValueError("Välj P1 eller P2.")
         if self.details is None:

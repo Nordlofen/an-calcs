@@ -1,0 +1,134 @@
+"""Lokala kontroller för symmetriska fyrpålsfundament. Mått i mm, krafter i kN."""
+
+import math
+
+from ._avstand import minsta_fria
+from .kontroll import _NODER, _armering, _material, _sprickbredd
+
+
+def stalnivaer(v):
+    """Hela undre stånggruppen ligger under den korsande gruppen."""
+    bands = {}
+    c = v["h_ing"]
+    for axis in ("xy" if v["underst"] == "x" else "yx"):
+        suffix = "_y" if axis == "y" and v["lika"] == "nej" else ""
+        band = {key: v[key + suffix] for key in ("phi", "lager", "s", "s_v", "n")}
+        height = band["lager"]*band["phi"] + (band["lager"]-1)*band["s_v"]
+        band.update(c=c, center=c+height/2, height=height, free=minsta_fria(band["phi"], v["d_g"]))
+        bands[axis] = band
+        c += height
+    return bands
+
+
+def _band(m, axis, band, n):
+    v = m["values"]
+    trans = m["width" if axis == "x" else "length"]
+    # Varje remsa centreras över pålraden. Räkna inte samma betong två gånger.
+    cc = m["actual_cc"]
+    span = (n-1)*band["s"] + band["phi"]
+    width = min(n*band["s"], trans-cc, cc)
+    side = (trans-cc-span)/2
+    data = dict(band, n=n, d=m["h"]-band["center"], side_cover=side, strip=width,
+                gap=cc-span, span=span)
+    member = m["members"][4 if axis == "x" else 5]
+    params = dict(data, h=m["h"], w_max=v["w_max"], T_Ed=member["uls"], T_SLS=member["sls"],
+                  d_g=v["d_g"], bredd="manuell", b_sprick=width, varaktighet="lang",
+                  vidhaftning="god", sprickregel="EKS12")
+    if band["lager"] == 1:
+        del params["s_v"]
+    q = m["numbers"]
+    steps, results, formulas = [], [], []
+    area = _armering(params, q["f_yd"], steps, results, formulas)
+    try:
+        if n < 2 or band["s"] <= band["phi"]:
+            raise ValueError("Ange minst två stänger per lager med c/c större än stångdiametern.")
+        if data["c"]+data["height"] >= m["h"]-v["t"]:
+            raise ValueError("Stånggruppen ryms inte under övre tryckzonen.")
+        _sprickbredd(params, area, q["f_ctm"], q["E_cm"], steps, results, formulas)
+    except ValueError as exc:
+        data["error"] = str(exc)
+    data.update({p["namn"]: p["value"] for p in steps+results if isinstance(p["value"], (int, float))})
+    data["fits"] = (side >= v["c_sida"] and min(data["a_h"], data["gap"]) >= data["free"]
+                    and (band["lager"] == 1 or band["s_v"] >= data["free"]))
+    return data
+
+
+def kontrollera(m, bands):
+    v = m["values"]
+    fck, fyk, fctm, Ecm, fcd, fyd, nu = _material(dict(v, gamma_c=1.5, gamma_s=1.15, alpha_cc=1))
+    ki = _NODER["CTT"]
+    k0 = 1.10 if m["angle"] >= 55 else 1.0
+    limit = k0*ki*nu*fcd
+    a, u = m["a"], v["u"]
+    theta = math.radians(m["angles"][0]["theta"])
+    rx, ry = (m["actual_cc"]/2-v["b_"+axis]/4 for axis in "xy")
+    beta = math.atan2(ry, rx)
+    base = a*a*math.sin(theta)
+    extra = a*u*math.cos(theta)
+    # Rombanalogin förutsätter att strävans planprojektion följer diagonalen.
+    symmetric = v["b_x"] == v["b_y"]
+    areas = {"romb": base+extra/math.sqrt(2) if symmetric else None,
+             "rektangel": base+extra,
+             "sexhorning": base+extra*(math.cos(beta)+math.sin(beta))}
+    force = -m["members"][0]["uls"]
+    m["areas"] = {}
+    for key, area in areas.items():
+        stress = 1000*force/area if area else None
+        m["areas"][key] = dict(area=area, stress=stress, eta=stress/limit if area else None)
+    model = v["nodarea"]
+    if model == "auto":
+        model = "romb" if symmetric else "rektangel"
+    m["area_model"] = model
+    chosen = m["areas"][model]
+    m["check"].update(C_Ed=force, nodtyp="CTT")
+    q = m["numbers"] = dict(f_ck=fck, f_yk=fyk, f_ctm=fctm, E_cm=Ecm, f_cd=fcd, f_yd=fyd,
+                            gamma_c=1.5, gamma_s=1.15, alpha_cc=1, nu_prim=nu, k_i=ki, k_0=k0,
+                            sigma_Rd=limit, theta_min=m["angle"], beta=math.degrees(beta),
+                            A_2=chosen["area"], sigma_2=chosen["stress"], sigma_Rd_CCC=nu*fcd,
+                            sigma_1=1000*v["R_Ed"]/a**2, A_0=v["b_x"]*v["b_y"]/4)
+    q["sigma_0"] = 1000*v["R_Ed"]/q["A_0"]
+    for i, axis in enumerate("xy"):
+        area = v["b_y" if axis == "x" else "b_x"]*v["t"]/2
+        q["A_h"+axis] = area
+        q["sigma_h"+axis] = -1000*m["members"][8+i]["uls"]/area
+    m["bands"] = {axis: _band(m, axis, bands[axis], bands[axis]["n"]) for axis in "xy"}
+    warnings = []
+    if not chosen["area"]:
+        warnings.append("Romb kräver 45° i plan. Välj rektangel eller jämför sexhörningen.")
+    if not v["h_ing"] < m["bottom"] <= v["h_ing"]+u or v["h_ing"]+u >= m["h"]-v["t"]:
+        warnings.append("Kontrollera nodnivå och nodhöjd. Noden ska ligga i zonen och zonerna ska vara åtskilda.")
+    if any(b["center"] > v["h_ing"]+u for b in bands.values()):
+        warnings.append("En stångtyngdpunkt ligger ovanför nodzonen.")
+    m["node_warning"] = " ".join(warnings)
+    m["checks"] = {}
+    for key in ("1", "2", "0", "hx", "hy"):
+        stress = q["sigma_"+key]
+        rd = limit if key in ("1", "2") else q["sigma_Rd_CCC"]
+        comparison = key == "2" and (model == "sexhorning" or warnings)
+        m["checks"][key] = dict(eta=stress/rd if stress is not None else None,
+                                ok=None if comparison else stress <= rd)
+
+
+def forslag(m, maximum):
+    """Pröva båda banden vid samma nodnivå; antalet påverkar inte stålnivåerna."""
+    result = {}
+    for axis, band in m["bands"].items():
+        if band["phi"] < 8 or band["a_h"] < band["free"] or (
+                band["lager"] > 1 and band["s_v"] < band["free"]):
+            raise ValueError(f"{axis.upper()}: kontrollera diameter och fria avstånd.")
+    for n in range(2, maximum+1):
+        for axis, band in m["bands"].items():
+            if axis in result:
+                continue
+            trial = _band(m, axis, band, n)
+            if not trial["fits"]:
+                raise ValueError(f"{axis.upper()}: inget förslag ryms som klarar ULS och SLS. "
+                                 "Prova annat c/c, fler lager eller större diameter.")
+            if not trial.get("error") and trial["eta_ULS"] <= 1 and trial["eta_w"] <= 1:
+                result[axis] = dict(n=n, total=n*trial["lager"], area=trial["A_s"], wk=trial["w_k"],
+                                    side_cover=trial["side_cover"], eta=trial["eta_ULS"])
+        if len(result) == 2:
+            return dict(bands=result)
+        if m["values"]["lika"] == "ja":
+            result.clear()
+    raise ValueError("Inget armeringsförslag inom tillåtet antal stänger.")

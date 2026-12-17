@@ -4,6 +4,7 @@ import math
 
 from ._avstand import minsta_fria
 from .fyrpalsfundament_teoretiskt import fyrpalsfundament_teoretiskt_innan_slagning
+from ._fyrkontroll import kontrollera, forslag, stalnivaer
 from .kontroll import Palfundament_kontroll, _effektiv_hojd, _INGJUTNING, _BETONG, _STAL, _nodvinkel
 from .tvapalsfundament_teoretiskt import tvapalsfundament_teoretiskt_innan_slagning
 
@@ -40,7 +41,8 @@ GRUPPER = {
         ("kant_y", "Till långsida", 250, "mm"),
         ("steg", "Avrundning uppåt", 50, "mm"),
         ("t", "Övre tryckzon", 150, "mm"),
-        ("y_s", "Dragband från underkant", 120, "mm"),
+        ("y_s", "Fackverksnod från UK", None, "mm"),
+        ("nodarea", "Verksam tryckarea", "auto", {"auto": "Auto", "romb": "Romb", "rektangel": "Rektangel", "sexhorning": "Sexhörning"}),
         ("u", "Undre nodhöjd", 80, "mm"),
     ],
     "Pelare / vägg": [
@@ -56,6 +58,8 @@ GRUPPER = {
         ("delta", "Utåt per påle i x-led", 0, "mm"),
     ],
     "Armering": [
+        ("lika", "Samma i X och Y", "ja", {"ja": "Ja", "nej": "Nej"}),
+        ("underst", "Underst", "x", {"x": "X-led", "y": "Y-led"}),
         ("phi", "Stångdiameter", 20, "mm"),
         ("n", "Stänger per lager", 8, "st"),
         ("s", "c/c stänger", 100, "mm"),
@@ -63,6 +67,7 @@ GRUPPER = {
         ("s_v", "Fritt mellan lager", 25, "mm"),
         ("c_sida", "Täckskikt sidor", 40, "mm"),
     ],
+    "Armering Y": [],
     "Material": [
         ("betong", "Betongklass", "C40/50", {k: k for k in _BETONG}),
         ("stal", "Armering", "B500B", {k: k for k in _STAL}),
@@ -70,6 +75,9 @@ GRUPPER = {
         ("w_max", "Tillåten sprickbredd", 0.2, "mm"),
     ],
 }
+GRUPPER["Armering Y"] = [(k+"_y", label+" Y", value, unit)
+                         for k, label, value, unit in GRUPPER["Armering"]
+                         if k in ("phi", "n", "s", "lager", "s_v")]
 STANDARD = {k: default for grupp in GRUPPER.values() for k, _, default, _ in grupp}
 MAX_STANGER = 100
 
@@ -102,11 +110,14 @@ def _indata(px):
         raise ValueError("Ange 2 eller 4 pålar.")
     hidden = ({"profil", "t_p", "a_pl", "t_pl"} if v["paltyp"] == "betong"
               else {"a_0", "pallangd", "verkningssatt"})
-    if v["n_p"] == 4:
-        hidden.add("u")
-        hidden.update(k for name in ("Armering", "Material") for k, *_ in GRUPPER[name])
-    else:
+    if v["n_p"] == 2:
+        hidden.update(("y_s", "nodarea", "lika", "underst"))
+    if v["n_p"] == 2 or v["lika"] == "ja":
+        hidden.update(k for k, *_ in GRUPPER["Armering Y"])
+    if v["y_s"] is None:
         hidden.add("y_s")
+    if v["lager_y"] == 1:
+        hidden.add("s_v_y")
     for key, derived in (("L", ("kant_x",)), ("B", ("kant_y",)), ("h", ("alpha_target", "steg"))):
         if v[key] is None:
             hidden.add(key)
@@ -126,10 +137,10 @@ def _indata(px):
                 continue
             if type(x) not in (int, float) or not 0 <= x <= 1e6:
                 raise ValueError(f"{label}: ange ett tal mellan 0 och 1 000 000.")
-            if not x and k not in ("steg", "delta", "R_SLS", "s_v"):
+            if not x and k not in ("steg", "delta", "R_SLS", "s_v", "s_v_y"):
                 raise ValueError(f"{label} måste vara positivt.")
-            if k in ("lager", "n"):
-                limit = 10 if k == "lager" else MAX_STANGER
+            if k in ("lager", "n", "lager_y", "n_y"):
+                limit = 10 if k.startswith("lager") else MAX_STANGER
                 if x != int(x) or x > limit:
                     raise ValueError(f"{label}: ange ett heltal mellan 1 och {limit}.")
                 v[k] = int(x)
@@ -185,6 +196,13 @@ def _plan(v):
     if not 0 < v["alpha_target"] < 90:
         raise ValueError("Målvinkeln måste ligga mellan 0° och 90°.")
     return steel, spacing, a, length, width, by
+
+
+def _nominella(v):
+    half = v["cc"]/2
+    if v["n_p"] == 2:
+        return [[-half, 0], [half, 0]]
+    return [[-half, -half], [half, -half], [half, half], [-half, half]]
 
 
 def _tvapal(v, forhandsvisa):
@@ -255,7 +273,7 @@ def _tvapal(v, forhandsvisa):
     geometry = dict(
         length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
-        spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
+        nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
         side_cover=side_cover, strip=strip, a=a, steel=steel,
         members=rows, check=check, free=minsta_fria(v["phi"], v["d_g"]), values=v,
     )
@@ -273,14 +291,18 @@ def projektera_fyrapal(px):
     """Kvadratiskt pålmönster, centrerad pelare och lika pålreaktioner.
 
     Målvinkeln avser den minsta vinkeln mot ett av de två dragbanden.
-    y_s är en antagen gemensam nodnivå från underkant, inte armeringsmått.
-    Beräknar geometri och jämvikt, inte kapacitet eller sprickbredd.
+    y_s är en gemensam nodnivå från underkant (förval: medel av stålnivåerna).
+    Separata lokala kontroller per dragband. Nodarean är ett modellval;
+    sexhörningen är enbart en geometrisk jämförelse.
     """
     v = _indata({"n_p": 4, **px})
     if v["n_p"] != 4 or v["typ"] != "pelare":
         raise ValueError("Fyrpålsmodellen gäller en centrerad pelare.")
     steel, spacing, a, length, width, by = _plan(v)
     cc, bx, bottom = v["cc"], v["b_x"], v["y_s"]
+    bands = stalnivaer(v)
+    if bottom is None:
+        bottom = (bands["x"]["center"]+bands["y"]["center"])/2
     if bottom <= v["h_ing"]:
         raise ValueError("Dragbandets centrum måste ligga ovanför påltoppen.")
     top = {f"N{i}": [sx*bx/4, sy*by/4, 0]
@@ -335,9 +357,10 @@ def projektera_fyrapal(px):
     details["modell"] = dict(
         four=True, length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=v["h_ing"], by=by, angle=low, angle_max=high, actual_cc=actual, nodes=nodes,
-        spacing=spacing, angles=angles, angle_check=limits, a=a, steel=steel, members=rows,
+        nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=limits, a=a, steel=steel, members=rows,
         check=dict(R_Ed=v["R_Ed"], N_Ed=4*v["R_Ed"]), values=v,
     )
+    kontrollera(details["modell"], bands)
     return details
 
 
@@ -346,6 +369,8 @@ def foresla_antal(px):
 
     Kontrollerar inte nodkapacitet, minimiarmering eller förankring. Ändrar inte px.
     """
+    if isinstance(px, dict) and px.get("n_p") == 4:
+        return forslag(projektera_fyrapal(px)["modell"], MAX_STANGER)
     initial = projektera_tvapal(px, forhandsvisa=True)["modell"]
     v, minimum = initial["values"], initial["free"]
     if v["s"] - v["phi"] < minimum:

@@ -543,6 +543,16 @@ def _sprickbredd(v, As, fctm, Ecm, mellan, slut, ekv):
     ekv.append(_ekv(r"w_k=s_{r,max}\Delta\varepsilon\le w_{max}", "Sprickbredd (7.8)"))
 
 
+def _material(v):
+    fck, fyk = _BETONG[v["betong"]], _STAL[v["stal"]]
+    fctm = 0.3 * fck**(2/3) if fck <= 50 else 2.12 * math.log(1 + (fck + 8) / 10)
+    Ecm = 22000 * ((fck + 8) / 10)**0.3
+    fcd = v["alpha_cc"] * fck / v["gamma_c"]
+    fyd = fyk / v["gamma_s"]
+    nu = 1 - fck / 250
+    return fck, fyk, fctm, Ecm, fcd, fyd, nu
+
+
 def Palfundament_kontroll(px):
     """Kontrollera ett dragband, en pålnod och valfritt en övre CCC-nod.
 
@@ -575,12 +585,7 @@ def Palfundament_kontroll(px):
     av fackverkets jämvikt, hela fundamentet eller förankringslängder.
     """
     v, indata = _indata(px)
-    fck, fyk = _BETONG[v["betong"]], _STAL[v["stal"]]
-    fctm = 0.3 * fck**(2/3) if fck <= 50 else 2.12 * math.log(1 + (fck + 8) / 10)
-    Ecm = 22000 * ((fck + 8) / 10)**0.3
-    fcd = v["alpha_cc"] * fck / v["gamma_c"]
-    fyd = fyk / v["gamma_s"]
-    nu = 1 - fck / 250
+    fck, fyk, fctm, Ecm, fcd, fyd, nu = _material(v)
     mellan = [
         _post("f_ck", "f_{ck}", fck, "MPa", "Cylinderhållfasthet"),
         _post("f_ctm", "f_{ctm}", fctm, "MPa", "Medeldraghållfasthet"),

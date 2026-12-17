@@ -12,7 +12,7 @@ function mathExpression(expr,values={}){
   for(const token of expr.match(/[\p{L}]+(?:_[\p{L}\d,]+)?′?|\d+(?:[ \u00a0]\d{3})*(?:,\d+)?|\S/gu)){
     if(Object.hasOwn(values,token)&&typeof values[token]==='number'){
       const x=values[token];
-      row.append(mathNode('mn',num(x,Math.abs(x)<.1?9:4)+(/^[αθ]_(target|\d+)$/.test(token)?'°':'')));
+      row.append(mathNode('mn',num(x,Math.abs(x)<.1?9:4)+(/^(?:β$|[αθ]_(target|\d+)$)/.test(token)?'°':'')));
     }else if(/^\d/.test(token)){
       row.append(mathNode('mn',token));
     }else if(token.includes('_')){
@@ -27,14 +27,15 @@ function mathExpression(expr,values={}){
 
 function resultNumber(value,unit,id){
   const fixed={'MPa':2,'kN':1,'mm²':0,'°':2,'%':3};
-  const digits=id==='w_k'?3:fixed[unit];
+  const digits=id?.startsWith('w_k')?3:fixed[unit];
   if(digits==null) return num(value,Math.abs(value)<.1?9:2);
   return value.toLocaleString('sv-SE',{minimumFractionDigits:digits,maximumFractionDigits:digits});
 }
 
 function calculationRows(state){
   const {values:v,spacing:p,numbers:q,check}=state;
-  const rows=[], vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
+  const rows=[];
+  let vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
     a_0:state.a,B:state.width,L:state.length,h:state.h,d:state.d,z:state.z,b_y:state.by,
     e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,'Δ':v.delta,
     C_Ed:check.C_Ed,T_Ed:check.T_Ed,T_SLS:check.T_SLS,'γ_C':q?.gamma_c,'γ_S':q?.gamma_s,'α_cc':q?.alpha_cc};
@@ -44,11 +45,11 @@ function calculationRows(state){
   const stack=(...lines)=>({tag:'mtable',args:lines.map(line=>({
     tag:'mtr',args:[{tag:'mtd',args:[line]}]
   }))});
-  let group;
+  let group, suffix='';
   function row(id,name,symbol,rhs,value,unit,source,substitution){
     const formula=rhs?[symbol+' = ',rhs]:symbol;
-    const result=id==='rho_eff'?resultNumber(value*100,'%')+' %':id==='angle'?state.angle_label:resultNumber(value,unit,id)+(unit?' '+unit:'');
-    rows.push({group,id,name,formula,substitution,rhs,result,source,vals});
+    const result=value==null?'–':id==='rho_eff'?resultNumber(value*100,'%')+' %':id==='angle'?state.angle_label:resultNumber(value,unit,id)+(unit?' '+unit:'');
+    rows.push({group,id:id+suffix,name,formula,substitution,rhs,result,source,vals});
     vals[symbol]=value;
   }
   group='Pålavstånd';
@@ -68,7 +69,10 @@ function calculationRows(state){
     if(v.B==null) row('B','Fundamentbredd','B','s_p + a_0 + 2 · e_y',state.width,'mm','Före felslagning');
     else row('ey','Kantavstånd i y-led','e_y',frac('B − s_p − a_0','2'),v.kant_y,'mm','Vald bredd');
     row('ac','Djup till övre nod','a_c',frac('t','2'),v.t/2,'mm','Från överkant');
-    row('bottom','Dragbandens centrum','y_s',null,state.bottom,'mm','Från underkant','Antagen nivå');
+    const [X,Y]=[state.bands.x,state.bands.y];
+    Object.assign(vals,{'y_s,x':X.center,'y_s,y':Y.center});
+    row('bottom','Fackverksnod från underkant','y_s',v.y_s==null?frac('y_s,x + y_s,y','2'):null,
+        state.bottom,'mm','Idealiserad nivå',v.y_s==null?undefined:'Eget mått');
     const offset=(s,b)=>[frac(s,'2'),' − ',frac(b,'4')];
     if(v.h==null){
       const rx=v.cc/2-v.b_x/4,ry=v.cc/2-v.b_y/4;
@@ -96,6 +100,46 @@ function calculationRows(state){
       row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,frac('R_Ed · r_'+axis,'z'),m.uls,'kN','Per dragband');
       row('Ch'+axis,'Tryckkraft i '+axis+'-led (ULS)','C_'+axis,'T_'+axis,-state.members[8+i].uls,'kN','Per övre sträva');
       row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac('R_SLS · r_'+axis,'z'),m.sls,'kN','Per dragband');
+    }
+    material();
+    group='Undre nod (CTT) · N5–N8';
+    row('beta','Planvinkel mot X','β',['arctan(',frac('r_y','r_x'),')'],q.beta,'°','N1–N5');
+    row('u','Nodhöjd','u',null,v.u,'mm','Från påltopp','Valt mått');
+    calc('theta_min','Minsta vinkel mot dragband','α_min','min(α_156; α_158)','°','N5 · Symmetri');
+    calc('k_i','Nodfaktor CTT','k_i',null,'','EC2 (6.62)','Två riktningar');
+    calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)',q.k_0>1?'Alla α ≥ 55°':'Minst en α < 55°');
+    calc('sigma_Rd','Gräns vid pålnod','σ_Rd,nod','k_0 · k_i · ν′ · f_cd','MPa','EC2 6.5.4(4–5)');
+    calc('sigma_1','Tryck på påltoppen','σ_Ed,1',frac('1 000 · R_Ed',pow('a_0','2')),'MPa','CTT · Per påle');
+    for(const [key,item] of Object.entries(state.areas)){
+      if(item.area==null) continue;
+      const factor={romb:[' / ',root('2')],rektangel:[],sexhorning:[' · (cos(β) + sin(β))']}[key];
+      row('area_'+key,areaNames[key],'A_'+key,[pow('a_0','2'),' · sin(θ_15) + a_0 · u · cos(θ_15)',...factor],
+        item.area,'mm²',areaTips[key]);
+    }
+    if(q.A_2!=null){
+      calc('A_2','Vald modell','A_2','A_'+state.area_model,'mm²',areaNames[state.area_model]);
+      calc('sigma_2','Diagonal N1–N5','σ_Ed,2',frac('1 000 · C_Ed','A_2'),'MPa','Vid pålnod');
+    }else row('sigma_2','Diagonal N1–N5','σ_Ed,2',null,null,'','Romb kräver 45°','Ej beräknad');
+    group='Övre nod (CCC) · N1–N4';
+    calc('sigma_Rd_CCC','Gräns vid övre nod','σ_Rd,CCC','ν′ · f_cd','MPa','EC2 (6.60)');
+    calc('A_0','Yta under pelare','A_0',frac('b_x · b_y','4'),'mm²','En fjärdedel per nod');
+    calc('sigma_0','Tryck under pelare','σ_Ed,0',frac('1 000 · R_Ed','A_0'),'MPa','Centrerad last');
+    for(const axis of ['x','y']){
+      calc('A_h'+axis,'Tryckyta '+axis.toUpperCase(),'A_h,'+axis,frac((axis==='x'?'b_y':'b_x')+' · t','2'),'mm²','Antagen halv bredd');
+      calc('sigma_h'+axis,'Horisontellt tryck '+axis.toUpperCase(),'σ_Ed,h,'+axis,frac('1 000 · C_'+axis,'A_h,'+axis),'MPa','CCC · Per sträva');
+    }
+    const common=vals;
+    for(const axis of ['x','y']){
+      const b=state.bands[axis], transverse=axis==='x'?'B':'L';
+      suffix='_'+axis;
+      vals={...common,...b,'ϕ':b.phi,m:b.lager,T_Ed:common['T_'+axis],T_SLS:common['T_SLS,'+axis]};
+      group='Dragband '+axis.toUpperCase()+' · '+(axis==='x'?'N5–N6, N7–N8':'N6–N7, N8–N5');
+      row('c','Till understa stångens yta','c',null,b.c,'mm','Från underkant',
+        axis===v.underst?num(v.h_ing)+' mm':num(v.h_ing)+' + '+num(state.bands[v.underst].height)+' mm');
+      row('center','Stålcentrum från UK','y_s,'+axis,['c + ',frac('m · ϕ + (m − 1) · s_v','2')],b.center,'mm','Lika lager');
+      row('depth','Effektiv höjd','d_'+axis,'h − y_s,'+axis,b.d,'mm','Till stålets tyngdpunkt');
+      row('gap','Fritt mellan banden','a_band','s_f − (n − 1) · s − ϕ',b.gap,'mm','Parallella band');
+      reinforcement(b,b,transverse,axis);
     }
     return rows;
   }
@@ -126,19 +170,19 @@ function calculationRows(state){
   row('Ch','Horisontell tryckkraft (ULS)','C_h','T_Ed',check.C_h,'kN','Övre sträva N1–N2');
   row('Ts','Dragkraft (SLS)','T_SLS',frac('R_SLS','tan(θ_13)'),check.T_SLS,'kN','Dragband N3–N4');
   group='Armeringsavstånd';
-  row('free','Minsta fria avstånd','a_min','max(ϕ; d_g + 5; 20)',state.free,'mm','EC2 8.2(2)');
-  row('a_h','Fritt i sidled','a_h','s − ϕ',v.s-v.phi,'mm','EC2 8.2(2)');
-  if(v.lager>1) row('a_v','Fritt mellan lager','a_v','s_v',v.s_v,'mm','EC2 8.2(2)');
-  row('c_sida','Täckskikt sidor','TB_sida',frac('B − (n − 1) · s − ϕ','2'),state.side_cover,'mm','Valt TB = '+num(v.c_sida)+' mm');
+  spacing(v,state,'B');
   if(!q) return rows;
   function calc(key,name,symbol,rhs,unit,source,sub){row(key,name,symbol,rhs,q[key],unit,source,sub)}
-  group='Materialegenskaper';
-  calc('f_ck','Cylinderhållfasthet','f_ck',null,'MPa','EC2 tabell 3.1',v.betong);
-  calc('f_ctm','Medeldraghållfasthet','f_ctm',q.f_ck<=50?['0,3 · ',pow('f_ck',frac('2','3'))]:['2,12 · ln(1 + ',frac('f_ck + 8','10'),')'],'MPa','EC2 tabell 3.1');
-  calc('E_cm','Betongens elasticitetsmodul','E_cm',['22 000 · ',pow(['(',frac('f_ck + 8','10'),')'],'0,3')],'MPa','EC2 tabell 3.1');
-  calc('f_cd','Dimensionerande tryckhållfasthet','f_cd',frac('α_cc · f_ck','γ_C'),'MPa','EC2 3.1.6');
-  calc('f_yd','Dimensionerande sträckgräns','f_yd',frac('f_yk','γ_S'),'MPa','EC2 3.2.7');
-  calc('nu_prim','Reduktionsfaktor','ν′',['1 − ',frac('f_ck','250')],'','EC2 (6.57N)');
+  function material(){
+    group='Materialegenskaper';
+    calc('f_ck','Cylinderhållfasthet','f_ck',null,'MPa','EC2 tabell 3.1',v.betong);
+    calc('f_ctm','Medeldraghållfasthet','f_ctm',q.f_ck<=50?['0,3 · ',pow('f_ck',frac('2','3'))]:['2,12 · ln(1 + ',frac('f_ck + 8','10'),')'],'MPa','EC2 tabell 3.1');
+    calc('E_cm','Betongens elasticitetsmodul','E_cm',['22 000 · ',pow(['(',frac('f_ck + 8','10'),')'],'0,3')],'MPa','EC2 tabell 3.1');
+    calc('f_cd','Dimensionerande tryckhållfasthet','f_cd',frac('α_cc · f_ck','γ_C'),'MPa','EC2 3.1.6');
+    calc('f_yd','Dimensionerande sträckgräns','f_yd',frac('f_yk','γ_S'),'MPa','EC2 3.2.7');
+    calc('nu_prim','Reduktionsfaktor','ν′',['1 − ',frac('f_ck','250')],'','EC2 (6.57N)');
+  }
+  material();
   group='Undre nod (CCT)';
   calc('a_2','Nodmått vinkelrätt mot diagonalen','a_2','a_0 · sin(θ_13) + u · cos(θ_13)','mm','EC2 figur 6.27');
   calc('A_2','Diagonalens tryckyta','A_2','a_0 · a_2','mm²','Vid pålnoden');
@@ -153,29 +197,46 @@ function calculationRows(state){
   calc('sigma_Rd_CCC','Tillåten tryckspänning','σ_Rd,CCC','ν′ · f_cd','MPa','EC2 (6.60)');
   calc('sigma_h','Horisontellt tryck','σ_Ed,h',frac('1 000 · C_h','A_h'),'MPa','EC2 6.5.4, CCC');
   calc('sigma_0',v.typ==='vagg'?'Tryck under vägg':'Tryck under pelare','σ_Ed,0',frac('1 000 · N_Ed','A_0'),'MPa','EC2 6.5.4, CCC');
-  group='Dragbandsarmering (ULS)';
-  calc('A_phi','Area per stång','A_ϕ',frac(['π · ',pow('ϕ','2')],'4'),'mm²','Cirkulärt tvärsnitt');
-  calc('A_s','Vald armeringsarea','A_s','n · m · A_ϕ','mm²','Alla lager');
-  calc('A_s_req','Erforderlig armeringsarea','A_s,ULS',frac('1 000 · T_Ed','f_yd'),'mm²','EC2 6.5.3');
-  calc('n_ULS','Erforderligt antal stänger','n_ULS',['⌈',frac('A_s,ULS','A_ϕ'),'⌉'],'st','Totalt, avrundat uppåt');
-  row('phi_min','Minsta stångdiameter','ϕ_min',null,8,'mm','EC2 9.8.1(3)','8 mm');
-  group='Sprickbredd (SLS)';
-  calc('b_verksam','Böjsnittets bredd','b','min(n · s; B)','mm','Antagen remsbredd');
-  calc('alpha_e','Modulkvot','α_e',frac('E_s','E_cm'),'','Utan krypning');
-  calc('x','Neutralaxelns djup','x',frac('2 · d',['1 + ',root(['1 + ',frac('2 · b · d','α_e · A_s')])]),'mm','Från tryckkanten');
-  calc('h_c_eff','Effektiv dragzonshöjd','h_c,eff',['min(2,5 · (h − d); ',frac('h − x','3'),'; ',frac('h','2'),')'],'mm','EC2 7.3.2(3)');
-  calc('A_c_eff','Effektiv betongarea','A_c,eff','b · h_c,eff','mm²','EC2 (7.10)');
-  calc('rho_eff','Effektivt armeringsinnehåll','ρ_p,eff',frac('A_s','A_c,eff'),'','EC2 (7.10)');
-  calc('sigma_s','Stålspänning','σ_s',frac('1 000 · T_SLS','A_s'),'MPa','Sprucket snitt');
-  const strain=stack(['σ_s − k_t · f_ctm · (',frac('1','ρ_p,eff'),' + α_e)'],'0,6 · σ_s');
-  calc('delta_eps','Töjningsskillnad','Δε',frac(['max{',strain,'}'],'E_s'),'','EC2 (7.9)');
-  calc('s_grans','Gräns för stångavstånd','s_lim',['5 · (c + ',frac('ϕ','2'),')'],'mm','EC2 7.3.4(3)');
-  if(q.k_3!=null){
-    calc('k_3','Faktor för sprickavstånd','k_3',frac('7 · ϕ','c'),'','EKS 12 avd. D, 22 §');
-    calc('s_r_max','Största sprickavstånd','s_r,max',['k_3 · c + ',frac('k_1 · k_2 · k_4 · ϕ','ρ_p,eff')],'mm','EC2 (7.11)');
-  }else calc('s_r_max','Största sprickavstånd','s_r,max','1,3 · (h − x)','mm','EC2 (7.14)');
-  calc('w_k','Beräknad sprickbredd','w_k','s_r,max · Δε','mm','EC2 (7.8)');
+  reinforcement(v,q,'B','');
   return rows;
+
+  function spacing(v,state,width){
+    row('free','Minsta fria avstånd','a_min','max(ϕ; d_g + 5; 20)',state.free,'mm','EC2 8.2(2)');
+    row('a_h','Fritt i sidled','a_h','s − ϕ',v.s-v.phi,'mm','EC2 8.2(2)');
+    if(v.lager>1) row('a_v','Fritt mellan lager','a_v','s_v',v.s_v,'mm','EC2 8.2(2)');
+    row('c_sida','Täckskikt sidor','TB_sida',frac(width+' − (n − 1) · s − ϕ','2'),state.side_cover,'mm','Valt TB = '+num(vals.c_sida)+' mm');
+  }
+  function reinforcement(v,q,width,axis){
+    const tag=axis?' · '+axis.toUpperCase():'';
+    const calc=(key,name,symbol,rhs,unit,source,sub)=>row(key,name,symbol,rhs,q[key],unit,source,sub);
+    if(axis) spacing(v,q,width+' − s_f');
+    group='Dragbandsarmering (ULS)'+tag;
+    calc('A_phi','Area per stång','A_ϕ',frac(['π · ',pow('ϕ','2')],'4'),'mm²','Cirkulärt tvärsnitt');
+    calc('A_s','Vald armeringsarea','A_s','n · m · A_ϕ','mm²','Alla lager');
+    calc('A_s_req','Erforderlig armeringsarea','A_s,ULS',frac('1 000 · T_Ed','f_yd'),'mm²','EC2 6.5.3');
+    calc('n_ULS','Erforderligt antal stänger','n_ULS',['⌈',frac('A_s,ULS','A_ϕ'),'⌉'],'st','Totalt, avrundat uppåt');
+    row('phi_min','Minsta stångdiameter','ϕ_min',null,8,'mm','EC2 9.8.1(3)','8 mm');
+    group='Sprickbredd (SLS)'+tag;
+    if(q.error){
+      row('w_k','Sprickbredd','w_k',null,null,'',q.error,'Ej beräknad');
+      return;
+    }
+    calc('b_verksam','Böjsnittets bredd','b',axis?'min(n · s; '+width+' − s_f; s_f)':'min(n · s; B)','mm','Antagen remsbredd');
+    calc('alpha_e','Modulkvot','α_e',frac('E_s','E_cm'),'','Utan krypning');
+    calc('x','Neutralaxelns djup','x',frac('2 · d',['1 + ',root(['1 + ',frac('2 · b · d','α_e · A_s')])]),'mm','Från tryckkanten');
+    calc('h_c_eff','Effektiv dragzonshöjd','h_c,eff',['min(2,5 · (h − d); ',frac('h − x','3'),'; ',frac('h','2'),')'],'mm','EC2 7.3.2(3)');
+    calc('A_c_eff','Effektiv betongarea','A_c,eff','b · h_c,eff','mm²','EC2 (7.10)');
+    calc('rho_eff','Effektivt armeringsinnehåll','ρ_p,eff',frac('A_s','A_c,eff'),'','EC2 (7.10)');
+    calc('sigma_s','Stålspänning','σ_s',frac('1 000 · T_SLS','A_s'),'MPa','Sprucket snitt');
+    const strain=stack(['σ_s − k_t · f_ctm · (',frac('1','ρ_p,eff'),' + α_e)'],'0,6 · σ_s');
+    calc('delta_eps','Töjningsskillnad','Δε',frac(['max{',strain,'}'],'E_s'),'','EC2 (7.9)');
+    calc('s_grans','Gräns för stångavstånd','s_lim',['5 · (c + ',frac('ϕ','2'),')'],'mm','EC2 7.3.4(3)');
+    if(q.k_3!=null){
+      calc('k_3','Faktor för sprickavstånd','k_3',frac('7 · ϕ','c'),'','EKS 12 avd. D, 22 §');
+      calc('s_r_max','Största sprickavstånd','s_r,max',['k_3 · c + ',frac('k_1 · k_2 · k_4 · ϕ','ρ_p,eff')],'mm','EC2 (7.11)');
+    }else calc('s_r_max','Största sprickavstånd','s_r,max','1,3 · (h − x)','mm','EC2 (7.14)');
+    calc('w_k','Beräknad sprickbredd','w_k','s_r,max · Δε','mm','EC2 (7.8)');
+  }
 }
 
 // Both tabs use the same checks. Keep the unrounded comparison from the model.
@@ -192,7 +253,7 @@ function reportChecks(state){
     const comparison=a+(ok?' ≤ ':' > ')+b+' '+unit;
     checks.push({ref,key,name,expr,a,b,unit,ok,eta,percent,status,comparison});
   }
-  if(q){
+  if(q&&!state.four){
     const definitions=[
       ['sigma_1','P1','σ_Ed,1 ≤ σ_Rd,nod','sigma_Rd','eta_1'],
       ['sigma_2','M0','σ_Ed,2 ≤ σ_Rd,nod','sigma_Rd','eta_2'],
@@ -208,6 +269,42 @@ function reportChecks(state){
     });
   }
   if(state.four){
+    let group='Undre nod (CTT) · N5–N8';
+    function check(ref,key,name,expr,left,right,unit,eta,unverified=false){
+      append(ref,key,name,expr,left??0,right,unit,left!=null&&left<=right,eta,
+             eta!=null?num(100*eta,1)+' %':'');
+      const c=checks.at(-1);
+      c.group=group;
+      if(unverified){
+        if(left==null) c.a='–';
+        c.ok=null;
+        c.status=left==null?'Ej beräknad':'Endast jämförelse';
+        c.comparison=left==null?'–':c.a+' / '+c.b+' '+unit;
+      }
+    }
+    const node=(i,key,name,index)=>{
+      const lower=i==='1'||i==='2', lim=lower?'nod':'CCC', result=state.checks[i];
+      check('sigma_'+i,key,name,'σ_Ed,'+index+' ≤ σ_Rd,'+lim,q['sigma_'+i],
+            lower?q.sigma_Rd:q.sigma_Rd_CCC,'MPa',result.eta,result.ok===null);
+    };
+    node('1','P1','Påltopp','1');
+    node('2','M0','Diagonal · '+areaNames[state.area_model],'2');
+    group='Övre nod (CCC) · N1–N4';
+    node('0','column','Under pelare','0');
+    node('hx','M8','Horisontellt tryck X','h,x');
+    node('hy','M9','Horisontellt tryck Y','h,y');
+    for(const axis of ['x','y']){
+      const b=state.bands[axis], key=axis==='x'?'M4':'M5';
+      group=axis==='x'?'Dragband X · N5–N6, N7–N8':'Dragband Y · N6–N7, N8–N5';
+      const band=(ref,...args)=>check(ref+'_'+axis,key,...args);
+      band('A_s_req','Armering ULS','A_s,ULS,'+axis+' ≤ A_s,'+axis,b.A_s_req,b.A_s,'mm²',b.eta_ULS);
+      band('phi_min','Stångdiameter','ϕ_min ≤ ϕ_'+axis,8,b.phi,'mm',b.eta_phi);
+      band('w_k','Sprickbredd SLS','w_k,'+axis+' ≤ w_max',b.w_k,v.w_max,'mm',b.eta_w,!!b.error);
+      band('a_h','Fritt i sidled','a_min ≤ a_h',b.free,b.a_h,'mm');
+      if(b.lager>1) band('a_v','Fritt mellan lager','a_min ≤ a_v',b.free,b.s_v,'mm');
+      band('gap','Fritt mellan banden','a_min ≤ a_band',b.free,b.gap,'mm');
+      band('c_sida','Täckskikt sidor','TB ≤ TB_sida',v.c_sida,b.side_cover,'mm');
+    }
     append('cc_min','dim:cc','Pålavstånd, råd','s_min ≤ c/c',spacing.minimum,v.cc,'mm',spacing.ok);
     for(const pair of state.angles.slice(0,2)){
       const {minimum,maximum}=limits;
@@ -233,6 +330,7 @@ function reportChecks(state){
 }
 
 function checkSummary(checks){
+  if(checks.some(c=>c.ok===null)) return checks.some(c=>c.ok===false)?'Uppfyller inte · Ofullständig':'Ej verifierad';
   const worst=checks.reduce((a,b)=>b.eta>a.eta?b:a);
   const ok=checks.every(c=>c.ok);
   if(worst.key.startsWith('joint:')) return 'α₁₅₆ = '+checks[0].a+'° · α₁₅₈ = '+checks[1].a+'° · '+(ok?'Inom intervallet':'Utanför intervallet');

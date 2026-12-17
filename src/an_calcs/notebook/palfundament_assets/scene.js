@@ -1,4 +1,4 @@
-function scene3d(host, highlight) {
+function scene3d(host, highlight, pickNode) {
   const T = PF, V = (x,y,z) => new T.Vector3(x,y,z);
   const scene = new T.Scene(), ortho = new T.OrthographicCamera(-1,1,1,-1,1,10000000);
   const perspective = new T.PerspectiveCamera();
@@ -113,28 +113,50 @@ function scene3d(host, highlight) {
     }
     for (const [i,m] of data.members.entries())
       rod(nodes[m.start],nodes[m.end],11*scale,m.uls>0?blue:red,'M'+i);
-    if(data.four) return;
-    // Schematic legs end just below the top, with a common tip level for all layers.
-    const top=h-.03*(h-(2*bottom-cover));
-    for(let i=0;i<v.n;i++) for(let j=0;j<v.lager;j++){
-      const depth=(i-(v.n-1)/2)*v.s, y=cover+v.phi/2+j*(v.phi+v.s_v);
-      const r=v.phi/2, end=L/2-v.c_sida-r-j*(v.phi+v.s_v);
-      const bend=Math.min(3*v.phi,end/2,top-y);
-      const steel='#52677c';
-      if(bend<=r) continue;
-      rod(V(-end+bend,y,depth),V(end-bend,y,depth),r,steel);
-      for(const sign of [-1,1]){
-        const arc=mesh(new T.TorusGeometry(bend,r,10,14,Math.PI/2),{color:steel},
-          V(sign*(end-bend),y+bend,depth),'Armering','');
-        arc.rotation.z=sign>0?-Math.PI/2:Math.PI;
-        arc.userData.bend=true;
-        if(top>y+bend){
-          rod(V(sign*end,y+bend,depth),V(sign*end,top,depth),r,steel);
-          group.children.at(-1).userData.bend=true;
+    for(const [key,p] of Object.entries(nodes)){
+      const upper=Number(key.slice(1))<=v.n_p;
+      const center=upper?p:V(p.x,cover+v.u/2,p.z);
+      const geo=new T.BoxGeometry(upper?v.b_x/2:data.a,upper?v.t:v.u,upper?by/(data.four?2:1):data.a);
+      const solid=new T.Mesh(geo,new T.MeshBasicMaterial({color:0xff9a22,transparent:true,
+        opacity:.42,depthTest:false,depthWrite:false}));
+      const outline=new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({
+        color:0xca5b00,transparent:true,opacity:.94,depthTest:false,depthWrite:false}));
+      for(const obj of [solid,outline]){
+        obj.position.copy(center);
+        obj.userData={layer:'Nodzoner',node:key};
+        obj.renderOrder=obj===solid?1:2;
+        group.add(obj);
+      }
+      parts.push(solid);
+    }
+    const bands=data.bands||{x:{...v,c:cover}};
+    for(const [axis,b] of Object.entries(bands)){
+      const offsets=data.four?[-cc/2,cc/2]:[0];
+      const half=(axis==='x'?L:B)/2;
+      const top=h-.03*(h-(2*(b.center??bottom)-b.c));
+      const vec=(x,y,z)=>axis==='x'?V(x,y,z):V(z,y,x);
+      for(const offset of offsets) for(let j=0;j<b.lager;j++) for(let i=0;i<b.n;i++){
+        const depth=offset+(i-(b.n-1)/2)*b.s, y=b.c+b.phi/2+j*(b.phi+b.s_v);
+        const r=b.phi/2,end=half-v.c_sida-r-j*(b.phi+b.s_v);
+        const bend=Math.min(3*b.phi,end/2,top-y);
+        if(bend<=r||Math.abs(depth)>(axis==='x'?B:L)/2+r) continue;
+        const steel='#52677c';
+        rod(vec(-end+bend,y,depth),vec(end-bend,y,depth),r,steel);
+        for(const sign of [-1,1]){
+          const arc=mesh(new T.TorusGeometry(bend,r,10,14,Math.PI/2),{color:steel},
+            vec(sign*(end-bend),y+bend,depth),'Armering','');
+          arc.rotation.z=sign>0?-Math.PI/2:Math.PI;
+          if(axis==='y')arc.rotateOnWorldAxis(V(0,1,0),-Math.PI/2);
+          arc.userData.bend=axis;
+          if(top>y+bend){
+            rod(vec(sign*end,y+bend,depth),vec(sign*end,top,depth),r,steel);
+            group.children.at(-1).userData.bend=axis;
+          }
         }
       }
     }
   }
+
   function setCamera(){
     const next=view==='3D'&&usePerspective?perspective:ortho;
     if(next===camera) return;
@@ -301,6 +323,21 @@ function scene3d(host, highlight) {
     line([x,y],[tx,ty],teal,1);
     lines.forEach((text,i)=>label(tx,ty+i*row,text));
   }
+  // Keep the labels attached to the model when the camera rotates.
+  const occupied=[];
+  function note(x,y,text,color){
+    pen.font='600 '+(W<530?11:13)+'px system-ui';
+    const half=pen.measureText(text).width/2+5;
+    const tx=Math.max(half,Math.min(W-half,x));
+    let ty=y;
+    for(const dy of [0,18,-18,36,-36,54,-54]){
+      ty=Math.max(11,Math.min(H-11,y+dy));
+      if(!occupied.some(([a,b,w])=>Math.abs(a-tx)<half+w&&Math.abs(b-ty)<17))break;
+    }
+    if(Math.hypot(tx-x,ty-y)>19)line([x,y],[tx,ty],color,.9);
+    occupied.push([tx,ty,half]);
+    label(tx,ty,text,color);
+  }
   function externalLoads(plan,side){
     const {length:L,h,actual_cc:cc,check}=data;
     const color='#184760', narrow=W<530;
@@ -316,7 +353,7 @@ function scene3d(host, highlight) {
       const compact=data.four&&!down&&view==='3D';
       if(plan){
         if(data.four&&!down){
-          label(cx,cy+17,'⊙',color);
+          note(cx,cy+(layers.Beteckningar?34:18),'⊙ '+text,color);
           continue;
         }
         label(cx,data.four?cy:cy+(down?-1:1)*(narrow?39:45),(down?'⊗ ':'⊙ ')+text,color);
@@ -325,7 +362,7 @@ function scene3d(host, highlight) {
       const [px,py]=project(V(x,down?h:0,z));
       const len=Math.min(narrow?23:36,Math.hypot(py-cy,px-cx)*(compact ? .52 : .84));
       if(len<10){
-        label(cx,cy+(down?-1:1)*24,(down?'⊗ ':'⊙ ')+(compact?'':text),color);
+        note(cx,cy+(down?-1:1)*24,(down?'⊗ ':'⊙ ')+text,color);
         continue;
       }
       const angle=Math.atan2(py-cy,px-cx);
@@ -335,12 +372,12 @@ function scene3d(host, highlight) {
         for(const s of [-1,1]) line([len-7,4*s],[len,0],ink,width);
       }
       pen.restore();
-      if(compact) continue;
+      if(compact){note(cx,cy+14,text,color);continue;}
       const dir=down||(side&&!data.four)?1:cx<W/2?-1:1;
       const space=(narrow?3.4:4.2)*text.length+9;
       const tx=cx+dir*space;
       const offset=tx<space||tx>W-space?-dir:dir;
-      label(cx+offset*space,cy+Math.sin(angle)*len*.4,text,color);
+      note(cx+offset*space,cy+Math.sin(angle)*len*.4,text,color);
     }
   }
   function fourLabels(plan,front,side,narrow){
@@ -353,7 +390,7 @@ function scene3d(host, highlight) {
         const twin=section?piles.find(t=>t!==p&&(front?t.x===p.x:t.z===p.z)):null;
         const [x,y]=project(V(p.x,plan?0:-.095*L,p.z));
         const shift=layers.Krafter&&!plan&&!section?(x<W/2?-14:14):0;
-        label(x+shift+(plan&&layers.Krafter?15:0),y+(plan?16:0),p.key+(twin?'/'+twin.key:''),'#132c42');
+        note(x+shift,y+(plan?16:0),p.key+(twin?'/'+twin.key:''),'#132c42');
         if(!layers.Fackverk) continue;
         for(const upper of [true,false]){
           const node=upper?'N'+(i+1):p.node;
@@ -363,53 +400,57 @@ function scene3d(host, highlight) {
           const other=twin?(upper?'N'+(piles.indexOf(twin)+1):twin.node):'';
           if(!narrow||!upper||plan||section){
             line([sx,sy],[tx,ty],'#526574',.9);
-            label(tx,ty,node+(other?'/'+other:''),upper?red:blue);
+            note(tx,ty,node+(other?'/'+other:''),upper?red:blue);
           }
         }
       }
     }
     if(!layers.Fackverk) return;
-    if(layers.Krafter||selected.startsWith('M')){
-      // Repeated forces are labelled once per direction. Hover identifies an individual member.
-      const active=members.findIndex((_,i)=>selected==='M'+i);
-      const indices=active>=0?[active]:side?[1,5,9]:front?[0,4,8]:[];
-      if(!section&&layers.Krafter){
-        const forces=['Påle  '+num(v.R_Ed)+' kN','Diagonal  '+num(members[0].uls)+' kN',
-          'Drag x  '+num(members[4].uls)+' kN','Drag y  '+num(members[5].uls)+' kN'];
-        const inks=['#184760',red,blue,blue];
-        forces.forEach((text,i)=>{
-          if(!narrow) label(93,52+19*i,text,inks[i]);
-          else label(73,39+15*i,text,inks[i]);
-        });
-      }
+    const active=members.findIndex((_,i)=>selected==='M'+i);
+    if(layers.Krafter||active>=0){
+      const indices=active>=0?[active]:side?[1,5,9]:front?[0,4,8]:[0,4,5];
       for(const i of indices){
+        if(active<0&&i>=8&&narrow)continue;
         const m=members[i];
-        const [x,y]=project(nodes[m.start].clone().lerp(nodes[m.end],.5));
-        if(active<0&&i>=8&&(narrow||!section)) continue;
-        const dx=i===5&&!side?38:0;
-        label(x+dx,y+(i>=8?-12:14),num(m.uls,1)+' kN',m.uls>0?blue:red);
+        const [x,y]=project(nodes[m.start].clone().lerp(nodes[m.end],i<4?.38:.5));
+        note(x,y+(i>=8?-12:14),num(m.uls,1)+' kN',m.uls>0?blue:red);
       }
     }
-    if(!layers.Vinklar&&!pair&&!['dim:slope','dim:angle'].includes(selected)) return;
-    const a=pair||angles.find(a=>!a.ok)||angles.find(a=>a.alpha===data.angle);
+    const slope=selected==='dim:slope'||(active>=0&&active<4);
+    if(!layers.Vinklar&&!pair&&!slope&&selected!=='dim:angle') return;
+    const member=members[active];
+    const a=pair||angles.find(a=>{
+      if(slope&&member)return a.strut[0]===member.start[1];
+      if(active>=4&&active<8)return a.joint.slice(1)===member.start[1]+member.end[1];
+      return selected==='N'+a.joint[1]||selected==='P'+a.joint[0]||selected==='N'+a.joint[0];
+    })||angles.find(a=>!a.ok)||angles.find(a=>a.alpha===data.angle);
     const indexed=s=>[...s].map(d=>'₀₁₂₃₄₅₆₇₈₉'[d]).join('');
-    const x=W-(narrow?48:64), y=narrow?(plan?14:52):24;
-    label(x,y,'θ'+indexed(a.strut)+' = '+a.slopeLabel,teal);
-    label(x,y+18,'α'+indexed(a.joint)+' = '+a.angleLabel,a.ok?teal:'#ae2614');
+    const text=slope?'θ'+indexed(a.strut)+' = '+a.slopeLabel:'α'+indexed(a.joint)+' = '+a.angleLabel;
+    const ink=slope||a.ok?teal:'#ae2614';
     const [top,at,end]=[...a.joint].map(i=>nodes['N'+i]);
     const u=top.clone().sub(at).normalize();
     const t=end.clone().sub(at).normalize();
-    if(selected==='dim:slope'){
-      t.copy(u).setY(0).normalize();
-      line(project(at),project(at.clone().addScaledVector(t,.26*at.distanceTo(top))),teal);
-    }
+    if(slope)t.copy(u).setY(0).normalize();
     const normal=u.clone().cross(t).normalize();
-    if(Math.abs(normal.dot(camera.position.clone().sub(controls.target).normalize()))<.14) return;
     const radius=.19*Math.min(at.distanceTo(top),at.distanceTo(end));
     const radians=t.angleTo(u);
+    const point=f=>project(at.clone().addScaledVector(t.clone().applyAxisAngle(normal,-radians*f),radius));
+    const [x,y]=project(at);
+    if(Math.abs(normal.dot(camera.position.clone().sub(controls.target).normalize()))<.14){
+      note(x,y-26,text,ink);
+      return;
+    }
+    if(slope){
+      pen.setLineDash([4,3]);
+      line([x,y],project(at.clone().addScaledVector(t,1.3*radius)),teal);
+      pen.setLineDash([]);
+    }
     pen.beginPath();
-    for(let i=0;i<=32;i++) pen.lineTo(...project(at.clone().addScaledVector(t.clone().applyAxisAngle(normal,-radians*i/32),radius)));
-    pen.strokeStyle=a.ok?teal:'#ae2614';pen.lineWidth=2;pen.stroke();
+    for(let i=0;i<=32;i++)pen.lineTo(...point(i/32));
+    pen.strokeStyle=ink;pen.lineWidth=2;pen.stroke();
+    const [mx,my]=point(.5);
+    const dir=Math.atan2(my-y,mx-x);
+    note(mx+Math.cos(dir)*(narrow?39:51),my+Math.sin(dir)*17,text,ink);
   }
   function annotate(){
     const {length:L,width:B,h,actual_cc:cc,by}=data;
@@ -442,7 +483,7 @@ function scene3d(host, highlight) {
       a_0:[V(px-a,data.cover,pz),V(px+a,data.cover,pz),'a₀',data.a],
       h_ing:[V(px,0,pz),V(px,data.cover,pz),'hᵢₙg',data.cover],
       t:[V(0,h,0),V(0,h-v.t,0),'t',v.t],
-      u:[V(px,data.cover,0),V(px,data.cover+v.u,0),'u',v.u],
+      u:[V(px,data.cover,pz),V(px,data.cover+v.u,pz),'u',v.u],
       d:[V(-end,h,edge),V(-end,data.bottom,edge),'d',data.d],
       z:[V(-end,h-v.t/2,edge),V(-end,data.bottom,edge),'z',data.z],
     }[selected.slice(4)];
@@ -480,6 +521,8 @@ function scene3d(host, highlight) {
         if(chain) nodeChain(v.b_x,by);
       }
     }
+    occupied.length=0;
+    if(layers.Krafter) externalLoads(plan,side);
     if(data.four) fourLabels(plan,front,side,narrow);
     else if(layers.Beteckningar){
       for(const [i,sign] of [-1,1].entries()){
@@ -532,7 +575,6 @@ function scene3d(host, highlight) {
       const below=i===3&&(overlaps||!(layers.Mått&&layers.Fundament));
       label(x,y+(below?16:i<2?-12:-16),num(m.uls,1)+' kN',i===3?blue:red);
     }
-    if(layers.Krafter) externalLoads(plan,side);
     if(!front && !side && !plan){
       const origin=[30,H-30];
       for(const [axis,vec,color] of [['X',V(1,0,0),red],['Y',V(0,0,-1),teal],['Z',V(0,1,0),blue]]){
@@ -543,12 +585,78 @@ function scene3d(host, highlight) {
       }
     }
   }
+  function projections(){
+    const {hull,face,s,c,sin,cos}=nodeProjection(data);
+    const pile=piles[active-1], base=V(pile.x,data.cover+v.u/2,pile.z);
+    const sx=-Math.sign(pile.x),sz=-Math.sign(pile.z)||1;
+    const axis=V(sx*c*cos,sin,sz*s*cos),across=V(-sx*s,0,sz*c),up=V(-sx*c*sin,cos,-sz*s*sin);
+    const center=base.clone().addScaledVector(axis,data.members[0].length*.39);
+    const map=([x,y])=>project(center.clone().addScaledVector(across,x).addScaledVector(up,y));
+    pen.save();
+    pen.setLineDash([5,4]);
+    for(const [i,j,x,y,z] of hull)
+      line(project(base.clone().add(V(sx*x,z,sz*y))),map([i,j]),'#426c75',1);
+    function polygon(points,color,fill,dashed){
+      if(!points.length) return;
+      pen.setLineDash(dashed?[5,4]:[]);
+      pen.beginPath();
+      for(const p of points) pen.lineTo(...map(p));
+      pen.closePath();pen.fillStyle=fill;pen.fill();
+      pen.strokeStyle=color;pen.lineWidth=2;pen.stroke();
+    }
+    polygon(hull,teal,'#14b69e55',false);
+    if(data.four&&data.area_model!=='sexhorning')polygon(face,'#133752','#ffffff55',true);
+    pen.restore();
+  }
+
+  function theoretical(){
+    const color='#71459c',a=data.a/2;
+    pen.save();
+    pen.setLineDash([5,3]);
+    const drawn=new Set();
+    for(const [i,p] of piles.entries()){
+      const [x,y]=data.nominal[i],z=-y;
+      const key=view==='Snitt X'?x:view==='Snitt Y'?z:i;
+      if(drawn.has(key))continue;
+      drawn.add(key);
+      const loop=level=>[[-a,-a],[a,-a],[a,a],[-a,a]].map(([dx,dz])=>project(V(x+dx,level,z+dz)));
+      const base=-.19*data.length,plate=data.cover-v.t_pl;
+      const top=loop(data.cover),bottom=loop(data.steel?plate:base);
+      const dash=(a,b)=>{line(a,b,'#ffffffcd',3);line(a,b,color,1.5)};
+      for(let j=0;j<4;j++){
+        dash(top[j],top[(j+1)%4]);
+        if(view!=='Plan'){
+          dash(top[j],bottom[j]);
+          dash(bottom[j],bottom[(j+1)%4]);
+        }
+      }
+      if(data.steel&&view!=='Plan'){
+        const r=data.spacing.dimension/2;
+        const ring=(level,t)=>project(V(x+r*Math.cos(t),level,z+r*Math.sin(t)));
+        for(const level of [plate,base]){
+          pen.beginPath();
+          for(let i=0;i<=48;i++)pen.lineTo(...ring(level,i*Math.PI/24));
+          pen.strokeStyle=color;pen.lineWidth=1.5;pen.stroke();
+        }
+        const t=Math.atan2(camera.position.z-controls.target.z,camera.position.x-controls.target.x);
+        for(const d of [t-Math.PI/2,t+Math.PI/2])dash(ring(plate,d),ring(base,d));
+      }
+      const [cx,cy]=project(V(x,data.cover,z));
+      pen.setLineDash([]);
+      line([cx-5,cy],[cx+5,cy],color,1.6);line([cx,cy-5],[cx,cy+5],color,1.6);
+      line([cx,cy],project(V(p.x,data.cover,p.z)),color,1.6);
+      pen.setLineDash([5,3]);
+    }
+    pen.restore();
+  }
+  let active=1;
   function draw(){
     if(!data||!group||!W||!H) return;
     for(const o of group.children){
       const {layer,key}=o.userData;
       o.visible=layer==='grid'?view==='3D':!layer||layers[layer];
-      if(view==='Snitt Y'&&o.userData.bend) o.visible=false;
+      if(o.userData.bend===(view==='Snitt Y'?'x':view==='Snitt X'?'y':null)) o.visible=false;
+      if(o.userData.node&&o.isMesh)o.material.opacity=o.userData.node===selected ? .7 : .42;
       if(layer==='Betong'&&o.isMesh) o.material.opacity=opacity;
       if(key){
         const hit=selected.startsWith('joint:')?selected.slice(6):'';
@@ -562,6 +670,8 @@ function scene3d(host, highlight) {
     }
     renderer.render(scene,camera);
     pen.clearRect(0,0,W,H);
+    if(v.delta&&layers.Teoretiska)theoretical();
+    if(layers.Yta)projections();
     annotate();
   }
   function pointerRay(e){
@@ -570,7 +680,20 @@ function scene3d(host, highlight) {
     ray.setFromCamera(ndc,camera);
     return ndc;
   }
-  let pivot=null;
+  let pivot=null,down=null;
+  function pick(e){
+    pointerRay(e);
+    const hits=ray.intersectObjects(parts.filter(p=>p.visible),false);
+    const obj=hits.find(h=>h.object.userData.key?.startsWith('N'))||
+      hits.find(h=>h.object.userData.node)||hits[0];
+    return obj?.object.userData.node||obj?.object.userData.key||'';
+  }
+  canvas.onpointerdown=e=>{down=e.button===0?[e.clientX,e.clientY]:null};
+  canvas.onclick=e=>{
+    if(!data||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;
+    const key=pick(e);
+    if(/^[NP]/.test(key))pickNode(+key.slice(1)+(key[0]==='P'?v.n_p:0));
+  };
   function startOrbit(e){
     pivot=null;
     if(!group||view!=='3D'||!e.isPrimary||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey) return;
@@ -599,19 +722,20 @@ function scene3d(host, highlight) {
   });
   canvas.onpointermove=e=>{
     if(!data||e.buttons) return;
-    pointerRay(e);
-    const hit=ray.intersectObjects(parts.filter(p=>p.visible),false)[0]?.object.userData.key;
-    highlight(hit||'');
+    const hit=pick(e);
+    canvas.style.cursor=/^[NP]/.test(hit)?'pointer':'grab';
+    highlight(hit);
   };
   canvas.onpointerleave=()=>highlight('');
   const ro=new ResizeObserver(resize); ro.observe(host);
   return {
     update(next){
       const first=!data||data.four!==next.four;
-      if(first) selected='';
+      if(first){selected='';active=1}
       data=next;v=data.values;
       geometry();fit(first||camera.position.lengthSq()===0);
     },
+    node(i){active=i;draw()},
     show(name){view=name;setCamera();fit()},
     perspective(enabled){usePerspective=enabled;setCamera();draw()},
     layers(flags,alpha){layers=flags;opacity=alpha;draw()},

@@ -250,12 +250,12 @@ Three.js 0.180.0 och Lucide 0.468.0 ingår lokalt i
 använd esbuild 0.25.12 med `--bundle --format=iife --global-name=PF --minify`
 och behåll licenstexterna i början av filen.
 
-### Fyrpålsfundament: geometri och krafter
+### Fyrpålsfundament: geometri, krafter och lokala kontroller
 
 Välj **Grundgeometri → Antal pålar → 4 st** eller kör:
 
 ```python
-fund = Palfundament(n_p=4, cc=1500, alpha_target=58, y_s=120)
+fund = Palfundament(n_p=4, cc=1500, alpha_target=58, s=60)
 fund
 ```
 
@@ -271,9 +271,18 @@ varje påle före avrundning och felslagning. Vid N5 är det α₁₅₆ och α�
 Stavkrafter omfattar fyra diagonaler, fyra dragband och fyra övre
 trycksträvor. I Python finns de i `fund.result["members"]`.
 
-Endast pålavstånd och vinkelintervall jämförs med rekommendationerna.
-Ingen dimensionering av noder, armering, förankring eller sprickbredd ingår.
-Tvåpålsmodellens armeringsförslag och lokala panel används inte i detta läge.
+Utan angivet `y_s` används medelvärdet av stånggruppernas tyngdpunktsnivåer
+i fackverket. Dragbanden har egna effektiva höjder i sprickkontrollen.
+Välj undre grupp med `underst="x"` eller `"y"` och separata armeringsdata med
+`lika="nej"`. Vid felslagning visas även teoretiska pållägen (X₀, Y₀).
+
+**Kontroller** visar lokala tryckytor vid påle (CTT) och pelare (CCC),
+dragbandsarmering, avstånd och sprickbredd i båda riktningarna. Under
+**Beräkningar** visas modellantaganden och insatta värden. För diagonalens
+nodarea väljer `nodarea="auto"` romb vid 45° i plan, annars rektangel.
+Sexhörningen är hela den geometriska projektionen, endast för jämförelse.
+Nodzonerna och projektionen kan visas i modellen. Minimiarmering, förankring
+och strävor i fält ingår inte. Den fristående panelen gäller endast två pålar.
 
 ## Pålfundament: lokal kontroll
 

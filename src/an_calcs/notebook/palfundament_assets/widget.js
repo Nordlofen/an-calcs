@@ -137,7 +137,7 @@ function mount(el, initial, model){
       if(relevant.length){
         const summary=reportTable(section,'comparisons',['Kontroll','Villkor','Utnyttjande','Status']);
         for(const c of relevant){
-          const tr=add(summary,'tr',c.ok?'':'fail');
+          const tr=add(summary,'tr',c.ok===null?'review':c.ok?'':'fail');
           for(const cell of [c.name,c.comparison,c.percent||'–',c.status]) add(tr,'td','',cell);
         }
       }
@@ -171,22 +171,69 @@ function mount(el, initial, model){
   const area=add(work,'div','area');
   const legend=add(area,'div','legend');
   add(legend,'span','','Trycksträva');add(legend,'span','','Dragband');
+  const zoneLegend=add(legend,'span','zone','Nodzon');
+  const nominalLegend=add(legend,'span','nominal','Teoretiskt läge');
   const host=add(area,'div','host');
+  const detail=add(work,'div','node-detail');
+  detail.hidden=true;
+  const detailBar=add(detail,'div','node-bar'), nodeSelect=add(detailBar,'select');
+  nodeSelect.setAttribute('aria-label','Välj nod');
+  nodeSelect.onchange=()=>selectNode(+nodeSelect.value);
+  const detailView=add(detailBar,'select');
+  detailView.setAttribute('aria-label','Detaljvy');
+  for(const t of ['Snitt X','Snitt Y','Projektion'])detailView.add(new Option(t,t));
+  detailView.onchange=()=>{
+    layerBoxes.Yta.checked=flags.Yta=detailView.value==='Projektion';
+    layers();showNode();
+  };
+  button(detailBar,'Stäng',()=>{detail.hidden=true;area.classList.remove('split')});
+  const diagram=add(detail,'div','node-diagram');
+  let chosen=0;
+  function selectNode(n){
+    chosen=n;
+    if(n<=state.values.n_p&&flags.Yta){
+      layerBoxes.Yta.checked=flags.Yta=false;layers();
+    }
+    detail.hidden=false;area.classList.add('split');
+    showNode();
+  }
+  function showNode(){
+    if(!state||state.error||detail.hidden)return;
+    const count=state.values.n_p;
+    if(!chosen||chosen>2*count)chosen=count+1;
+    nodeSelect.replaceChildren();
+    for(let i=1;i<=count*2;i++)nodeSelect.add(new Option('N'+i,i));
+    nodeSelect.value=chosen;
+    detailView.options[2].disabled=chosen<=count;
+    if(flags.Yta&&chosen>count)detailView.value='Projektion';
+    else if(detailView.value==='Projektion')detailView.value='Snitt X';
+    diagram.replaceChildren();
+    nodeDetail(diagram,state,chosen,detailView.value==='Projektion',detailView.value==='Snitt Y'?'y':'x',add);
+    scene?.node(chosen>count?chosen-count:chosen);
+  }
   const message=add(area,'div','message');
   message.setAttribute('role','alert');
   const toolbar=add(work,'div','layers');
   add(toolbar,'b','','Visa');
   const flags={Betong:true,Fackverk:true,Armering:true,Mått:true,Beteckningar:true,Krafter:false,Vinklar:false};
-  let rebarLayer;
+  Object.assign(flags,{Nodzoner:false,Yta:false,Teoretiska:true});
+  const layerBoxes={};
   const measures={Fundament:true,Pålavstånd:true,Påltvärsnitt:true,Överbyggnad:true,Nodavstånd:true};
   for(const name in flags){
     const wrap=name==='Mått'?add(toolbar,'div','measure-tools'):toolbar;
     const lab=add(wrap,'label'), cb=add(lab,'input');
     cb.type='checkbox';cb.checked=flags[name];
-    lab.append(name);
-    if(name==='Armering') rebarLayer=lab;
+    layerBoxes[name]=cb;
+    lab.append(({Yta:'Projicerad yta',Teoretiska:'Teoretiska lägen'})[name]||name);
     if(name==='Krafter') lab.title='Brottgränstillstånd (ULS): pelar- eller vägglast, pålreaktioner och stavkrafter';
-    cb.onchange=()=>{flags[name]=cb.checked;layers()};
+    cb.onchange=()=>{
+      flags[name]=cb.checked;
+      if(name==='Yta'&&state&&!state.error){
+        if(cb.checked)selectNode(chosen>state.values.n_p?chosen:state.values.n_p+1);
+        else showNode();
+      }
+      layers();
+    };
     if(name==='Mått'){
       const toggle=button(wrap,'Välj mått',()=>expand(menu.hidden),PF.ChevronDown,true);
       const menu=add(wrap,'div','measure-menu');
@@ -226,7 +273,10 @@ function mount(el, initial, model){
   slider.type='range';slider.value=20;slider.oninput=layers;
   function layers(){
     value.textContent=slider.value+' %';
-    legend.hidden=!flags.Fackverk;
+    for(const n of [...legend.children].slice(0,2))n.hidden=!flags.Fackverk;
+    zoneLegend.hidden=!flags.Nodzoner;
+    nominalLegend.hidden=!flags.Teoretiska||!state?.values?.delta;
+    layerBoxes.Teoretiska.parentElement.hidden=!state?.values?.delta;
     scene?.layers({...flags,...measures},Number(slider.value)/100);
   }
   const nav=add(work,'div','tabs results');
@@ -238,21 +288,22 @@ function mount(el, initial, model){
       row.classList.toggle('mark',!!key&&row.dataset.key===key);
   }
   try{
-    scene=scene3d(host,highlight);
+    scene=scene3d(host,highlight,selectNode);
     layers();
   }catch(err){
     add(host,'div','message','3D-vyn kräver WebGL 2.');
     console.error(err);
   }
   const fields={}, metrics={}, defaults={}, automatic={};
-  const dimensions={L:'length',B:'width',h:'h'};
+  const dimensions={L:'length',B:'width',h:'h',y_s:'bottom'};
   const symbols={n_p:'n_p',y_s:'y_s',cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
     t_pl:'t_pl',h_ing:'h_ing',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
     R_Ed:'R_Ed',R_SLS:'R_SLS',delta:'Δx',phi:'ϕ',n:'n',s:'s',lager:'m',s_v:'s_v',
     L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max'};
+  Object.assign(symbols,{phi_y:'ϕ_y',n_y:'n_y',s_y:'s_y',lager_y:'m_y',s_v_y:'s_v,y'});
   const tips={cc:'Projekterat centrumavstånd före felslagning. Rekommendationen beror på påltyp.',
     alpha_target:'Önskad vinkel mellan dragband och diagonal före höjdavrundning och felslagning.',
-    y_s:'Antagen gemensam nivå för dragbandens centrum i båda riktningarna, mätt från underkant.',
+    y_s:'Gemensam nivå från underkant. Auto: medelvärde av stålcentrum i X och Y, ett modellantagande.',
     a_pl:'Hela plattan antas fördela lasten jämnt. Plåtens bärförmåga kontrolleras inte.',
     h_ing:'Från fundamentets underkant till överkant påle eller tryckplatta. Första lagret ligger direkt ovanpå.',
     kant_x:'Från pålens eller plattans kant till gaveln före felslagning.',
@@ -266,8 +317,27 @@ function mount(el, initial, model){
     a_0:'dim:a_0',a_pl:'dim:a_0',h_ing:'dim:h_ing',steg:'dim:h',t:'dim:t',u:'dim:u',
     b_x:'dim:b_x',b_y:'dim:b_y',delta:'P1',R_Ed:'P1',R_SLS:'P1'};
   let nodeInfo, diameter, spacingInfo, steelInfo, coverInfo, edgeInfo, angleInfo, topInfo, deltaInfo;
-  const twoOnly=[];
-  const scope=add(aside,'p','scope','Fyra pålar · Geometri och krafter. Noder, armering och sprickbredd dimensioneras inte.');
+  let ySection, areaTable, areaNote, barTitle;
+
+  function showAreas(){
+    areaTable.replaceChildren();areaNote.replaceChildren();
+    if(!state.four)return;
+    const v=state.values;
+    for(const [key,item] of Object.entries(state.areas)){
+      const row=add(areaTable,'label',state.area_model===key?'current':'');
+      row.title=areaTips[key];
+      const radio=add(row,'input');
+      radio.type='radio';radio.name='area-'+radioId;radio.value=key;
+      radio.disabled=!model||item.area==null;
+      radio.checked=state.area_model===key;
+      radio.onchange=()=>{fields.nodarea.value=key;fields.nodarea.oninput()};
+      add(row,'span','hint',areaNames[key]);
+      for(const value of item.area==null?['–','–','–']:[num(item.area,0),num(item.stress,2),num(item.eta*100,1)+' %'])add(row,'span','',value);
+    }
+    areaNote.textContent=areaTips[state.area_model]+(state.node_warning?' '+state.node_warning:'');
+    areaNote.classList.toggle('warning',!!state.node_warning);
+  }
+  const radioId='apf-'+Math.random().toString(36).slice(2);
   let suggest, preview, request;
   function showSuggestion(result){
     suggest.disabled=false;
@@ -277,6 +347,21 @@ function mount(el, initial, model){
       return;
     }
     const v=state.values;
+    if(result.bands){
+      for(const [key,b] of Object.entries(result.bands)){
+        const band=state.bands[key];
+        add(preview,'strong','',key.toUpperCase()+': '+band.lager+' × '+b.n+' Ø'+num(band.phi)+' c/c '+num(band.s));
+        add(preview,'p','',num(b.area,0)+' mm² · ULS '+num(b.eta*100)+' % · '+num(b.wk,4)+' mm');
+      }
+      const {x,y}=result.bands;
+      if(x.n===v.n&&y.n===state.bands.y.n)add(preview,'p','','Redan valt.');
+      else button(preview,'Välj förslag',()=>{
+        fields.n.value=x.n;
+        if(v.lika==='nej')fields.n_y.value=y.n;
+        fields.n.oninput();
+      });
+      return;
+    }
     add(preview,'strong','',num(v.lager)+' × '+result.n+' Ø'+num(v.phi)+' c/c '+num(v.s)+' mm');
     add(preview,'p','',result.total+' st totalt · '+num(result.area,1)+' mm² · ULS '+num(result.eta*100,1)+' %');
     add(preview,'p','','Sprickbredd '+num(result.wk,5)+' mm · Sidotäckskikt '+num(result.side_cover)+' mm');
@@ -295,7 +380,8 @@ function mount(el, initial, model){
     section.open=name==='Grundgeometri';
     add(section,'summary','',name).prepend(PF.createElement(PF.ChevronDown));
     const content=add(section,'div','fields');
-    if(['Armering','Material'].includes(name)) twoOnly.push(section);
+    if(name==='Armering Y')ySection=section;
+    if(name==='Armering')barTitle=section.firstChild.lastChild;
     for(const [k,text,def,unit] of items){
       const adjustable=Object.hasOwn(dimensions,k);
       const row=add(content,adjustable?'div':'label','field');
@@ -320,7 +406,7 @@ function mount(el, initial, model){
         };
       }
       if(symbols[k]) notation(add(row,'span','symbol'),symbols[k]);
-      const target=adjustable?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering'?'M3':'');
+      const target=adjustable?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering Y'?'M5':'');
       if(target) linked(row,target);
       const cell=add(row,'div','cell');
       const choice=typeof unit==='object';
@@ -336,6 +422,16 @@ function mount(el, initial, model){
         add(cell,'span','',unit);
       }
       input.value=initial.inputs[k]??def??'';
+      if(k==='nodarea'){
+        row.hidden=true;
+        const group=add(content,'div','area-choice');
+        add(group,'strong','','Nodzoner · Tryckyta vid påle');
+        const head=add(group,'div','area-head');
+        for(const t of ['Modell','mm²','MPa','η'])add(head,'span','',t);
+        areaTable=add(group,'div');
+        areaNote=add(group,'p');
+        if(model)button(group,'Automatiskt val',()=>{input.value='auto';input.oninput()});
+      }
       if(k==='cc'){
         spacingInfo=add(content,'div','advice');
         spacingInfo.setAttribute('aria-live','polite');
@@ -349,6 +445,8 @@ function mount(el, initial, model){
       input.oninput=()=>{
         clearTimeout(timer);
         if(k==='n_p'&&input.value==='4') fields.typ.value='pelare';
+        if(k==='lika'&&input.value==='nej'&&state?.values?.lika==='ja')
+          for(const key of ['n','phi','lager','s','s_v'])fields[key+'_y'].value=fields[key].value;
         conditions();
         pending(true);
         timer=setTimeout(send,120);
@@ -394,8 +492,13 @@ function mount(el, initial, model){
   function conditions(){
     const four=fields.n_p.value==='4';
     area.classList.toggle('four',four);
-    for(const element of [...twoOnly,rebarLayer,fields.u.closest('label')]) element.hidden=four;
-    fields.y_s.closest('label').hidden=scope.hidden=!four;
+    const linkedBars=fields.lika.value==='ja';
+    fields.y_s.closest('.field').hidden=areaTable.parentElement.hidden=!four;
+    fields.lika.closest('.field').hidden=fields.underst.closest('.field').hidden=!four;
+    ySection.hidden=!four||linkedBars;
+    fields.s_v_y.closest('.field').hidden=+fields.lager_y.value<=1;
+    barTitle.textContent=four?(linkedBars?'Armering X och Y':'Armering X'):'Armering';
+    fields.c_sida.closest('.field').firstChild.textContent=four?'Täckskikt sidor X/Y':'Täckskikt sidor';
     fields.typ.disabled=four||!model;
     fields.delta.closest('label').firstChild.textContent=four?'Utåt i x- och y-led':'Utåt per påle i x-led';
     fields.delta.setAttribute('aria-label',fields.delta.closest('label').firstChild.textContent);
@@ -452,7 +555,7 @@ function mount(el, initial, model){
     const next=inputs();
     for(const [k,val] of Object.entries(next)){
       if(Number.isNaN(val)){
-        if(fields[k].closest('.field').hidden) next[k]=defaults[k];
+        if(fields[k].closest('[hidden]')) next[k]=defaults[k];
         else {show({error:'Fyll i '+fields[k].getAttribute('aria-label').toLowerCase()+'.'});return}
       }
     }
@@ -463,6 +566,8 @@ function mount(el, initial, model){
   function table(){
     output.replaceChildren();
     if(!state||state.error) return;
+    if(state.node_warning)add(output,'p','warning',state.node_warning);
+    for(const [axis,b] of Object.entries(state.bands||{}))if(b.error)add(output,'p','warning',axis.toUpperCase()+': '+b.error);
     if(state.warning) add(output,'p','warning','Lokala kontroller saknas: '+state.warning);
     const {values:v,actual_cc:cc,angle_check:limits,members}=state;
     const angleStatus=limits.ok?'Inom intervallet':'Utanför intervallet';
@@ -475,7 +580,11 @@ function mount(el, initial, model){
         const [x,y]=state.nodes['N'+(v.n_p+i+1)];
         return [p,num(x),num(y),num(v.R_Ed),num(v.R_SLS)];
       });
-      if(v.delta) note='Efter felslagning: c/c '+num(cc)+' mm.';
+      if(v.delta){
+        headers=['Påle','X₀ [mm]','Y₀ [mm]','X [mm]','Y [mm]','ULS [kN]','SLS [kN]'];
+        rows.forEach((row,i)=>row.splice(1,0,...state.nominal[i].map(x=>num(x,3))));
+        note='X₀, Y₀: teoretiskt läge. X, Y: med föreskriven felslagning. c/c '+num(v.cc)+' → '+num(cc)+' mm.';
+      }
     }else if(tab==='Nodkrafter'){
       headers=['Nod','X [mm]','Y [mm]','Djup [mm]','Fz ULS [kN]','Fz SLS [kN]'];
       keys=Object.keys(state.nodes);
@@ -498,17 +607,19 @@ function mount(el, initial, model){
     }else{
       headers=['Kontroll','Villkor','Behov','Gräns / valt','Enhet','Utnyttjande','Status'];
       const controls=reportChecks(state);
-      rows=controls.map(c=>Object.assign([c.name,c.expr,c.a,c.b,c.unit,c.percent,c.status],{ref:c.ref}));
+      rows=controls.map(c=>Object.assign([c.name,c.expr,c.a,c.b,c.unit,c.percent,c.status],{ref:c.ref,group:c.group||'Geometri',review:c.ok===null}));
       keys=controls.map(c=>c.key);
       note='P1 och P2 är symmetriska. Pålavstånd och vinkelintervall är rekommendationer. Minimiarmering, förankring och strävor i fält ingår inte.';
-      if(state.four) note='Endast geometriska rekommendationer. Ingen kontroll av bärförmåga eller sprickbredd.';
+      if(state.four)note='Symmetriska pålrader. Lokala kontroller med antagna tryckytor, inte hela nodens spänningstillstånd. Minimiarmering, förankring och strävor i fält ingår inte. '+areaTips[state.area_model];
       if(state.steel) note+=' Hela tryckplattan antas verksam. Rör och platta kontrolleras inte.';
     }
     const tbl=add(output,'table'),head=add(add(tbl,'thead'),'tr');
     for(const t of headers) add(head,'th','',t);
     const body=add(tbl,'tbody');
     rows.forEach((r,i)=>{
-      const row=add(body,'tr',['Uppfyller inte','Utanför intervallet'].includes(r.at(-1))?'fail':'');
+      if(state.four&&r.group&&r.group!==rows[i-1]?.group)
+        add(add(body,'tr'),'th','group',r.group).colSpan=headers.length;
+      const row=add(body,'tr',r.review?'review':['Uppfyller inte','Utanför intervallet'].includes(r.at(-1))?'fail':'');
       r.forEach((cell,j)=>{
         const td=add(row,'td');
         if(tab==='Vinklar'&&(j===1||j===2)){notation(td,cell);return}
@@ -527,13 +638,16 @@ function mount(el, initial, model){
     if(note) add(output,'p','',note);
   }
   function show(next){
+    if(state?.four!==next.four){chosen=0;detail.hidden=true;area.classList.remove('split')}
     state=next;
     pending(false);
+    showAreas();
     conditions();
     for(const [k,key] of Object.entries(dimensions)){
       if(automatic[k].checked) fields[k].value=next.error?'':Number(next[key].toFixed(4));
     }
     if(next.error){
+      detail.hidden=true;area.classList.remove('split');
       if(model) save.disabled=jsonExport.disabled=exporter.disabled=true;
       message.hidden=false;message.textContent=next.error;
       nodeInfo.textContent=angleInfo.textContent='';
@@ -564,7 +678,18 @@ function mount(el, initial, model){
     spacingInfo.classList.toggle('bad',!spacing.ok);
     fields.cc.classList.toggle('bad',!spacing.ok);
     fields.cc.classList.toggle('good',spacing.ok);
-    if(!next.four){
+    if(next.four){
+      coverInfo.replaceChildren();
+      for(const [axis,b] of Object.entries(next.bands)){
+        add(coverInfo,'div','',axis.toUpperCase()+': d = '+num(b.d,2)+' · TB = '+num(b.side_cover,2)+' · b = '+num(b.strip,2)+' mm');
+        if(b.error)add(coverInfo,'p','warning',b.error);
+      }
+      coverInfo.classList.toggle('bad',Object.values(next.bands).some(b=>!b.fits));
+      fields.c_sida.classList.toggle('bad',Object.values(next.bands).some(b=>b.side_cover<v.c_sida));
+      const y=next.bands.y;
+      fields.s_y.classList.toggle('bad',y.a_h<y.free);
+      fields.s_v_y.classList.toggle('bad',y.s_v<y.free);
+    }else{
       coverInfo.textContent='Täckskikt sidor: '+num(next.side_cover)+' mm. Böjsnitt: '+num(next.strip)+' mm.';
       coverInfo.classList.toggle('bad',next.side_cover<v.c_sida);
       fields.c_sida.classList.toggle('bad',next.side_cover<v.c_sida);
@@ -577,9 +702,9 @@ function mount(el, initial, model){
     }
     metrics.angle.classList.toggle('bad',next.angle<limits.minimum||next.angle>limits.maximum);
     metrics.angle.classList.toggle('below',v.h==null&&next.angle+1e-8<v.alpha_target);
-    fields.s.classList.toggle('bad',next.values.s-next.values.phi<next.free);
-    fields.s_v.classList.toggle('bad',next.values.s_v<next.free);
-    scene?.update(state);table();
+    fields.s.classList.toggle('bad',next.values.s-next.values.phi<(next.free??next.bands.x.free));
+    fields.s_v.classList.toggle('bad',next.values.s_v<(next.free??next.bands.x.free));
+    scene?.update(state);layers();showNode();table();
   }
   function receive(){
     clearTimeout(timer);
