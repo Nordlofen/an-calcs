@@ -1,5 +1,31 @@
+// Schematic edge relief only. Keep the nominal band, spacing and checks unchanged.
+function drawnOuterDepth(data,axis,b,depth){
+  const {cage,values:v,length:L,width:B,bands}=data;
+  if(!cage||b.n<2)return depth;
+  const edge=(axis==='x'?B:L)/2-v.c_sida;
+  const tie=cage.levels.length?v.phi_h:0;
+  const r=b.phi/2;
+  // The drawn bend radius is three diameters, measured to the centre line.
+  let limit=edge-tie-r;
+  if(tie)limit=Math.min(limit,edge-tie/2-3*tie);
+  if(cage.offsets.length&&axis!==cage.axis){
+    // The bottom bar crosses the upright cage at its rounded heel.
+    limit=Math.min(limit,cage.end-3*v.phi_k);
+  }
+  if(bands?.y&&axis!==v.underst){
+    // The crossing upper bar must clear the lower bar's upturn as well.
+    const lower=bands[v.underst].phi;
+    limit=Math.min(limit,edge-tie-lower/2-3*lower);
+  }
+  const outer=Math.abs(depth);
+  const available=Math.min(b.s-b.phi,outer-r);
+  // Do not conceal a cover violation or crowd the neighbouring bar.
+  if(outer>edge-r+1e-6||outer<=limit||available<=0)return depth;
+  return Math.sign(depth)*Math.max(limit,outer-available);
+}
+
 // Shared centre lines for the interactive model and the dimensioned drawing.
-function reinforcementBars(data){
+function reinforcementBars(data,nominalOnly=false){
   const {length:L,width:B,h,cover,values:v,bottom,actual_cc:cc}=data;
   const bars=[];
   const cage=data.cage, bands=data.bands||{x:{...v,c:data.check.c}};
@@ -9,7 +35,9 @@ function reinforcementBars(data){
     const half=(axis==='x'?L:B)/2;
     const top=cage?h-v.c_sida:h-.03*(h-(2*(b.center??bottom)-b.c));
     for(const offset of offsets) for(let j=0;j<b.lager;j++) for(let i=0;i<b.n;i++){
-      const depth=offset+(i-(b.n-1)/2)*b.s, y=b.c+b.phi/2+j*(b.phi+b.s_v);
+      const nominal=offset+(i-(b.n-1)/2)*b.s, y=b.c+b.phi/2+j*(b.phi+b.s_v);
+      const outer=(offset<=0&&i===0)||(offset>=0&&i===b.n-1);
+      const depth=outer&&!nominalOnly?drawnOuterDepth(data,axis,b,nominal):nominal;
       const r=b.phi/2,end=half-v.c_sida-inset-r-j*(b.phi+b.s_v);
       if(Math.abs(depth)>(axis==='x'?B:L)/2+r) continue;
       bars.push({axis,depth,y,end,height:top-y,r,layer:'Armering'});
@@ -222,7 +250,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
         }
       }
     }
-    for(const {axis,depth,y,end,height,r,layer} of reinforcementBars(data)){
+    for(const {axis,depth,y,end,height,r,layer} of reinforcementBars(data,measuring)){
       const vec=(a,b)=>axis==='x'?V(a,y+b,depth):V(depth,y+b,a);
       cBar(vec,end,height,r,axis,layer==='Armering'?'#52677c':'#0caa68',layer);
     }
@@ -1139,8 +1167,11 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     measure(enabled,magnet,area=false){
       stopDrag();
       if(areaMode!==area)resetMeasure();
+      const restorePositions=enabled!==measuring&&data?.cage;
       areaMode=area;
       measuring=enabled;snap=magnet;
+      // Snap points and displayed bars must agree when measuring nominal spacing.
+      if(restorePositions)geometry();
       controls.mouseButtons.LEFT=enabled&&view!=='3D'?T.MOUSE.PAN:T.MOUSE.ROTATE;
       canvas.style.cursor=enabled?'crosshair':'grab';
       if(!enabled)resetMeasure();

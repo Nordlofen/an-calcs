@@ -572,6 +572,27 @@ class TestProjektering(unittest.TestCase):
                 self.skipTest("Ingen lokal Chromium, Chrome eller Edge.")
             page = browser.new_page()
             page.set_default_timeout(5000)
+            # Inspect the same bar geometry used for 3D, sections and the A3 sheet.
+            scene = (ROOT / "src/an_calcs/notebook/palfundament_assets/scene.js").read_text(encoding="utf-8")
+            page.add_script_tag(content=scene)
+            for count in (2, 4):
+                for typ in ("pelare", "vagg"):
+                    f = Palfundament(n_p=count, typ=typ)
+                    self.addCleanup(f.close)
+                    for opts in (dict(), dict(underst="y"), dict(korg="nej"),
+                                 dict(korg="ja", sammanhallning="nej"), dict(korg="nej")):
+                        f.uppdatera(**opts)
+                        model = f.result
+                        drawn, nominal = page.evaluate("""m=>[reinforcementBars(m),reinforcementBars(m,true)]""", model)
+                        self.assertEqual(len(drawn), len(nominal))
+                        for bar, original in zip(drawn, nominal):
+                            self.assertEqual(dict(bar, depth=original["depth"]), original)
+                            outer = abs(original["depth"]) == (1100 if count == 4 else 350)
+                            if outer and original["layer"] == "Armering" and model["cage"]:
+                                self.assertLess(abs(bar["depth"]), abs(original["depth"]))
+                                self.assertGreater(abs(bar["depth"]), abs(original["depth"])-80)
+                            else:
+                                self.assertEqual(bar, original)
             path = Path(td)/"rapport.html"
             fund = Palfundament(w_max=0.20264, korg="nej")
             self.addCleanup(fund.close)
