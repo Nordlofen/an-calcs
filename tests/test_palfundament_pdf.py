@@ -39,7 +39,9 @@ class TestFundamentPdf(unittest.TestCase):
         cases = [
             ("projektering", dict(typ="vagg", korg="nej", n_k=2)),
             ("projektering", dict(n_p=4, a_p=25, h=1000)),
-            ("berakning", dict(typ="vagg", felslagning="individuell", dx_1=-40)),
+            ("berakning", dict(typ="vagg", felslagning="individuell", dx_1=-40, alpha_target=45, steg=0)),
+            ("berakning", dict(alpha_target=70, steg=0)),
+            ("berakning", dict(n_p=4, b_y=1500, korg="nej")),
             ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
@@ -142,6 +144,24 @@ class TestFundamentPdf(unittest.TestCase):
                     self.assertGreater(len(links), 5)
                     self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
                     text = " ".join(" ".join(page.get_text().split()) for page in report)
+                    angles = fund.result["angles"]
+                    self.assertEqual(len(angles), 8 if n == 4 and params.get("typ") != "vagg" else n)
+                    within = sum(45 <= p["alpha"] <= 70 for p in angles)
+                    count = f"{within} av {len(angles)} inom intervallet"
+                    first = " ".join(report[0].get_text().split())
+                    self.assertIn("45° ≤ α ≤ 70°", first)
+                    self.assertIn(count, first)
+                    heading = "Vinkelkontroll mellan trycksträva och dragband"
+                    number = next(i for level, title, i in toc if level == 2 and title == heading)
+                    self.assertTrue(any(link["page"] == number-1 for link in links))
+                    detail = " ".join(pages[number-1].get_text().split()).split(heading)[1]
+                    self.assertIn(count, detail)
+                    for p in angles:
+                        i, j, k = p["joint"]
+                        axis = p.get("axis", "x").upper()
+                        self.assertIn(f"P{int(j)-n} · N{j} N{i}–N{j} N{j}–N{k} {axis}", detail)
+                    self.assertEqual(detail.count("Under 45°"), sum(p["alpha"] < 45 for p in angles))
+                    self.assertEqual(detail.count("Över 70°"), sum(p["alpha"] > 70 for p in angles))
                     shifted = any(d["dr"] for d in fund.result["offsets"])
                     if params.get("dx_4"):
                         self.assertIn("P4 · 900 kN", text)

@@ -343,7 +343,9 @@ körs i notebookens kernel med lokal Chrome, Edge eller Chromium
   faktisk storlek. Inte en bygghandling eller bockningsspecifikation.
 - **Beräkningsunderlag**: stående A4 med länkad kontrollöversikt, modell,
   föreskrivna förskjutningar (med planfigur vid felslagning), laster, jämviktsresidualer, nodkontroller,
-  armering och sprickbredd. Samma avgränsningar som i widgeten gäller.
+  armering och sprickbredd. Översikten länkar till en kontroll av alla vinklar
+  mellan trycksträvor och dragband mot intervallet 45–70° för aktuella pållägen.
+  Samma avgränsningar som i widgeten gäller.
 
 ```python
 fund.projektuppgifter = dict(projekt="Hus A", projektnr="26001", berakningsansvarig="AN", revision="A")

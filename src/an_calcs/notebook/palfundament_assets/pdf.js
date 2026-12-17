@@ -307,9 +307,23 @@ function calculationReport(m,meta,iso,checks){
   }).join('')+note('Lokal nodjämvikt.', 'Största ändbehov per dragband styr. Krafterna bildar inte nödvändigtvis ett gemensamt jämviktssystem. Residualen gäller minsta kvadratmetoden med fria övre reaktioner, inte anliggningslasten.');
   const members=m.members.map(r=>tr([r.start+'–'+r.end,r.uls>0?'Dragband':'Trycksträva',num(r.length,2),num(r.uls,2),num(r.sls,2)])).join('');
   const forces=table('Stav|Typ|Längd [mm]|ULS [kN]|SLS [kN]',members,'compact');
+  const {minimum,maximum}=m.angle_check;
+  const angleRule=minimum+'° ≤ α ≤ '+maximum+'°';
+  const angles=[...m.angles].sort((a,b)=>a.joint[1]-b.joint[1]||(a.axis||'x').localeCompare(b.axis||'x'));
+  const within=angles.filter(p=>p.ok).length;
+  const allWithin=within===angles.length;
+  const angleCount=within+' av '+angles.length+' inom intervallet';
+  const angleTable=table('Påle · nod|Trycksträva|Dragband|Riktning|Vinkel|Värde|Status',angles.map(p=>{
+    const [i,j,k]=p.joint;
+    return tr(['P'+(Number(j)-v.n_p)+' · N'+j,'N'+i+'–N'+j,'N'+j+'–N'+k,(p.axis||'x').toUpperCase(),
+      math('α_'+p.joint),p.angleLabel,p.ok?'Inom intervallet':p.alpha<minimum?'Under '+minimum+'°':'Över '+maximum+'°'],
+      p.ok?'':'fail');
+  }).join(''),'angles compact');
   chapter('Fackverksmodell och krafter',model+' θ avser horisontalplanet, α avser dragbandet.',[
     ['Fackverksgeometri',group('Fackverksgeometri'),'',
       (m.four&&!m.wall)?'':trussSection(m)+'<p>Principfigur · Kraftbelopp i ULS, ej skalenlig.'+(m.four?' Halva vägglasten visas.':'')+'</p>'],
+    ['Vinkelkontroll mellan trycksträva och dragband',[],
+      '<p>Rekommenderat intervall: '+angleRule+' · <b>'+angleCount+'</b></p>'+angleTable],
     ['Krafter per stav',group('Fackverkskrafter'),'',forceNote],
     ['Dimensionerande stavkrafter · drag positivt',[],forces]
   ]);
@@ -337,8 +351,13 @@ function calculationReport(m,meta,iso,checks){
       ['Sprucket böjsnitt · SLS',crack,'',alert]
     ]);
   }
-  const main=checks.filter(c=>c.eta!=null||c.ok===null);
-  const other=checks.filter(c=>!main.includes(c));
+  // The widget shows governing angles per direction. The PDF links one overall result to every joint.
+  refs.set('angles',pages.findIndex(sheet=>sheet.querySelector('table.angles'))+1);
+  const angleCheck={ref:'angles',name:'Vinkel mot dragband',comparison:angleRule,
+    status:angleCount,ok:allWithin};
+  const overviewChecks=checks.filter(c=>c.unit!=='°').concat(angleCheck);
+  const main=overviewChecks.filter(c=>c.eta!=null||c.ok===null||c===angleCheck);
+  const other=overviewChecks.filter(c=>!main.includes(c));
   const worst=main.filter(c=>c.ok!==null&&Number.isFinite(c.eta)).sort((a,b)=>b.eta-a.eta)[0];
   const status=c=>c.ok===false?'fail':c.ok===null?'review':c===worst?'peak':'';
   const label=c=>c.name+(c.group?.startsWith('Dragband')?' · '+c.group.slice(0,10):'');
@@ -352,20 +371,20 @@ function calculationReport(m,meta,iso,checks){
     '</b><p class="math">'+esc(worst.comparison)+'</p><a href="#p'+refs.get(worst.ref)+'">Se beräkning på sidan '+refs.get(worst.ref)+' →</a>':
     '<h3>OFULLSTÄNDIG KONTROLL</h3><p>Se enskilda kontroller nedan.</p>';
   const hero='<div class="hero"><div>'+headline+'</div><figure>'+trussOverview(m,iso)+'<figcaption><u></u>Trycksträva <u class="blue"></u>Dragband</figcaption></figure></div>';
-  const failed=checks.filter(c=>c.ok===false).length,incomplete=checks.filter(c=>c.ok===null).length;
+  const failed=overviewChecks.filter(c=>c.ok===false).length,incomplete=overviewChecks.filter(c=>c.ok===null).length;
   const message=(failed?failed+' utanför gräns eller råd. ':'')+(incomplete?incomplete+' ej verifierade. ':'')+warnings.join(' ');
   const caption=note(message?'Att granska.':'Omfattning.',message||'Endast redovisade kontroller ingår. Se modellens avgränsningar på sidan 2.',message?'review':'');
   const lead=hero+block('Kontroller','Styrande fall per kontrolltyp')+checksTable(main);
   const summary=content(overview);
-  const extra=block('Mått och vinklar','Pålavstånd och vinkelintervall är rekommendationer')+checksTable(other);
+  const extra=block('Mått och avstånd','Pålavstånd och vinkelintervall är rekommendationer')+checksTable(other);
   summary.innerHTML=lead+extra+caption;
   if(!fit(overview)){
     summary.innerHTML=lead+caption;
-    const sheet=page('Mått och vinklar','Pålavstånd och vinkelintervall är rekommendationer.');
+    const sheet=page('Mått och avstånd','Pålavståndet är en rekommendation.');
     content(sheet).innerHTML=checksTable(other);
-    summary.insertAdjacentHTML('beforeend','<p>Mått och vinklar: '+link(pages.length)+'</p>');
+    summary.insertAdjacentHTML('beforeend','<p>Mått och avstånd: '+link(pages.length)+'</p>');
     if(!fit(overview)){
-      summary.innerHTML=lead+'<p>Mått, vinklar och kommentarer: '+link(pages.length)+'</p>';
+      summary.innerHTML=lead+'<p>Mått, avstånd och kommentarer: '+link(pages.length)+'</p>';
       content(sheet).insertAdjacentHTML('beforeend',caption);
     }
   }
