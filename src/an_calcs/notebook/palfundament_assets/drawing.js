@@ -242,10 +242,6 @@ function projectDrawing(m,meta,iso){
         if(g.axis===axis)line(x(-g.end),Y,x(g.end),Y,col,pen(g.phi,cut,.7,.85));
         else for(let j=0;j<g.n;j++)dot(x((j-(g.n-1)/2)*g.step),Y,Math.max(.32,g.phi/2/cut),col);
       }
-      const d=left-wing-5;
-      dim(d,step,v.t_bot/cut,v.t_bot,4,true);
-      dim(d,base,(h-v.t_bot)/cut,h-v.t_bot,4,true);
-      dim(d-7,base,h/cut,'h = '+num(h,2)+'¹',7,true);
       txt(mid,top-4,'ÖK bottenplatta',2.7,gray,false,'middle');
     }else{
       rect(left,top,span/cut,h/cut,'#f1f6f7',navy,.4);
@@ -311,26 +307,27 @@ function projectDrawing(m,meta,iso){
       if(cy<top+4)cy=base+5;
       pointer(key,mid-12*i++,cy,X,Y);
     }
-    if(!field)dim(left-7,base,h/cut,'h = '+num(h,2)+'¹',6,true);
+    dim(left-7-(field?m.wing/cut:0),base,h/cut,'h = '+num(h,2)+'¹',6,true);
     chain(left,274,span,cut,false,side&&!m.four,-5);
     dim(left,281,span/cut,span,-7);
     if(behind&&!wall)txt(mid,286,'Pelare i bakgrunden',2.55,gray,false,'middle');
   }
   section(false);section(true);
   txt(157,286,'¹ Fundamenthöjden inkluderar bottenplattans tjocklek.',2.75,gray,false,'middle');
-  head(310,34,96,'05','Geometri och material','Mått i mm');
+  head(310,34,96,'05',field?'Geometri':'Geometri och material','Mått i mm');
   const dims=(...values)=>values.map(t=>num(t,2)).join(' × ');
   pairs(40.5,[['Fundament L × B × h',dims(L,B,h)]]);
   txt(310,44,'h avser total höjd inklusive bottenplattans tjocklek.',2.65,gray).setAttribute('font-style','italic');
   line(310,45.4,406,45.4,light,.16);
-  pairs(48.7,[field?['Bottenplatta / förtjockning',num(v.t_bot)+' / '+num(h-v.t_bot)]:
-    [wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
-    ['Betong',v.betong],['Armeringsstål',v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)],
-    [steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)]],4.7);
+  const clearance=[steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)];
   rect(310,69.5,96,7,'#edf4f6','none');
   if(field){
+    pairs(52,[['Bottenplatta / förtjockning',num(v.t_bot)+' / '+num(h-v.t_bot)],clearance],10);
     pairs(74,[['Täckskikt ÖK bottenplatta',num(v.c_ok,2)]]);
   }else{
+    pairs(48.7,[
+      [wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
+      ['Betong',v.betong],['Armeringsstål',v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)],clearance],4.7);
     const kg=reinforcementKg(m,bars);
     line(359,70.5,359,75.5,light,.2);
     txt(312,74,'Betong, brutto',2.85,gray);
@@ -363,14 +360,13 @@ function projectDrawing(m,meta,iso){
     line(310,y+7,406,y+7,light,.18);
   });
   if(field){
-    head(310,191,96,'08','ÖK bottenplatta','mm');
-    const mesh=[['Basnät X och Y','Ø'+num(v.phi_nat)+' c/c '+num(v.s_nat)]];
-    for(const g of m.mesh.filter(g=>g.extra))mesh.push(['Förstärkning '+g.axis.toUpperCase(),
-      'Ø'+num(g.phi)+' c/c '+num(g.step)]);
-    if(mesh.length===1)mesh.push(['Förstärkning','Ej föreskriven']);
-    pairs(199,mesh);
-    if(v.extra_ok!=='nej')txt(310,218,'Förstärkningen har samma utbredning som basnätet.',2.8,gray);
-    txt(310,226,'Principskiss · dimensionering utförs separat i FEM-Design.',2.7,gray);
+    head(310,191,96,'08','ÖK bottenplatta');
+    const reference='Se armeringsunderlag bottenplatta';
+    const axes=m.mesh.filter(g=>g.extra).map(g=>g.axis.toUpperCase()).join(' och ');
+    pairs(201,[['Basnät X och Y',reference],
+      axes?['Förstärkning '+axes,reference]:['Förstärkning','Ej föreskriven']],8);
+    txt(310,220,'Principskiss · Dimensionering av dragen armering i',2.8,gray);
+    txt(310,224,'bottenplattans överkant utförs separat.',2.8,gray);
   }else{
     const dr=Math.max(...m.offsets.map(d=>d.dr));
     head(310,209,96,'08','Dimensioneringsförutsättningar');
