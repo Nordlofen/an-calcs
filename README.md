@@ -415,8 +415,8 @@ Under **Bottenplatta** anges basnät och eventuell centrerad förstärkning
 (`extra_ok="nej"`, `"x"`, `"y"` eller `"ja"` för båda). Förstärkningen har samma
 utbredning som basnätet men egen diameter och delning. I 3D och snitt tonas
 bara basnätet ned. Förstärkningen visas i rött. Planen visar korgen utan nätet.
-På A3-ritningen måttsätts endast totalhöjden i snitten. Bottenplattans tjocklek
-och förtjockningen redovisas i avsnitt 05. Avsnitt 08 hänvisar till bottenplattans
+På A3-ritningen anges höjden i snitten och avsnitt 05 som totalhöjd inklusive
+bottenplattan, utan delmått. Avsnitt 08 hänvisar till bottenplattans
 armeringsunderlag för diameter och delning för basnät och eventuell förstärkning.
 
 ### Fyrpålsfundament: geometri, krafter och lokala kontroller

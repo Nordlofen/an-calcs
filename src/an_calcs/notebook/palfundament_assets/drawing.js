@@ -316,13 +316,14 @@ function projectDrawing(m,meta,iso){
   txt(157,286,'¹ Fundamenthöjden inkluderar bottenplattans tjocklek.',2.75,gray,false,'middle');
   head(310,34,96,'05',field?'Geometri':'Geometri och material','Mått i mm');
   const dims=(...values)=>values.map(t=>num(t,2)).join(' × ');
-  pairs(40.5,[['Fundament L × B × h',dims(L,B,h)]]);
-  txt(310,44,'h avser total höjd inklusive bottenplattans tjocklek.',2.65,gray).setAttribute('font-style','italic');
-  line(310,45.4,406,45.4,light,.16);
+  const geometryY=field?43:40.5;
+  pairs(geometryY,[['Fundament L × B × h',dims(L,B,h)]]);
+  txt(310,geometryY+(field?5:3.5),'h avser total höjd inklusive bottenplattans tjocklek.',2.65,gray).setAttribute('font-style','italic');
+  line(310,field?52:45.4,406,field?52:45.4,light,.16);
   const clearance=[steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)];
   rect(310,69.5,96,7,'#edf4f6','none');
   if(field){
-    pairs(52,[['Bottenplatta / förtjockning',num(v.t_bot)+' / '+num(h-v.t_bot)],clearance],10);
+    pairs(61,[clearance]);
     pairs(74,[['Täckskikt ÖK bottenplatta',num(v.c_ok,2)]]);
   }else{
     pairs(48.7,[
