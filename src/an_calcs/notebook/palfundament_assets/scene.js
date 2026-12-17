@@ -94,7 +94,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     group.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});
     group=null;
   }
-  function geometry(){
+  function geometry(drawing=false){
     clear();
     group=new T.Group();
     scene.add(group);
@@ -120,7 +120,8 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     };
     function box(l,h,b,x,y,z,concrete=false,key=''){
       const geo=new T.BoxGeometry(l,h,b);
-      const mat=concrete?{color:0x9cc4da,transparent:true,opacity,depthWrite:false}:{map:grain};
+      const mat=concrete?{color:0x9cc4da,transparent:true,opacity,depthWrite:false}:
+        drawing&&key==='column'?{map:grain,transparent:true,opacity:.58,depthWrite:false}:{map:grain};
       const obj=mesh(geo,mat,V(x,y,z),concrete?'Betong':'',key);
       const lines=new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({
         color:concrete?0x537b91:0x76828b,transparent:true,opacity:.8}));
@@ -151,7 +152,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     grid.userData.layer='grid';
     group.add(grid);
     box(L,h,B,0,h/2,0,true);
-    const col=.17*L;
+    const col=(drawing ? .20 : .17)*L;
     box(v.b_x,col,by,0,h+col/2,0,false,'column');
     piles=Array.from({length:v.n_p},(_,i)=>{
       const node='N'+(i+1+v.n_p), [x,y]=data.nodes[node];
@@ -1098,16 +1099,38 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     illustration(next,reinforcement){
       data=next;v=data.values;
       layers={Betong:true,Nodzoner:false,Fackverk:!reinforcement,Armering:reinforcement,Korg:reinforcement,Sammanhållning:reinforcement};
-      opacity=.12;
-      geometry();resize();fit();
+      opacity=reinforcement ? .11 : .12;
+      geometry(reinforcement);resize();fit();
       for(const obj of group.children){
         const {key,layer}=obj.userData;
         if(layer==='grid')obj.visible=false;
-        if(key==='column')Object.assign(obj.material,{transparent:true,opacity:.48,depthWrite:false});
-        if(layer==='Armering')obj.material.color.set('#b53526');
+        if(!reinforcement&&key==='column')Object.assign(obj.material,{transparent:true,opacity:.48,depthWrite:false});
+        if(layer==='Armering')obj.material.color.set('#b13121');
+        if(layer==='Korg')obj.material.color.set('#009860');
         if(layer==='Sammanhållning')obj.material.color.set('#195790');
       }
-      camera.zoom=1.18;
+      if(reinforcement){
+        // Fit the printed view to the projected extents, including pile stubs and superstructure.
+        renderer.setClearColor(0xffffff,1);
+        camera.position.copy(V(.74,.94,1).normalize().multiplyScalar(distance*3).add(controls.target));
+        camera.lookAt(controls.target);
+        camera.updateMatrixWorld();
+        group.updateMatrixWorld();
+        const lo=V(Infinity,Infinity,Infinity),hi=lo.clone().negate();
+        for(const obj of group.children){
+          if(!obj.visible||!obj.isMesh)continue;
+          obj.geometry.computeBoundingBox();
+          const {min,max}=obj.geometry.boundingBox;
+          for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z]){
+            const p=V(x,y,z).applyMatrix4(obj.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+            lo.min(p);hi.max(p);
+          }
+        }
+        const mid=lo.clone().add(hi).multiplyScalar(.5);
+        const unit=1.015*Math.max((hi.x-lo.x)/W,(hi.y-lo.y)/H);
+        Object.assign(camera,{left:mid.x-W*unit/2,right:mid.x+W*unit/2,
+          top:mid.y+H*unit/2,bottom:mid.y-H*unit/2,zoom:1});
+      }else camera.zoom=1.18;
       camera.updateProjectionMatrix();
       renderer.render(scene,camera);
       return canvas.toDataURL();

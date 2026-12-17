@@ -38,6 +38,7 @@ class TestFundamentPdf(unittest.TestCase):
 
         cases = [
             ("projektering", dict(typ="vagg", korg="nej", n_k=2)),
+            ("projektering", dict(n_p=4)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
                           b_x=250, cc=800, h=650, L=1600, B=1600, n=6, phi=25, s=100)),
@@ -67,6 +68,19 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertAlmostEqual(sheet.rect.height, 842, delta=2)
                         self.assertTrue(sheet.get_images())
                         drawing = sheet.get_text()
+                        self.assertIn("ANMÄRKNING", drawing)
+                        self.assertNotIn("KONTROLLER ATT GRANSKA", drawing)
+                        if params.get("typ") == "vagg":
+                            self.assertIn("tvärs väggen", drawing)
+                            self.assertIn("längs väggen", drawing)
+                        if params.get("n_p") == 4:
+                            wall = params.get("typ") == "vagg"
+                            # Same position in plan, both sections and the schedule.
+                            for pos in range(1, 4 if wall else 5):
+                                self.assertEqual(drawing.splitlines().count(str(pos)), 4)
+                            widths = [(d["width"] or 0)*25.4/72 for d in sheet.get_drawings()]
+                            plan_width = 1.08 if wall else 0.52
+                            self.assertTrue(any(abs(w-plan_width) < .01 for w in widths))
                         for text in ("Hus B", "PF <A>", "Snitt A", "Snitt B", "Armeringsförteckning",
                                      "BERÄKNINGSANSVARIG", "Anna Test", "2026-12-17", "Hus <B>"):
                             self.assertIn(text, drawing)
@@ -79,6 +93,17 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertEqual(len(doc), 1)
                         continue
                     report = pages[start:]
+                    self.assertEqual(doc.pagemode, "UseOutlines")
+                    toc = doc.get_toc()
+                    if start:
+                        self.assertEqual(toc[0], [1, "Projekteringsunderlag · A3", 1])
+                    self.assertEqual(toc[start], [1, "Översikt", start+1])
+                    self.assertIn([2, "Kontroller", start+1], toc)
+                    chapters = [name for level, name, _ in toc if level == 1]
+                    self.assertEqual(chapters.count("Indata och laster"), 1)
+                    self.assertEqual("Bilaga · Nomenklatur" in chapters, params.get("n_p") == 4)
+                    for _, name, number in toc[start+1:]:
+                        self.assertIn(name, " ".join(pages[number-1].get_text().split()))
                     self.assertGreaterEqual(len(report), 5)
                     for i, page in enumerate(report, 1):
                         self.assertAlmostEqual(page.rect.width, 595, delta=2)

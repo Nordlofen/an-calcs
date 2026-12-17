@@ -43,9 +43,18 @@ def _render(result, meta, underlag):
                 page.emulate_media(media="print")
                 page.add_style_tag(path=assets / "pdf.css")
                 page.add_script_tag(content=script)
-                page.evaluate("args => renderPdf(...args)", [result, meta, underlag])
-                return page.pdf(prefer_css_page_size=True, print_background=True)
+                bookmarks = page.evaluate("args => renderPdf(...args)", [result, meta, underlag])
+                data = page.pdf(prefer_css_page_size=True, print_background=True)
             finally:
                 browser.close()
     except Error as exc:
         raise RuntimeError("PDF-exporten misslyckades: " + str(exc).splitlines()[0]) from exc
+    if underlag == "projektering":
+        return data
+
+    import pymupdf
+
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        doc.set_toc(bookmarks, collapse=1)
+        doc.set_pagemode("UseOutlines")
+        return doc.tobytes()

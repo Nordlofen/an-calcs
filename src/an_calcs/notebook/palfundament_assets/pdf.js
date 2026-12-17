@@ -4,7 +4,7 @@ function foundationTitle(m){
 
 function illustration(m,reinforcement){
   const host=document.createElement('div');
-  host.style.cssText='position:fixed;left:-2000px;width:1050px;height:780px';
+  host.style.cssText='position:fixed;left:-2000px;width:1050px;height:'+(reinforcement?875:780)+'px';
   document.body.append(host);
   const scene=scene3d(host,null,null,()=>{});
   try{
@@ -24,11 +24,37 @@ function illustration(m,reinforcement){
 async function renderPdf(result,meta,underlag){
   document.documentElement.lang='sv';
   document.title=meta.titel+' · '+({projektering:'Projekteringsunderlag',berakning:'Beräkningsunderlag',bada:'Underlag'})[underlag];
-  const m=reportState(result),checks=reportChecks(m);
-  if(underlag!=='berakning')projectDrawing(m,meta,illustration(m,true),checks);
-  if(underlag!=='projektering')calculationReport(m,meta,illustration(m,false),checks);
+  const m=reportState(result);
+  if(underlag!=='berakning')projectDrawing(m,meta,illustration(m,true));
+  if(underlag!=='projektering')calculationReport(m,meta,illustration(m,false),reportChecks(m));
   await Promise.all([...document.images].map(img=>img.decode()));
   await document.fonts.ready;
+  return reportBookmarks();
+}
+
+// Each finished sheet occupies one PDF page. Repeated chapter titles on
+// continuation sheets belong to the same parent in the reader's sidebar.
+function reportBookmarks(){
+  const entries=[];
+  let chapter;
+  document.querySelectorAll('.drawing, section.report').forEach((sheet,index)=>{
+    const page=index+1;
+    if(sheet.classList.contains('drawing')){
+      entries.push([1,'Projekteringsunderlag · A3',page,0]);
+      return;
+    }
+    const title=sheet.id==='p1'?'Översikt':sheet.querySelector('h1').textContent;
+    if(title!==chapter){
+      entries.push([1,title,page,0]);
+      chapter=title;
+    }
+    const top=sheet.getBoundingClientRect().top;
+    for(const heading of sheet.querySelectorAll('h2')){
+      const offset=(heading.getBoundingClientRect().top-top)*72/96;
+      entries.push([2,heading.firstChild.textContent,page,Math.max(0,offset-8)]);
+    }
+  });
+  return entries;
 }
 
 // Schematic of the governing X band, with the actual connected members.
