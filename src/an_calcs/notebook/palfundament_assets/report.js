@@ -46,8 +46,8 @@ function calculationRows(state){
     tag:'mtr',args:[{tag:'mtd',args:[line]}]
   }))});
   let group, suffix='';
-  function row(id,name,symbol,rhs,value,unit,source,substitution,trig){
-    const formula=rhs?[symbol+' = ',...(trig?[trig,' = ']:[]),rhs]:symbol;
+  function row(id,name,symbol,rhs,value,unit,source,substitution){
+    const formula=rhs?[symbol+' = ',rhs]:symbol;
     const result=value==null?'–':id==='rho_eff'?resultNumber(value*100,'%')+' %':id==='angle'?state.angle_label:resultNumber(value,unit,id)+(unit?' '+unit:'');
     rows.push({group,id:id+suffix,name,formula,substitution,rhs,result,source,vals});
     vals[symbol]=value;
@@ -95,16 +95,13 @@ function calculationRows(state){
     group='Fackverkskrafter';
     row('N','Pelarlast (ULS)','N_Ed','4 · R_Ed',check.N_Ed,'kN','Vertikal jämvikt');
     const sinTheta='sin(θ_15)';
-    row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed · l_15','z'),-state.members[0].uls,'kN',
-        'Belopp per diagonal',undefined,frac('R_Ed',sinTheta));
+    row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed',sinTheta),-state.members[0].uls,'kN','Belopp per diagonal');
     for(const [i,axis] of ['x','y'].entries()){
       const m=state.members[4+i];
       const cosAlpha=axis==='x'?'cos(α_156)':'cos(α_158)';
-      row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,frac('R_Ed · r_'+axis,'z'),m.uls,'kN',
-          'Per dragband',undefined,'C_Ed · '+cosAlpha);
+      row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,'C_Ed · '+cosAlpha,m.uls,'kN','Per dragband');
       row('Ch'+axis,'Tryckkraft i '+axis+'-led (ULS)','C_'+axis,'T_'+axis,-state.members[8+i].uls,'kN','Per övre sträva');
-      row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac('R_SLS · r_'+axis,'z'),m.sls,'kN',
-          'Per dragband',undefined,frac('R_SLS · '+cosAlpha,sinTheta));
+      row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac('R_SLS · '+cosAlpha,sinTheta),m.sls,'kN','Per dragband');
     }
     material();
     group='Undre nod (CTT) · N5–N8';

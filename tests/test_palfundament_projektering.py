@@ -293,7 +293,7 @@ class TestProjektering(unittest.TestCase):
             self.assertEqual(page.locator("tr.mark").get_attribute("data-id"), "w_k")
             self.assertIn("0,202644 > 0,20264 mm", page.locator(".comparisons tr.fail").inner_text())
             self.assertIn("Uppfyller inte", page.locator(".calcs summary .failed").inner_text())
-            for opts in ({}, dict(typ="vagg", paltyp="stal", lager=2, s_v=18, h=590)):
+            for opts in ({}, dict(typ="vagg", paltyp="stal", lager=2, s_v=18, h=590, delta=50)):
                 fund.uppdatera(**opts)
                 fund.exportera_html(path)
                 page.reload()
@@ -301,6 +301,14 @@ class TestProjektering(unittest.TestCase):
                 page.locator(".calcs, .diagram").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
                 self.assertEqual(page.locator(".diagram img").count(), 4)
                 page.wait_for_function("Array.from(document.querySelectorAll('.diagram img')).every(i=>i.naturalWidth)")
+                for key, formula, trig in (
+                    ("C", "CEd=REdsin(θ13)", "sin"),
+                    ("T", "TEd=REdtan(θ13)", "tan"),
+                    ("Ts", "TSLS=RSLStan(θ13)", "tan"),
+                ):
+                    cells = page.locator(f".equations tr[data-id='{key}'] td")
+                    self.assertEqual(cells.nth(1).text_content(), formula)
+                    self.assertRegex(cells.nth(2).text_content(), trig + r"\([\d,]+°\)")
                 self.assertEqual(page.locator("[data-id=x] msqrt").count(), 2)
                 self.assertIn("θ13", page.locator("[data-id=a_2] math").first.text_content())
                 self.assertIn("α134;α243", page.locator("[data-id=theta_min] math").first.text_content())
@@ -317,16 +325,16 @@ class TestProjektering(unittest.TestCase):
             page.reload()
             page.get_by_role("button", name="Beräkningar", exact=True).click()
             page.locator(".calcs").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
-            for key, angle, length, result in (
-                ("C", "sin(θ15)", "REd·l15", "2 691,6"),
-                ("Tx", "CEd·cos(α156)", "REd·rx", "1 530,4"),
-                ("Ty", "CEd·cos(α158)", "REd·ry", "1 530,4"),
-                ("Tsx", "RSLS·cos(α156)sin(θ15)", "RSLS·rx", "602,6"),
-                ("Tsy", "RSLS·cos(α158)sin(θ15)", "RSLS·ry", "602,6"),
+            for key, formula, substitution, result in (
+                ("C", "CEd=REdsin(θ15)", "1 600sin(36,4736°)", "2 691,6"),
+                ("Tx", "Tx=CEd·cos(α156)", "2 691,5537·cos(55,3469°)", "1 530,4"),
+                ("Ty", "Ty=CEd·cos(α158)", "2 691,5537·cos(55,3469°)", "1 530,4"),
+                ("Tsx", "TSLS,x=RSLS·cos(α156)sin(θ15)", "630·cos(55,3469°)sin(36,4736°)", "602,6"),
+                ("Tsy", "TSLS,y=RSLS·cos(α158)sin(θ15)", "630·cos(55,3469°)sin(36,4736°)", "602,6"),
             ):
                 cells = page.locator(f".equations tr[data-id='{key}'] td")
-                self.assertIn(angle + "=" + length + "z", cells.nth(1).text_content())
-                self.assertEqual(cells.nth(2).locator("mfrac").count(), 1)
+                self.assertEqual(cells.nth(1).text_content(), formula)
+                self.assertEqual(" ".join(cells.nth(2).text_content().split()), substitution)
                 self.assertEqual(" ".join(cells.nth(3).inner_text().split()), result + " kN")
             browser.close()
 
