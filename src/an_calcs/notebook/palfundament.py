@@ -74,8 +74,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     felslagning="individuell": dx_1, dy_1 osv. i mm, tolerans är valfri radie.
     Korgarmering: korg="ja", phi_k=12 mm, s_k=300 mm (max c/c), n_k=1 nivå.
     Välj liggande byglar separat med sammanhallning="ja" och phi_h i mm.
-    lika_laster="nej": R_Ed_1, R_SLS_1 osv. i kN. N_Ed/N_SLS=None summerar
-    pålreaktionerna. Egen last ändrar inte lokala stavkrafter eller LS-residual.
+    lika_laster="nej": R_Ed_1, R_SLS_1 osv. i kN. N_Ed=None summerar pålreaktionerna
+    i ULS. Egen last ändrar inte lokala stavkrafter eller LS-residual.
     Stående korgbyglar höjer bärarmeringen men tillgodoräknas inte som dragband.
     a_p=0: fritt mått i mm från ÖK påle/plåt till UK korg eller första bärlager.
     Palfundament(n_p=4, typ="vagg") ger två parallella tvåpålsfackverk i X.
@@ -162,6 +162,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
 
     def uppdatera(self, **indata):
         """Ersätt ett eller flera fält och räkna om."""
+        indata.pop("N_SLS", None)  # Äldre notebook-anrop.
         if set(indata) - STANDARD.keys():
             raise ValueError("Okända indata.")
         self.inputs = {**self.inputs, **indata}

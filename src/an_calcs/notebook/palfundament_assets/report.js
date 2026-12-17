@@ -127,17 +127,16 @@ function calculationRows(state){
       vals['θ_'+pair.strut]=pair.theta;
       vals['α_'+pair.joint]=pair.alpha;
     }
-    for(const [load,key,symbol,id,label] of [[uls,'R_Ed','N_Ed','N','ULS'],[sls,'R_SLS','N_SLS','Ns','SLS']]){
-      const names=load.piles.map((r,i)=>{
-        const name=key+','+(i+1);
-        vals[name]=r;
-        return name;
-      });
-      const sum=v.lika_laster==='ja'?v.n_p+' · '+key:names.join(' + ');
-      const manual=v[symbol]!=null;
-      row(id,(v.typ==='vagg'?'Vägglast':'Pelarlast')+' ('+label+')',symbol,manual?null:sum,load.total,'kN',
-        manual?'Föreskriven anliggningslast':'Summa pålreaktioner',manual?'Indata':undefined);
-    }
+    const names=uls.piles.map((r,i)=>{
+      const name='R_Ed,'+(i+1);
+      vals[name]=r;
+      vals['R_SLS,'+(i+1)]=sls.piles[i];
+      return name;
+    });
+    const sum=v.lika_laster==='ja'?v.n_p+' · R_Ed':names.join(' + ');
+    const manual=v.N_Ed!=null;
+    row('N',(v.typ==='vagg'?'Vägglast':'Pelarlast')+' (ULS)','N_Ed',manual?null:sum,uls.total,'kN',
+      manual?'Föreskriven anliggningslast':'Summa pålreaktioner',manual?'Indata':undefined);
     if(state.wall)row('N_rad','Vägglast per fackverk (ULS)','N_rad',frac('N_Ed','2'),check.N_rad,'kN','Antagen lika anliggning');
     row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac(reaction({governing:uls.diagonal+1},'R_Ed'),'sin(θ_'+diag.strut+')'),check.C_Ed,'kN',diagonal+' · Lokal nodjämvikt');
   }

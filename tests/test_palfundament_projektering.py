@@ -122,7 +122,11 @@ class TestProjektering(unittest.TestCase):
                     f.uppdatera(N_Ed=1250, N_SLS=880)
                     self.assertEqual(f.result["members"], m["members"])
                     self.assertEqual(f.result["loads"]["uls"]["residual"], uls["residual"])
-                    self.assertEqual(f.result["loads"]["sls"]["difference"], sum(sls["piles"])-880)
+                    self.assertNotIn("N_SLS", f.inputs)
+                    self.assertNotIn("difference", sls)
+                    self.assertNotIn("total", sls)
+                    self.assertEqual(f.result["loads"]["sls"], sls)
+                    self.assertEqual(f.result["loads"]["uls"]["difference"], sum(uls["piles"])-1250)
                     self.assertAlmostEqual(f.result["numbers"]["sigma_0"],
                                            m["numbers"]["sigma_0"]*1250/sum(uls["piles"]))
 
@@ -139,6 +143,28 @@ class TestProjektering(unittest.TestCase):
                 self.assertEqual(horizontal["members"], bare["members"])
                 self.assertEqual(vertical["cage"]["levels"], [])
                 self.assertAlmostEqual(vertical["d"], bare["d"]-10)
+
+    def test_aldre_projekt_med_overbyggnadslast_sls(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"aldre.json"
+            for n in (2, 4):
+                for typ in ("pelare", "vagg"):
+                    with self.subTest(n=n, typ=typ):
+                        f = Palfundament(n_p=n, typ=typ, lika_laster="nej", N_Ed=1500,
+                                         R_SLS_1=710, R_SLS_2=520, projektuppgifter={"projekt": "Hus A"})
+                        self.addCleanup(f.close)
+                        old = f._document()
+                        old["inputs"] = dict(f.inputs, N_SLS=880 if n == 4 else None)
+                        path.write_text(json.dumps(old), encoding="utf-8")
+                        g = Palfundament.oppna(path)
+                        self.addCleanup(g.close)
+                        self.assertEqual(g.inputs, f.inputs)
+                        self.assertEqual(g.result["members"], f.result["members"])
+                        self.assertNotIn("N_SLS", g._html())
+                        g.uppdatera(R_SLS_1=720)
+                        g.spara(path)
+                        saved = json.loads(path.read_text(encoding="utf-8"))
+                        self.assertEqual(saved, dict(f._document(), inputs=dict(f.inputs, R_SLS_1=720)))
 
     def test_individuella_laster_projekt(self):
         with tempfile.TemporaryDirectory() as td:
@@ -695,6 +721,9 @@ class TestProjektering(unittest.TestCase):
             self.assertEqual(page.locator("[data-id=Tx]").count(), 1)
             self.assertIn("α487", page.locator("[data-id=Tx] math").first.text_content())
             self.assertIn("α156", page.locator("[data-id=Tsx] math").first.text_content())
+            self.assertIn("800", page.locator("[data-id=Tsx] td").nth(2).text_content())
+            self.assertNotIn("Pelarlast (SLS)", output.inner_text())
+            self.assertNotIn("SLS: ΣR", output.inner_text())
             self.assertIn("Global jämförelse", output.inner_text())
             self.assertIn("anslutande platta", output.inner_text())
             self.assertIn("1 400", " ".join(page.locator("[data-id=C] td").nth(2).text_content().split()))
@@ -857,7 +886,8 @@ class TestProjektering(unittest.TestCase):
                 g.projektuppgifter = {"datum": "2026-02-31"}
             self.assertEqual(g.projektuppgifter, info)
             g._project_action("import_json", {"document": dict(format="palfundament-1",
-                                                               titel="Äldre", inputs={"cc": 1500})})
+                                                               titel="Äldre", inputs={"cc": 1500, "N_SLS": 900})})
+            self.assertNotIn("N_SLS", g.inputs)
             self.assertFalse(any(g.projektuppgifter.values()))
             self.assertEqual(g.inputs["a_p"], 0)
             g.projektuppgifter = {"kommentar": "Tidigare text"}

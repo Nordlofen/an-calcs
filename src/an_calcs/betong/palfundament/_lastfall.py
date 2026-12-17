@@ -65,7 +65,7 @@ def lastfall(v, geometry):
     if wall:
         groups.append((4, 3))
     loads, models = {}, {}
-    for case, key, total in (("uls", "R_Ed", "N_Ed"), ("sls", "R_SLS", "N_SLS")):
+    for case, key in (("uls", "R_Ed"), ("sls", "R_SLS")):
         piles = [v[key] if v["lika_laster"] == "ja" else v[f"{key}_{i}"] for i in range(1, n+1)]
         models[case] = [solve(dict(geometry, pile_loads=[piles[i-1] for i in ids]))
                         for ids in groups]
@@ -79,10 +79,13 @@ def lastfall(v, geometry):
         if any(s["rank"] != (20 if spatial else 9) for s in systems):
             raise ValueError("Fackverket saknar full rang. Kontrollera mått och vinkel.")
         norm = math.hypot(*(s["residual_norm"] for s in systems))
-        applied = sum(piles) if v[total] is None else v[total]
-        loads[case] = dict(piles=piles, transverse=transverse, total=applied, difference=sum(piles)-applied,
+        loads[case] = dict(piles=piles, transverse=transverse,
                            governing=piles.index(max(piles))+1, rank=sum(s["rank"] for s in systems),
                            residual=norm, relative=norm/math.hypot(*piles) if any(piles) else None)
+        if case == "uls":
+            reactions = sum(piles)
+            applied = reactions if v["N_Ed"] is None else v["N_Ed"]
+            loads[case].update(total=applied, difference=reactions-applied)
     return loads, models
 
 

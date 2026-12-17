@@ -201,16 +201,17 @@ påltvärsnitt, överbyggnad och måttkedjan för N1 och N2 i plan.
 reaktion per påle och stavkrafter. I plan betyder ⊗ nedåt och ⊙ uppåt.
 
 Under **Laster** kan du välja olika pålreaktioner och låsa pelar- eller
-vägglasten separat för ULS och SLS. Exempel för två pålar:
+vägglasten separat i ULS. Exempel för två pålar:
 
 ```python
 fund.uppdatera(lika_laster="nej", R_Ed_1=950, R_Ed_2=850,
-               R_SLS_1=590, R_SLS_2=630, N_Ed=1600, N_SLS=None)
+               R_SLS_1=590, R_SLS_2=630, N_Ed=1600)
 ```
 
 Vid fyra pålar används även suffixen `_3` och `_4`. Auto (`None`) summerar
-reaktionerna. Eget `N_Ed` styr det jämnt fördelade anliggningstrycket,
-inte stavkrafterna. `N_SLS` redovisas men styr inte sprickbredden.
+ULS-reaktionerna. Eget `N_Ed` styr det jämnt fördelade anliggningstrycket,
+inte stavkrafterna. I SLS används bara pålreaktionerna. Fältet `N_SLS`
+ignoreras i äldre projekt och notebook-anrop.
 Differensen ΣR − N kan exempelvis bero på en anslutande platta. Denna
 lastöverföring modelleras inte separat.
 

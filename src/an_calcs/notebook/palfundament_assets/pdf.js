@@ -203,7 +203,7 @@ function calculationReport(m,meta,iso,checks){
   const comment=meta.kommentar_berakning.trim();
   const inputs=(comment?note('Kommentar.',comment):'')+'<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>'+
     block('Pålreaktioner och anliggningslast','X₀, Y₀ teoretiska · X, Y med felslagning')+
-    table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),num(sls.total,3)]),'loads')+
+    table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),'–']),'loads')+
     '<p>Origo i fundamentets centrum.'+(v.tolerans?' Tolerans: Δr ≤ '+num(v.tolerans,2)+' mm.':'')+
     (m.wall?' Halva vägglasten per pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.':'')+
     (m.individual?' Armeringen ligger i projekterade remsor. Lastöverföring vid excentricitet kontrolleras inte.':'')+'</p>';
@@ -216,7 +216,7 @@ function calculationReport(m,meta,iso,checks){
       (m.steel?' Hela tryckplåten antas verksam. Rör och plåt kontrolleras inte.':''))]
   ]);
   const forceNote=Object.entries(m.loads).map(([key,l])=>{
-    const diff=l.difference!==0?' ΣR − N = '+num(l.difference,3)+' kN. Skillnaden kan avse anslutande platta och modelleras inte separat.':'';
+    const diff=key==='uls'&&l.difference!==0?' ΣR − N = '+num(l.difference,3)+' kN. Skillnaden kan avse anslutande platta och modelleras inte separat.':'';
     const transverse=m.transverse?' Tvärkraft per påle: '+l.transverse.map(t=>num(t,3)).join(' / ')+' kN.':'';
     return '<p><b>'+key.toUpperCase()+'</b> · Rang '+l.rank+' · Residualnorm '+num(l.residual,4)+' kN'+
       (l.relative==null?'':' ('+num(100*l.relative,4)+' %)')+'.'+diff+transverse+'</p>';

@@ -59,7 +59,6 @@ GRUPPER = {
           for i in range(1, 5)
           for key, case, default in (("R_Ed", "ULS", 900), ("R_SLS", "SLS", 630))],
         ("N_Ed", "Pelare ULS", None, "kN"),
-        ("N_SLS", "Pelare SLS", None, "kN"),
     ],
     "Felslagning": [
         ("felslagning", "Felslagning", "symmetrisk",
@@ -123,8 +122,9 @@ def _palavstand(v):
 
 
 def med_standard(px):
-    """Före separata montageval styrde korg och phi_k båda bygeltyperna."""
+    """Komplettera indata och anpassa äldre projekt till aktuella fält."""
     v = {**STANDARD, **px}
+    v.pop("N_SLS", None)  # Tidigare redovisningsfält, aldrig dimensionerande.
     if "sammanhallning" not in px:
         v["sammanhallning"] = v["korg"]
     if "phi_h" not in px:
@@ -133,9 +133,11 @@ def med_standard(px):
 
 
 def _indata(px):
-    if not isinstance(px, dict) or set(px) - STANDARD.keys():
+    if not isinstance(px, dict):
         raise ValueError("Ange endast kända fält för pålfundament.")
     v = med_standard(px)
+    if v.keys() - STANDARD.keys():
+        raise ValueError("Ange endast kända fält för pålfundament.")
     if type(v["n_p"]) is not int or v["n_p"] not in (2, 4):
         raise ValueError("Ange 2 eller 4 pålar.")
     hidden = ({"profil", "t_p", "a_pl", "t_pl"} if v["paltyp"] == "betong"
@@ -158,7 +160,8 @@ def _indata(px):
             hidden.update((f"dx_{i}", f"dy_{i}"))
         if i > v["n_p"] or v["lika_laster"] == "ja":
             hidden.update((f"R_Ed_{i}", f"R_SLS_{i}"))
-    hidden.update(k for k in ("N_Ed", "N_SLS") if v[k] is None)
+    if v["N_Ed"] is None:
+        hidden.add("N_Ed")
     if v["y_s"] is None:
         hidden.add("y_s")
     if v["lager_y"] == 1:
@@ -187,7 +190,7 @@ def _indata(px):
             if type(x) not in (int, float) or not 0 <= x <= 1e6:
                 raise ValueError(f"{label}: ange ett tal mellan 0 och 1 000 000.")
             if not x and not k.startswith("R_SLS") and k not in (
-                    "a_p", "steg", "delta", "tolerans", "N_SLS", "s_v", "s_v_y", "n_k"):
+                    "a_p", "steg", "delta", "tolerans", "s_v", "s_v_y", "n_k"):
                 raise ValueError(f"{label} måste vara positivt.")
             if k == "n_k":
                 if x != int(x) or x > 10:

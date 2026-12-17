@@ -139,7 +139,7 @@ function mount(el, initial, model){
           const label=key.toUpperCase();
           if(state.transverse)add(section,'p','',label+' · Kvarstående tvärkraft: '+
             load.transverse.map((q,i)=>'P'+(i+1)+' '+num(q,2)+' kN').join(' · '));
-          if(load.difference!==0)add(section,'p','',label+': ΣR − N = '+num(load.difference,3)+
+          if(key==='uls'&&load.difference!==0)add(section,'p','',label+': ΣR − N = '+num(load.difference,3)+
             ' kN. Skillnaden kan t.ex. bero på anslutande platta. Den lastöverföringen modelleras inte separat.');
           const relative=load.relative==null?'ej definierad':num(100*load.relative,3)+' %';
           add(section,'p','',label+' · Global jämförelse, minsta kvadratmetoden: rang '+load.rank+
@@ -367,9 +367,8 @@ function mount(el, initial, model){
   }
   const fields={}, metrics={}, defaults={}, automatic={};
   const dimensions={L:'length',B:'width',h:'h',y_s:'bottom'};
-  const loadFields={N_Ed:'uls',N_SLS:'sls'};
-  const autoValue=(s,k)=>loadFields[k]?s?.loads?.[loadFields[k]].total:s?.[dimensions[k]];
-  const symbols={N_Ed:'N_Ed',N_SLS:'N_SLS',phi_h:'ϕ_h',n_p:'n_p',y_s:'y_s',cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
+  const autoValue=(s,k)=>k==='N_Ed'?s?.loads?.uls.total:s?.[dimensions[k]];
+  const symbols={N_Ed:'N_Ed',phi_h:'ϕ_h',n_p:'n_p',y_s:'y_s',cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
     t_pl:'t_pl',h_ing:'h_ing',a_p:'a_p',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
     R_Ed:'R_Ed',R_SLS:'R_SLS',delta:'Δx',tolerans:'r',phi:'ϕ',n:'n',s:'s',lager:'m',s_v:'s_v',
     L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max'};
@@ -483,7 +482,7 @@ function mount(el, initial, model){
         if(k.startsWith('dy'))add(offsets.lastChild,'output');
         continue;
       }
-      const adjustable=Object.hasOwn(dimensions,k)||!!loadFields[k];
+      const adjustable=Object.hasOwn(dimensions,k)||k==='N_Ed';
       const row=add(content,adjustable?'div':'label','field');
       defaults[k]=def;
       const caption=add(row,'span','',text);
@@ -506,7 +505,7 @@ function mount(el, initial, model){
         };
       }
       if(symbols[k]) notation(add(row,'span','symbol'),symbols[k]);
-      const target=loadFields[k]?'column':adjustable?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering Y'?'M5':'');
+      const target=k==='N_Ed'?'column':adjustable?'dim:'+dimensions[k]:targets[k]||(name==='Pålar'?'P1':name==='Armering Y'?'M5':'');
       if(target) linked(row,target);
       const cell=add(row,'div','cell');
       const choice=typeof unit==='object';
@@ -624,14 +623,12 @@ function mount(el, initial, model){
       fields[key].closest('.field').hidden=!common;
       for(let i=1;i<=4;i++)fields[key+'_'+i].closest('.field').hidden=common||i>Number(fields.n_p.value);
     }
-    for(const [key,caseId] of Object.entries(loadFields)){
-      const text=(fields.typ.value==='vagg'?'Vägg':'Pelare')+' '+caseId.toUpperCase();
-      fields[key].closest('.field').firstChild.textContent=text;
-      fields[key].setAttribute('aria-label',text);
-      automatic[key].setAttribute('aria-label','Auto '+text);
-    }
-    loadInfo.textContent=automatic.N_Ed.checked&&automatic.N_SLS.checked?
-      'Auto: summan av pålreaktionerna i respektive lastfall.':
+    const loadLabel=fields.typ.value==='vagg'?'Vägg ULS':'Pelare ULS';
+    fields.N_Ed.closest('.field').firstChild.textContent=loadLabel;
+    fields.N_Ed.setAttribute('aria-label',loadLabel);
+    automatic.N_Ed.setAttribute('aria-label','Auto '+loadLabel);
+    loadInfo.textContent=automatic.N_Ed.checked?
+      'Auto: summan av pålreaktionerna i ULS.':
       'Egen last avser anliggningen. Övrig last, t.ex. från anslutande platta, fördelas inte i modellen. Stavkrafterna utgår från pålreaktionerna.';
     const linkedBars=fields.lika.value==='ja';
     fields.y_s.closest('.field').hidden=areaTable.parentElement.hidden=!spatial;
@@ -771,8 +768,8 @@ function mount(el, initial, model){
       headers=['Nod','X [mm]','Y [mm]','Djup [mm]','Fz ULS [kN]','Fz SLS [kN]'];
       keys=Object.keys(state.nodes);
       rows=keys.map((key,i)=>[key,num(state.nodes[key][0]),num(state.nodes[key][1]),num(i<v.n_p?v.t/2:state.d),
-        ...[uls,sls].map(load=>num(i<v.n_p?-load.total/v.n_p:load.piles[i-v.n_p]))]);
-      note='Djup från överkant. Positivt uppåt. Anliggningslasten antas jämnt fördelad på övre noder. Pålnoderna visar angivna reaktioner.';
+        num(i<v.n_p?-uls.total/v.n_p:uls.piles[i-v.n_p]),i<v.n_p?'–':num(sls.piles[i-v.n_p])]);
+      note='Djup från överkant. Positivt uppåt. Anliggningslasten i ULS antas jämnt fördelad på övre noder. I SLS visas endast pålreaktioner.';
     }else if(tab==='Stavkrafter'){
       headers=['Stav','Typ','Längd [mm]','Dim. ULS [kN]','Dim. SLS [kN]','Global ULS [kN]','Global SLS [kN]'];
       rows=members.map(m=>[m.start+'–'+m.end,m.uls>0?'Dragband':'Trycksträva',num(m.length),num(m.uls),num(m.sls),...[m.uls_global,m.sls_global].map(x=>x==null?'–':num(x))]);
