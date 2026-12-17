@@ -1,4 +1,5 @@
 """Kontrollfall för tvåpålsprojektering och notebookens projektformat."""
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -174,6 +175,49 @@ class TestProjektering(unittest.TestCase):
             html = path.with_suffix(".html").read_text()
             self.assertIn("mount(document.querySelector", html)
             self.assertNotIn("PF </script>", html)
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Installera Playwright.")
+    def test_berakningar_html(self):
+        from playwright.sync_api import sync_playwright, Error
+
+        with tempfile.TemporaryDirectory() as td, sync_playwright() as runtime:
+            for channel in ("chrome", "msedge", None):
+                try:
+                    browser = runtime.chromium.launch(channel=channel, chromium_sandbox=True)
+                    break
+                except Error:
+                    continue
+            else:
+                self.skipTest("Ingen lokal Chromium, Chrome eller Edge.")
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            path = Path(td)/"rapport.html"
+            fund = Palfundament(w_max=0.20264)
+            self.addCleanup(fund.close)
+            fund.exportera_html(path)
+            page.goto(path.as_uri())
+            page.get_by_role("button", name="Kontroller", exact=True).click()
+            page.locator(".output tr.fail").filter(has_text="Sprickbredd").click()
+            self.assertEqual(page.locator("tr.mark").get_attribute("data-id"), "w_k")
+            self.assertIn("0,202644 > 0,20264 mm", page.locator(".comparisons tr.fail").inner_text())
+            self.assertIn("Uppfyller inte", page.locator(".calcs summary .failed").inner_text())
+            for opts in ({}, dict(typ="vagg", paltyp="stal", lager=2, s_v=18, h=590)):
+                fund.uppdatera(**opts)
+                fund.exportera_html(path)
+                page.reload()
+                page.get_by_role("button", name="Beräkningar", exact=True).click()
+                page.locator(".calcs, .diagram").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
+                self.assertEqual(page.locator(".diagram img").count(), 4)
+                page.wait_for_function("Array.from(document.querySelectorAll('.diagram img')).every(i=>i.naturalWidth)")
+                self.assertEqual(page.locator("[data-id=x] msqrt").count(), 2)
+                self.assertEqual(page.locator("[data-id=a_v]").count(), int(bool(opts)))
+                self.assertEqual(page.locator(".equations td:nth-child(3) mi").evaluate_all(
+                    "ns=>ns.map(n=>n.textContent).filter(t=>!['π','max','min','ln','sin','cos','tan','arctan'].includes(t))"), [])
+                for width in (390, 1270, 1640):
+                    page.set_viewport_size(dict(width=width, height=960))
+                    self.assertTrue(page.locator(".calcs .scroll").evaluate_all(
+                        "ns=>ns.every(n=>n.scrollWidth<=n.clientWidth+1)"))
+            browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
         with tempfile.TemporaryDirectory() as td:

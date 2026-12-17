@@ -122,16 +122,48 @@
 .apf .output tr:has(button){cursor:pointer}
 .apf .output td button.math{color:inherit;padding:0 4px;display:inline}
 .apf .output td:has(button),.apf .output th:nth-child(2):has(~th:nth-child(7)){text-align:left}
-.apf .scroll{overflow-x:auto}
-.apf .calcs summary{font-size:14px}
-.apf .calcs table{table-layout:fixed;min-width:720px;white-space:normal}
-.apf .calcs :is(th,td){text-align:left;padding:7px 10px;overflow-wrap:anywhere;white-space:normal}
-.apf .calcs :is(th,td):first-child{width:32%}
-.apf .calcs :is(th,td):nth-child(3){width:17%;font-weight:600;text-align:right}
-.apf .calcs :is(th,td):last-child{width:21%;color:var(--muted)}
-.apf .calcs td.math{font-size:15px}
-.apf .calcs td:nth-child(2){font-size:12px}
-.apf .calcs td:last-child{font-size:12px}
+.apf .scroll{overflow-x:auto;container:report / inline-size}
+.apf .calcs summary{font-size:14px;flex-wrap:wrap}
+.apf .calcs summary span{margin-left:auto;font-size:13px;font-variant-numeric:tabular-nums}
+.apf .calcs .passed,.apf .comparisons tr:not(.fail) td:last-child{color:var(--teal)}
+.apf .calcs .failed{color:#a72917}
+.apf .calcs .diagram summary{background:white;color:var(--teal);font-size:13px}
+.apf .diagram img{display:block;width:min(100%,520px);margin:0 auto 10px}
+.apf .calcs table{margin:6px 0 12px;min-width:620px}
+.apf .calcs :is(th,td){padding:8px;vertical-align:middle}
+.apf .calcs .equations :is(th,td):not(:nth-child(4)),.apf .comparisons :is(th,td):nth-child(2){text-align:left}
+.apf .equations :is(th,td):is(:first-child,:last-child){width:17%;min-width:114px;white-space:normal;hyphens:auto}
+.apf .equations :is(th,td):nth-child(4){font-weight:600;width:14%}
+.apf .equations td:last-child{font-size:12px;color:var(--muted)}
+.apf .equations math{font:16px math;math-style:normal}
+.apf .calcs .comparisons td:first-child{white-space:normal}
+.apf .calcs .comparisons th{background:#edf5f5}
+.apf .calcs .comparisons td:last-child{font-weight:600}
+@container report (max-width:1120px){
+  .apf .calcs .equations{display:block;min-width:0}
+  .apf .equations :is(thead,tbody){display:block}
+  .apf .equations tr{display:grid;grid-template-columns:20% minmax(0,1fr) 16% 18%;align-items:center;border-bottom:1px solid var(--line)}
+  .apf .calcs .equations tr :is(td,th){width:auto;min-width:0;border-bottom:0;overflow-wrap:anywhere;white-space:normal}
+  .apf .equations tr:has(th){background:#e9eff4}
+  .apf .equations tr :is(th,td):is(:first-child,:nth-child(4),:last-child){grid-row:1/3}
+  .apf .equations tr :is(th,td):nth-child(4){grid-column:3}
+  .apf .equations tr :is(th,td):last-child{grid-column:4}
+  .apf .calcs .equations tr :is(th,td):is(:nth-child(2),:nth-child(3)){grid-column:2;overflow:auto;padding-block:4px}
+  .apf .equations tr :is(th,td):nth-child(3){color:var(--muted)}
+  .apf .equations math{font-size:15px}
+}
+@container report (max-width:760px){
+  .apf .calcs .equations tr{grid-template-columns:minmax(0,1fr) auto;padding-block:5px}
+  .apf .calcs .equations tr :is(td,th):nth-child(n){grid-row:auto;grid-column:1/-1}
+  .apf .calcs .equations tr :is(td,th):first-child{grid-column:1;font-weight:600}
+  .apf .calcs .equations tr :is(td,th):nth-child(4){grid-column:2;grid-row:1;color:var(--teal)}
+  .apf .calcs .equations th:is(:nth-child(2),:nth-child(3),:last-child){display:none}
+  .apf .calcs .comparisons{min-width:0;white-space:normal}
+  .apf .calcs .comparisons tr{display:grid;grid-template-columns:1fr 1fr}
+  .apf .calcs .comparisons tr :is(td,th):nth-child(even){text-align:right}
+  .apf .calcs .comparisons tr :is(td,th):nth-child(3){text-align:left}
+  .apf .calcs .comparisons thead{display:none}
+}
 .apf p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.45}
 @container(max-width:1000px){
   .apf .tabs button{padding-inline:9px;font-size:13px}

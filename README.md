@@ -173,6 +173,13 @@ påltvärsnitt, överbyggnad och måttkedjan för N1 och N2 i plan.
 **Krafter** visar brottlasterna (ULS): total pelar- eller vägglast,
 reaktion per påle och stavkrafter. I plan betyder ⊗ nedåt och ⊙ uppåt.
 
+I **Beräkningar** visar avsnittens rubriker kontrollstatus och, där det är
+relevant, högsta utnyttjande. Fäll ut ett avsnitt för ekvationer, insatta
+värden, referenser och numeriska jämförelser. Fackverksgeometri, båda
+nodkontrollerna och sprickbredd har egna principskisser (ej skalenliga).
+Formlerna visas med MathML även i HTML-exporten. Värden avrundas bara för
+visning. Under **Kontroller** öppnar ett klick motsvarande beräkningsrad.
+
 Under **Pålar** väljs kvadratisk betongpåle eller cirkulärt stålrör.
 Exempel: `fund.uppdatera(paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30)`.
 För stål mäts kantmått från plattan och hela den kvadratiska plattan antas

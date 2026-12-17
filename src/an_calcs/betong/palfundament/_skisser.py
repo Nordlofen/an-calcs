@@ -58,7 +58,7 @@ class _Skiss:
             vinkel += math.pi
 
 
-def undre(v):
+def undre(v, *, resultat=None):
     """Schematisk lokal nod med inmatad lutning, höjd och pålsida."""
     a, u = _tal(v, "a_0"), _tal(v, "u")
     tom = not str(v["theta"]).strip()
@@ -89,7 +89,7 @@ def undre(v):
     bild.punkt(x, y)
     bild.delar.append(f'<path d="M{x+29} {y} A29 29 0 0 0 {x+29*dx} {y+29*dy}" '
                       f'stroke="{_GRON}" stroke-width="1.7" fill="none"/>')
-    bild.text(x+42, y-7, "θ")
+    bild.text(x+42, y-7, "θ" if resultat is None else "α")
     bild.pil(x, 201, x, 165)
     bild.text(x+22, 191, 'R<tspan baseline-shift="sub" font-size="10">Ed</tspan>')
     for Y in (167-hojd, 167):
@@ -100,11 +100,27 @@ def undre(v):
         bild.linje(X, 204, X, 217)
     bild.pil(x-w/2, 214, x+w/2, 214, dubbel=True)
     bild.text(x, 232, f"a₀ = {_mm(a)} mm")
-    bild.text(275, 217, "Princip, θ ej angiven" if tom else f"θ = {_mm(grad)}°", _KANT, 13)
+    if resultat is None:
+        bild.text(275, 217, "Princip, θ ej angiven" if tom else f"θ = {_mm(grad)}°", _KANT, 13)
+    else:
+        # Projektion av nodrektangeln på ett snitt vinkelrätt mot diagonalen.
+        halva = (w * -dy + hojd * dx) / 2
+        mitt = x+dx*langd*.53, y+dy*langd*.53
+        for tecken in (-1, 1):
+            px = mitt[0] - tecken * halva * dy
+            py = mitt[1] + tecken * halva * dx
+            bild.linje(x+tecken*w/2, y+tecken*hojd/2, px, py, _GRON, streck=True)
+            bild.pil(*mitt, px, py)
+        bild.text(px+5, py, "a₂", ankare="start")
+        bild.text(268, 198, f"a₂ = {_mm(round(resultat['a_2'], 2))} mm", storlek=12)
+        for i, rad in ((1, 214), (2, 230)):
+            spänning = resultat[f"sigma_{i}"]
+            bild.text(268, rad, f'σ<tspan baseline-shift="sub" font-size="9">Ed,{i}</tspan>'
+                      f' = {_mm(round(spänning, 2))} MPa', _KANT, 12)
     return bild.svg()
 
 
-def ovre(v):
+def ovre(v, *, resultat=None):
     """Snitt längs den övre strävan och tvärsnitt genom nodens tryckzon."""
     vagg = v["typ"] == "vagg"
     t, bx = _tal(v, "t"), _tal(v, "b_x")
@@ -130,6 +146,11 @@ def ovre(v):
     bild.punkt(75, y, 4, _ROD)
     bild.text(158, 60, 'C<tspan baseline-shift="sub" font-size="10">h</tspan>', _ROD)
     bild.ruta(265-w/2, 73, w, h, "#ffdfd2", _ROD)
+    if resultat is not None:
+        bild.text(265, y+4, 'A<tspan baseline-shift="sub" font-size="9">h</tspan>', _ROD, 12)
+        bild.text(96, 185, f"A₀ = {_mm(round(resultat['A_0']))} mm²", _ROD, 12)
+        bild.text(266, 185, 'A<tspan baseline-shift="sub" font-size="9">h</tspan>'
+                  f" = {_mm(round(resultat['A_h']))} mm²", _ROD, 12)
     bild.pil(265-w/2, 66, 265+w/2, 66, dubbel=True)
     bild.text(265, 30, "Fundamentbredd" if vagg else "Pelarbredd", _KANT, 13)
     bild.text(265, 55, f'b<tspan baseline-shift="sub" font-size="10">y</tspan> = {_mm(b)} mm', storlek=13)
@@ -173,7 +194,7 @@ def plan(v):
     return bild.svg()
 
 
-def snitt(v):
+def snitt(v, *, resultat=None):
     n, m, s, phi = _stanger(v)
     b = n*s if v["bredd"] == "auto" else _tal(v, "b_sprick")
     h, c, d = (_tal(v, k) for k in ("h", "c", "d"))
@@ -192,10 +213,20 @@ def snitt(v):
     tyngdpunkt = ytterst - (m-1)*steg/2
     bild = _Skiss(210, "Rektangulärt böjsnitt med armering, täckskikt och effektiv höjd")
     bild.ruta(x, y, w, hojd)
-    bild.ruta(x+0.5, y+0.5, max(0,w-1), hojd*0.16, "#ffdfd2", "none")
-    if w >= 81 and hojd >= 105:
-        bild.text(176, y+hojd*0.08+4, "Tryckzon", _ROD, 12)
-    bild.linje(x-5, y+hojd*0.16, hoger+5, y+hojd*0.16, _KANT, streck=True)
+    tryck = hojd*0.16 if resultat is None else hojd*resultat["x"]/h
+    bild.ruta(x+0.5, y+0.5, w-1, tryck, "#ffdfd2", "none")
+    if tryck > 14:
+        bild.text(176, y+tryck/2+4, "Tryckzon", _ROD, 12)
+    bild.linje(x-5, y+tryck, hoger+5, y+tryck, _KANT, streck=True)
+    if resultat is not None:
+        drag = hojd*resultat["h_c_eff"]/h
+        bild.ruta(x+.5, botten-drag, w-1, drag, "#c8eee4", "none")
+        bild.linje(x-5, botten-drag, hoger+5, botten-drag, _GRON, streck=True)
+        bild.text(176, botten-drag-9, 'A<tspan baseline-shift="sub" font-size="9">c,eff</tspan>')
+        ytterst = botten-hojd*(c+phi/2)/h
+        steg = hojd*(v["s_v"]+phi)/h
+        tyngdpunkt = y+hojd*d/h
+        radie = min(radie, steg*.4)
     for j in range(m):
         for i in range(n):
             bild.punkt(176+(i-(n-1)/2)*s*skala, ytterst-j*steg, radie)
@@ -203,8 +234,17 @@ def snitt(v):
     bild.text(176, y-15, f"b = {_mm(b)} mm", storlek=13)
     for Y in (y, botten):
         bild.linje(x-19, Y, x, Y)
-    bild.pil(x-15, y, x-15, botten, dubbel=True)
-    bild.text(x-27, 105, "h")
+    if resultat is None:
+        bild.pil(x-15, y, x-15, botten, dubbel=True)
+        bild.text(x-27, 105, "h")
+    else:
+        for Y in (y+tryck, botten-drag):
+            bild.linje(x-19, Y, x, Y)
+        bild.pil(x-15, y, x-15, y+tryck, dubbel=True)
+        bild.text(x-26, y+tryck/2+4, "x")
+        bild.pil(x-15, botten-drag, x-15, botten, dubbel=True)
+        bild.text(x-36, botten-drag/2+4, 'h<tspan baseline-shift="sub" font-size="9">c,eff</tspan>')
+        tack = hojd*c/h
     for Y in (y, tyngdpunkt):
         bild.linje(hoger, Y, hoger+21, Y)
     bild.pil(hoger+16, y, hoger+16, tyngdpunkt, dubbel=True)
@@ -214,5 +254,62 @@ def snitt(v):
     bild.pil(hoger+46, botten-tack-15, hoger+46, botten-tack)
     bild.pil(hoger+46, botten+15, hoger+46, botten)
     bild.text(hoger+57, botten-tack/2+4, "c")
-    bild.text(176, 202, f"d = {_mm(d)} mm · Ej skalenlig", _KANT, 12)
+    if resultat is None:
+        bild.text(176, 202, f"d = {_mm(d)} mm · Ej skalenlig", _KANT, 12)
+    else:
+        bild.text(176, 202, f"x = {_mm(round(resultat['x'], 2))} mm · "
+                  f"Effektiv area {_mm(round(resultat['A_c_eff']))} mm²", _KANT, 12)
     return bild.svg()
+
+
+def _fackverk(modell):
+    bild = _Skiss(210, "Fackverk i längdsnitt och undre nod vid påltopp")
+    v = modell["values"]
+    grad = modell["angle"]
+    a = math.radians(max(32, min(70, grad)))
+    dx, dy = math.cos(a), math.sin(a)
+    skala = min(74/dx, 92/dy)
+    x, y = 116-skala*dx, 52+skala*dy
+    bild.ruta(20, 33, 224, y-11)
+    bild.ruta(105, 8, 54, 25, "#dce5eb")
+    for X, topp in ((x, 116), (264-x, 148)):
+        bild.ruta(X-15, y+7, 30, 37, "#dce5eb")
+        bild.linje(X, y, topp, 52, _ROD, 3)
+        bild.punkt(topp, 52, 4, _ROD)
+    bild.linje(116, 52, 148, 52, _ROD, 3)
+    bild.linje(x, y, 264-x, y, _BLA, 3)
+    for X in (x, 264-x):
+        bild.punkt(X, y)
+    bild.delar.append(f'<path d="M{x+23} {y} A23 23 0 0 0 {x+23*dx} {y-23*dy}" '
+                      f'stroke="{_GRON}" stroke-width="1.5" fill="none"/>')
+    bild.text(x+34, y-5, "α")
+    bild.linje(148, 52, 273, 52, _KANT, streck=True)
+    bild.linje(264-x, y, 273, y, _KANT, streck=True)
+    bild.linje(244, 33, 273, 33)
+    bild.pil(255, 33, 255, y, dubbel=True)
+    bild.text(240, (33+y)/2, "d", ankare="end")
+    bild.pil(272, 33, 272, 52, dubbel=True)
+    bild.text(282, 46, 'a<tspan baseline-shift="sub" font-size="9">c</tspan>')
+    bild.pil(272, 52, 272, y, dubbel=True)
+    bild.text(283, (52+y)/2, "z")
+    bild.ruta(300, 103, 50, 39, "#cde6ff")
+    bild.ruta(300, 142, 50, 25, "#dce5eb")
+    bild.punkt(325, 122.5)
+    bild.pil(307, 122.5, 307, 142, dubbel=True)
+    bild.text(321, 137, 'a<tspan baseline-shift="sub" font-size="9">t</tspan>', storlek=12)
+    bild.text(325, 97, "Nod", _KANT, 12)
+    bild.text(325, 158, "Påle" if not modell["steel"] else "Platta", _KANT, 11)
+    bild.text(180, 203, f"α = {_mm(round(grad, 2))}° · z = {_mm(round(modell['z'], 2))} mm"
+              f" · u = {_mm(v['u'])} mm", _KANT, 12)
+    return bild.svg()
+
+
+def rapportfigurer(modell, resultat):
+    v = modell["check"]
+    return {
+        "Fackverksgeometri": _fackverk(modell),
+        "Undre nod (CCT)": undre(v, resultat=resultat),
+        "Övre nod (CCC)": ovre(v, resultat=resultat),
+        "Sprickbredd (SLS)": snitt(dict(v, d=modell["d"], b_sprick=modell["strip"],
+                                        bredd="manuell"), resultat=resultat),
+    }

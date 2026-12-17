@@ -8,6 +8,7 @@ from pathlib import Path
 import anywidget
 import traitlets
 
+from ..betong.palfundament._skisser import rapportfigurer
 from ..betong.palfundament.projektering import GRUPPER, STANDARD, foresla_antal, projektera_tvapal
 from ._project_storage import ProjectStorage, _storage_settings
 
@@ -40,7 +41,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     Exportera med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
     """
 
-    _esm = "\n".join(_asset(f) for f in ("vendor.js", "scene.js", "projects.js", "widget.js"))
+    _esm = "\n".join(_asset(f) for f in (
+        "vendor.js", "scene.js", "projects.js", "report.js", "widget.js"))
     _css = _asset("widget.css")
     schema = traitlets.Dict().tag(sync=True)
     inputs = traitlets.Dict().tag(sync=True)
@@ -79,6 +81,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
                 numbers = {p["namn"]: p["value"] for key in ("indata", "delresultat", "slutresultat")
                            for p in details[key]["items"] if isinstance(p["value"], (int, float))}
                 self.result = dict(details["modell"], numbers=numbers,
+                                   figures=rapportfigurer(details["modell"], numbers),
                                    checks=details["slutresultat"]["table"]["rows"])
         # Dolda fält eller två lika felmeddelanden kan ge oförändrat resultat.
         self.response += 1

@@ -1,0 +1,188 @@
+// Use the same MathML template for the symbolic and numerical expressions.
+function mathNode(tag,...children){
+  const node=document.createElementNS('http://www.w3.org/1998/Math/MathML',tag);
+  node.append(...children);
+  return node;
+}
+
+function mathExpression(expr,values={}){
+  if(Array.isArray(expr)) return mathNode('mrow',...expr.map(x=>mathExpression(x,values)));
+  if(typeof expr==='object') return mathNode(expr.tag,...expr.args.map(x=>mathExpression(x,values)));
+  const row=document.createDocumentFragment();
+  for(const token of expr.match(/[\p{L}]+(?:_[\p{L}\d,]+)?′?|\d+(?:[ \u00a0]\d{3})*(?:,\d+)?|\S/gu)){
+    if(Object.hasOwn(values,token)&&typeof values[token]==='number'){
+      const x=values[token];
+      row.append(mathNode('mn',num(x,Math.abs(x)<.1?9:4)+(['α','α_target'].includes(token)?'°':'')));
+    }else if(/^\d/.test(token)){
+      row.append(mathNode('mn',token));
+    }else if(token.includes('_')){
+      const [base,index]=token.split('_');
+      row.append(mathNode('msub',mathNode('mi',base),mathNode('mi',index)));
+    }else if(/^\p{L}/u.test(token)){
+      row.append(mathNode('mi',token));
+    }else row.append(mathNode('mo',token));
+  }
+  return row;
+}
+
+function resultNumber(value,unit,id){
+  const fixed={'MPa':2,'kN':1,'mm²':0,'°':2,'%':3};
+  const digits=id==='w_k'?3:fixed[unit];
+  if(digits==null) return num(value,Math.abs(value)<.1?9:2);
+  return value.toLocaleString('sv-SE',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+}
+
+function calculationRows(state){
+  const {values:v,spacing:p,numbers:q,check}=state;
+  const rows=[], vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
+    a_0:state.a,B:state.width,L:state.length,h:state.h,d:state.d,z:state.z,b_y:state.by,
+    e_x:v.kant_x,e_y:v.kant_y,'α':state.angle,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,
+    C_Ed:check.C_Ed,T_Ed:check.T_Ed,T_SLS:check.T_SLS,'γ_C':q?.gamma_c,'γ_S':q?.gamma_s,'α_cc':q?.alpha_cc};
+  const frac=(a,b)=>({tag:'mfrac',args:[[a],[b]]});
+  const pow=(a,b)=>({tag:'msup',args:[[a],[b]]});
+  const root=a=>({tag:'msqrt',args:[a]});
+  const stack=(...lines)=>({tag:'mtable',args:lines.map(line=>({
+    tag:'mtr',args:[{tag:'mtd',args:[line]}]
+  }))});
+  let group;
+  function row(id,name,symbol,rhs,value,unit,source,substitution){
+    const formula=rhs?[symbol+' = ',rhs]:symbol;
+    const result=id==='rho_eff'?resultNumber(value*100,'%')+' %':id==='angle'?state.angle_label:resultNumber(value,unit,id)+(unit?' '+unit:'');
+    rows.push({group,id,name,formula,substitution,rhs,result,source,vals});
+    vals[symbol]=value;
+  }
+  group='Pålavstånd';
+  if(state.steel){
+    vals.D_min=p.start;vals.D_max=p.end;
+    row('D','Rörets ytterdiameter','D',null,p.dimension,'mm','Ruukki, tabell 2.13',v.profil);
+    row('cc_min','Rekommenderat minsta c/c','s_min',['300 + 500 · ',frac('D − D_min','D_max − D_min')],p.minimum,'mm',p.source);
+  }else{
+    row('factor','Avståndsfaktor','k_p',null,p.factor,'',p.source,num(v.pallangd)+' m, '+({spets:'spetsburen',friktion:'friktion',kohesion:'kohesion'})[v.verkningssatt]);
+    row('cc_min','Rekommenderat minsta c/c','s_min','k_p · a_0',p.minimum,'mm','Modellval: pålsidan');
+  }
+  row('cc','Projekterat pålavstånd','s_p',null,v.cc,'mm','Indata','c/c '+num(v.cc,4)+' mm');
+  group='Fackverksgeometri';
+  if(v.L==null) row('L','Fundamentlängd','L','s_p + a_0 + 2 · e_x',state.length,'mm','Före felslagning');
+  else row('ex','Kantavstånd till gavel','e_x',frac('L − s_p − a_0','2'),v.kant_x,'mm','Vald längd, före felslagning');
+  if(v.B==null) row('B','Fundamentbredd','B','a_0 + 2 · e_y',state.width,'mm','Kantavstånd i y-led');
+  else row('ey','Kantavstånd till långsida','e_y',frac('B − a_0','2'),v.kant_y,'mm','Vald bredd');
+  row('ac','Djup till övre nod','a_c',frac('t','2'),v.t/2,'mm','Från överkant');
+  row('at','Undre nodens centrum','a_t',frac('u','2'),v.u/2,'mm','Från påltopp');
+  row('bottom','Dragbandets tyngdpunkt','y_s',['c + ',frac('m · ϕ + (m − 1) · s_v','2')],state.bottom,'mm','Från underkant');
+  if(v.h==null){
+    row('h0','Höjd vid målvinkeln','h_0',['(',frac('s_p','2'),' − ',frac('b_x','4'),') · tan(α_target) + y_s + a_c'],state.h0,'mm','Före avrundning');
+    row('h','Fundamenthöjd','h',v.steg?['⌈',frac('h_0','Δh'),'⌉ · Δh']:'h_0',state.h,'mm',v.steg?'Avrundad uppåt':'Utan avrundning');
+  }else row('h','Fundamenthöjd','h',null,state.h,'mm','Indata','Eget mått');
+  row('d','Effektiv höjd','d','h − y_s',state.d,'mm','Till dragbandets tyngdpunkt');
+  row('z','Fackverkshöjd','z','d − a_c',state.z,'mm','Mellan nodnivåerna');
+  row('sf','Pålavstånd efter felslagning','s_f','s_p + 2 · Δx',state.actual_cc,'mm','Symmetriskt utåt');
+  row('angle','Vinkel mellan trycksträva och dragband','α',['arctan(',frac('z',[frac('s_f','2'),' − ',frac('b_x','4')]),')'],state.angle,'°',
+    'N3 och N4. Rekommenderat: '+state.angle_range);
+  group='Fackverkskrafter';
+  row('N',v.typ==='vagg'?'Vägglast (ULS)':'Pelarlast (ULS)','N_Ed','2 · R_Ed',check.N_Ed,'kN','Vertikal jämvikt');
+  row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed','sin(α)'),check.C_Ed,'kN','Belopp per diagonal');
+  row('T','Dragkraft (ULS)','T_Ed',frac('R_Ed','tan(α)'),check.T_Ed,'kN','Dragband N3–N4');
+  row('Ch','Horisontell tryckkraft (ULS)','C_h','T_Ed',check.C_h,'kN','Övre sträva N1–N2');
+  row('Ts','Dragkraft (SLS)','T_SLS',frac('R_SLS','tan(α)'),check.T_SLS,'kN','Dragband N3–N4');
+  group='Armeringsavstånd';
+  row('free','Minsta fria avstånd','a_min','max(ϕ; d_g + 5; 20)',state.free,'mm','EC2 8.2(2)');
+  row('a_h','Fritt i sidled','a_h','s − ϕ',v.s-v.phi,'mm','EC2 8.2(2)');
+  if(v.lager>1) row('a_v','Fritt mellan lager','a_v','s_v',v.s_v,'mm','EC2 8.2(2)');
+  row('c_sida','Täckskikt sidor','TB_sida',frac('B − (n − 1) · s − ϕ','2'),state.side_cover,'mm','Valt TB = '+num(v.c_sida)+' mm');
+  if(!q) return rows;
+  function calc(key,name,symbol,rhs,unit,source,sub){row(key,name,symbol,rhs,q[key],unit,source,sub)}
+  group='Materialegenskaper';
+  calc('f_ck','Cylinderhållfasthet','f_ck',null,'MPa','EC2 tabell 3.1',v.betong);
+  calc('f_ctm','Medeldraghållfasthet','f_ctm',q.f_ck<=50?['0,3 · ',pow('f_ck',frac('2','3'))]:['2,12 · ln(1 + ',frac('f_ck + 8','10'),')'],'MPa','EC2 tabell 3.1');
+  calc('E_cm','Betongens elasticitetsmodul','E_cm',['22 000 · ',pow(['(',frac('f_ck + 8','10'),')'],'0,3')],'MPa','EC2 tabell 3.1');
+  calc('f_cd','Dimensionerande tryckhållfasthet','f_cd',frac('α_cc · f_ck','γ_C'),'MPa','EC2 3.1.6');
+  calc('f_yd','Dimensionerande sträckgräns','f_yd',frac('f_yk','γ_S'),'MPa','EC2 3.2.7');
+  calc('nu_prim','Reduktionsfaktor','ν′',['1 − ',frac('f_ck','250')],'','EC2 (6.57N)');
+  group='Undre nod (CCT)';
+  calc('a_2','Nodmått vinkelrätt mot diagonalen','a_2','a_0 · sin(α) + u · cos(α)','mm','EC2 figur 6.27');
+  calc('A_2','Diagonalens tryckyta','A_2','a_0 · a_2','mm²','Vid pålnoden');
+  calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)',num(state.angle,state.angle<55&&state.angle>=54.995?10:2)+(q.k_0>1?'° ≥ 55°':'° < 55°'));
+  calc('sigma_Rd','Tillåten tryckspänning','σ_Rd,nod','k_0 · k_i · ν′ · f_cd','MPa','EC2 6.5.4(4–5)');
+  calc('sigma_1','Tryck på påltoppen','σ_Ed,1',frac('1 000 · R_Ed',pow('a_0','2')),'MPa','EC2 6.5.4, CCT');
+  calc('sigma_2','Tryck från diagonalen','σ_Ed,2',frac('1 000 · C_Ed','A_2'),'MPa','EC2 6.5.4, CCT');
+  group='Övre nod (CCC)';
+  calc('A_0','Anliggningsarea','A_0','b_x · b_y','mm²',v.typ==='vagg'?'Vägg: bᵧ = B':'Pelare');
+  calc('A_h','Tryckyta mot övre strävan','A_h','b_y · t','mm²','Tvärsnitt vid nod');
+  calc('sigma_Rd_CCC','Tillåten tryckspänning','σ_Rd,CCC','ν′ · f_cd','MPa','EC2 (6.60)');
+  calc('sigma_h','Horisontellt tryck','σ_Ed,h',frac('1 000 · C_h','A_h'),'MPa','EC2 6.5.4, CCC');
+  calc('sigma_0',v.typ==='vagg'?'Tryck under vägg':'Tryck under pelare','σ_Ed,0',frac('1 000 · N_Ed','A_0'),'MPa','EC2 6.5.4, CCC');
+  group='Dragbandsarmering (ULS)';
+  calc('A_phi','Area per stång','A_ϕ',frac(['π · ',pow('ϕ','2')],'4'),'mm²','Cirkulärt tvärsnitt');
+  calc('A_s','Vald armeringsarea','A_s','n · m · A_ϕ','mm²','Alla lager');
+  calc('A_s_req','Erforderlig armeringsarea','A_s,ULS',frac('1 000 · T_Ed','f_yd'),'mm²','EC2 6.5.3');
+  calc('n_ULS','Erforderligt antal stänger','n_ULS',['⌈',frac('A_s,ULS','A_ϕ'),'⌉'],'st','Totalt, avrundat uppåt');
+  row('phi_min','Minsta stångdiameter','ϕ_min',null,8,'mm','EC2 9.8.1(3)','8 mm');
+  group='Sprickbredd (SLS)';
+  calc('b_verksam','Böjsnittets bredd','b','min(n · s; B)','mm','Antagen remsbredd');
+  calc('alpha_e','Modulkvot','α_e',frac('E_s','E_cm'),'','Utan krypning');
+  calc('x','Neutralaxelns djup','x',frac('2 · d',['1 + ',root(['1 + ',frac('2 · b · d','α_e · A_s')])]),'mm','Från tryckkanten');
+  calc('h_c_eff','Effektiv dragzonshöjd','h_c,eff',['min(2,5 · (h − d); ',frac('h − x','3'),'; ',frac('h','2'),')'],'mm','EC2 7.3.2(3)');
+  calc('A_c_eff','Effektiv betongarea','A_c,eff','b · h_c,eff','mm²','EC2 (7.10)');
+  calc('rho_eff','Effektivt armeringsinnehåll','ρ_p,eff',frac('A_s','A_c,eff'),'','EC2 (7.10)');
+  calc('sigma_s','Stålspänning','σ_s',frac('1 000 · T_SLS','A_s'),'MPa','Sprucket snitt');
+  const strain=stack(['σ_s − k_t · f_ctm · (',frac('1','ρ_p,eff'),' + α_e)'],'0,6 · σ_s');
+  calc('delta_eps','Töjningsskillnad','Δε',frac(['max{',strain,'}'],'E_s'),'','EC2 (7.9)');
+  calc('s_grans','Gräns för stångavstånd','s_lim',['5 · (c + ',frac('ϕ','2'),')'],'mm','EC2 7.3.4(3)');
+  if(q.k_3!=null){
+    calc('k_3','Faktor för sprickavstånd','k_3',frac('7 · ϕ','c'),'','EKS 12 avd. D, 22 §');
+    calc('s_r_max','Största sprickavstånd','s_r,max',['k_3 · c + ',frac('k_1 · k_2 · k_4 · ϕ','ρ_p,eff')],'mm','EC2 (7.11)');
+  }else calc('s_r_max','Största sprickavstånd','s_r,max','1,3 · (h − x)','mm','EC2 (7.14)');
+  calc('w_k','Beräknad sprickbredd','w_k','s_r,max · Δε','mm','EC2 (7.8)');
+  return rows;
+}
+
+// Both tabs use the same checks. Keep the unrounded comparison from the model.
+function reportChecks(state){
+  const {values:v,spacing,free,angle_check:limits,numbers:q}=state;
+  const checks=[];
+  function append(ref,key,name,expr,left,right,unit,ok,eta=null,percent=''){
+    const fmt=(x,digits)=>digits==null?resultNumber(x,unit,ref):num(x,digits);
+    let a=fmt(left),b=fmt(right);
+    for(let d=3;!ok&&a===b&&d<=16;d++){
+      a=fmt(left,d);b=fmt(right,d);
+    }
+    const status=ok?'Uppfyller':'Uppfyller inte';
+    const comparison=a+(ok?' ≤ ':' > ')+b+' '+unit;
+    checks.push({ref,key,name,expr,a,b,unit,ok,eta,percent,status,comparison});
+  }
+  if(q){
+    const definitions=[
+      ['sigma_1','P1','σ_Ed,1 ≤ σ_Rd,nod','sigma_Rd','eta_1'],
+      ['sigma_2','M0','σ_Ed,2 ≤ σ_Rd,nod','sigma_Rd','eta_2'],
+      ['sigma_h','M2','σ_Ed,h ≤ σ_Rd,CCC','sigma_Rd_CCC','eta_h'],
+      ['sigma_0','column','σ_Ed,0 ≤ σ_Rd,CCC','sigma_Rd_CCC','eta_0'],
+      ['A_s_req','M3','A_s,ULS ≤ A_s','A_s','eta_ULS'],
+      ['phi_min','M3','ϕ_min ≤ ϕ','phi','eta_phi'],
+      ['w_k','M3','w_k ≤ w_max','w_max','eta_w'],
+    ];
+    state.checks.filter(r=>r[3]!=='°').forEach(([name,,,unit,percent,status],i)=>{
+      const [ref,key,expr,limit,eta]=definitions[i];
+      append(ref,key,name,expr,ref==='phi_min'?8:q[ref],q[limit],unit,status==='Uppfyller',q[eta],percent);
+    });
+  }
+  append('a_h','M3','Fritt i sidled','a_min ≤ a_h',free,v.s-v.phi,'mm',v.s-v.phi>=free);
+  if(v.lager>1) append('a_v','M3','Fritt mellan lager','a_min ≤ a_v',free,v.s_v,'mm',v.s_v>=free);
+  append('c_sida','M3','Täckskikt sidor','TB ≤ TB_sida',v.c_sida,state.side_cover,'mm',state.side_cover>=v.c_sida);
+  append('cc_min','dim:cc','Pålavstånd, råd','s_min ≤ c/c',spacing.minimum,v.cc,'mm',spacing.ok);
+  const {minimum,maximum,ok}=limits;
+  const comparison=state.angle<minimum?state.angle_label+' < '+minimum+'°':state.angle>maximum?
+    state.angle_label+' > '+maximum+'°':minimum+'° ≤ '+state.angle_label+' ≤ '+maximum+'°';
+  checks.push({ref:'angle',key:'dim:angle',name:'Vinkel mellan trycksträva och dragband (N3, N4)',
+    expr:minimum+'° ≤ α ≤ '+maximum+'°',a:state.angle_label.slice(0,-1),b:minimum+'–'+maximum,unit:'°',
+    ok,percent:'',status:ok?'Inom intervallet':'Utanför intervallet',comparison});
+  return checks;
+}
+
+function checkSummary(checks){
+  const worst=checks.reduce((a,b)=>b.eta>a.eta?b:a);
+  const ok=checks.every(c=>c.ok);
+  if(worst.ref==='angle') return 'α = '+worst.a+'° · '+worst.status;
+  if(worst.ref==='cc_min') return worst.b+(ok?' ≥ ':' < ')+worst.a+' mm';
+  const prefix=checks.length>1?'Max ':'';
+  return (worst.percent?prefix+worst.percent+' · ':'')+(ok?'Uppfyller':'Uppfyller inte');
+}
