@@ -355,9 +355,10 @@ function mount(el, initial, model){
     if(section.open){
       const stats=add(content,'div','stats');
       add(stats,'strong','','Beräknade mått');
-      for(const [k,text] of Object.entries({kant_x:'Till gavel',kant_y:'Till långsida',d:'Effektiv höjd',z:'Fackverkshöjd',angle:'Vinkel mellan trycksträva och dragband'})){
+      for(const [k,text] of Object.entries({kant_x:'Till gavel',kant_y:'Till långsida',d:'Effektiv höjd',z:'Fackverkshöjd',
+        slope:'Sträva mot horisontalplan',angle:'Vinkel mellan trycksträva och dragband'})){
         const line=add(stats,'div','',text);
-        notation(add(line,'span'),({kant_x:'e_x',kant_y:'e_y',angle:'α'})[k]||k);
+        notation(add(line,'span'),({kant_x:'e_x',kant_y:'e_y',slope:'θ_13',angle:'α_134'})[k]||k);
         linked(line,'dim:'+k);
         metrics[k]=add(line,'b');
       }
@@ -463,11 +464,12 @@ function mount(el, initial, model){
       keys=members.map((_,i)=>'M'+i);
       note='Positivt värde för drag, negativt för tryck.';
     }else if(tab==='Vinklar'){
-      headers=['Nod','Målvinkel','Mot dragband','Mot horisontalplan','Rekommenderat','Status'];
+      headers=['Nod','Mot horisontalplanet','Mot dragbandet','Målvinkel α','Råd för α','Status'];
       keys=['M0','M1'];
-      rows=['N3','N4'].map(k=>[k,v.h==null?num(v.alpha_target,2)+'°':'–',
-        state.angle_label,state.angle_label,state.angle_range,angleStatus]);
-      note=v.h==null?'Höjd före avrundning: '+num(state.h0)+' mm.':'Vald höjd: '+num(state.h)+' mm.';
+      rows=state.angles.map(pair=>['N'+pair.joint[1],'θ_'+pair.strut+' = '+pair.slopeLabel,
+        'α_'+pair.joint+' = '+pair.angleLabel,v.h==null?num(v.alpha_target,2)+'°':'–',state.angle_range,angleStatus]);
+      note='θ₁₃: lutning för N1–N3. α₁₃₄: vinkeln N1–N3–N4, mätt vid N3. Här ligger sträva och dragband i samma vertikalplan.';
+      note+=v.h==null?' Höjd före avrundning: '+num(state.h0)+' mm.':' Vald höjd: '+num(state.h)+' mm.';
     }else{
       headers=['Kontroll','Villkor','Behov','Gräns / valt','Enhet','Utnyttjande','Status'];
       const controls=reportChecks(state);
@@ -483,6 +485,7 @@ function mount(el, initial, model){
       const row=add(body,'tr',['Uppfyller inte','Utanför intervallet'].includes(r.at(-1))?'fail':'');
       r.forEach((cell,j)=>{
         const td=add(row,'td');
+        if(tab==='Vinklar'&&(j===1||j===2)){notation(td,cell);return}
         if(j!==1||!r.ref){td.textContent=cell;return}
         const info=report.find(item=>item.id===r.ref);
         const btn=button(td,cell,()=>openCalculation(r.ref));
@@ -517,9 +520,13 @@ function mount(el, initial, model){
     message.textContent=next.warning||'';host.style.visibility='';
     if(next.warning&&model) save.disabled=jsonExport.disabled=exporter.disabled=true;
     const {spacing,values:v,angle_check:limits}=next;
-    const rounded=Number(next.angle.toFixed(2));
-    const precision=!limits.ok&&[limits.minimum,limits.maximum].includes(rounded)?10:2;
-    state={...next,angle_range:limits.minimum+'–'+limits.maximum+'°',angle_label:num(next.angle,precision)+'°'};
+    const formatAngle=x=>{
+      const rounded=Number(x.toFixed(2));
+      const precision=x!==rounded&&[limits.minimum,55,limits.maximum].includes(rounded)?10:2;
+      return num(x,precision)+'°';
+    };
+    const angles=next.angles.map(pair=>({...pair,slopeLabel:formatAngle(pair.theta),angleLabel:formatAngle(pair.alpha)}));
+    state={...next,angles,angle_range:limits.minimum+'–'+limits.maximum+'°',angle_label:angles[0].angleLabel};
     angleInfo.textContent=(limits.ok?'Inom':'Utanför')+' rekommenderat intervall '+state.angle_range+'.';
     angleInfo.classList.toggle('bad',!limits.ok);
     report=calculationRows(state);
@@ -535,7 +542,9 @@ function mount(el, initial, model){
     fields.c_sida.classList.toggle('bad',next.side_cover<v.c_sida);
     nodeInfo.textContent='N1: x = '+num(next.nodes.N1[0])+' mm. N2: x = '+num(next.nodes.N2[0])+
       ' mm. Båda ligger '+num(next.values.t/2)+' mm under överkant.';
-    for(const [k,b] of Object.entries(metrics)) b.textContent=k==='angle'?state.angle_label:num(next[k]??v[k])+' mm';
+    for(const [k,b] of Object.entries(metrics)){
+      b.textContent=k==='angle'?state.angle_label:k==='slope'?angles[0].slopeLabel:num(next[k]??v[k])+' mm';
+    }
     metrics.angle.classList.toggle('bad',!limits.ok);
     metrics.angle.classList.toggle('below',v.h==null&&next.angle+1e-8<v.alpha_target);
     fields.s.classList.toggle('bad',next.values.s-next.values.phi<next.free);

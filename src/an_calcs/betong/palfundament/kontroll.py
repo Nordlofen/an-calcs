@@ -52,7 +52,7 @@ _GRUPPER = {
         _falt("u", "Undre nodens höjd", 80, "mm", "u"),
         _falt("theta", "Strävans lutning mot horisontalplanet", "", "°", "θ", "text"),
         _falt("theta_min", "Minsta vinkel mellan sträva och dragband i noden", "", "°",
-              "θ<sub>min</sub>", "text", visible_if=_DRAG),
+              "α<sub>min</sub>", "text", visible_if=_DRAG),
         _falt("R_Ed", "Pålkraft uppåt", 1200, "kN", "R<sub>Ed</sub>"),
         _falt("C_Ed", "Diagonalens tryckkraft, belopp", 1442.22, "kN", "C<sub>Ed</sub>"),
     ],
@@ -242,7 +242,7 @@ def _indata(px):
 
 
 _SYMBOLER = {
-    "a_0": "a_0", "u": "u", "theta": r"\theta", "theta_min": r"\theta_{min}",
+    "a_0": "a_0", "u": "u", "theta": r"\theta", "theta_min": r"\alpha_{\min}",
     "R_Ed": "R_{Ed}", "C_Ed": "C_{Ed}", "t": "t",
     "b_x": "b_x", "b_y": "b_y", "b_fund": "b_{fund}", "C_h": "C_h", "N_Ed": "N_{Ed}",
     "T_Ed": "T_{Ed}", "T_SLS": "T_{SLS}", "phi": r"\phi",
@@ -328,7 +328,7 @@ def _oversikt(slut, v):
         rader.append([name, text, f"{low}–{high}", "°", "", status])
         latex_rader.append([
             r"\text{" + name + "}",
-            r"\theta_{\min} = " + text.replace(",", "{,}") + r"^\circ",
+            r"\alpha_{\min} = " + text.replace(",", "{,}") + r"^\circ",
             rf"\text{{Råd: }}{low}^\circ\!-\!{high}^\circ",
             rf"\text{{{status}}}" if limits["ok"] else rf"\textbf{{{status}}}",
         ])
@@ -606,7 +606,7 @@ def Palfundament_kontroll(px):
     _grupp("Sprickbredd (SLS)", mellan, ekv)
     if "theta_min" in v:
         ok = _nodvinkel(v["theta_min"])["ok"]
-        slut.append(_post("status_vinkel", r"\theta_{\min}", "Inom intervallet" if ok else
+        slut.append(_post("status_vinkel", r"\alpha_{\min}", "Inom intervallet" if ok else
                           "Utanför intervallet", "", "Minsta vinkel mellan sträva och dragband"))
     metod = [
         {"rubrik": "Modell", "text": (

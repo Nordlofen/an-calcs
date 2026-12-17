@@ -89,7 +89,7 @@ def undre(v, *, resultat=None):
     bild.punkt(x, y)
     bild.delar.append(f'<path d="M{x+29} {y} A29 29 0 0 0 {x+29*dx} {y+29*dy}" '
                       f'stroke="{_GRON}" stroke-width="1.7" fill="none"/>')
-    bild.text(x+42, y-7, "θ" if resultat is None else "α")
+    bild.text(x+42, y-7, "θ" if resultat is None else "θ₁₃")
     bild.pil(x, 201, x, 165)
     bild.text(x+22, 191, 'R<tspan baseline-shift="sub" font-size="10">Ed</tspan>')
     for Y in (167-hojd, 167):
@@ -282,7 +282,7 @@ def _fackverk(modell):
         bild.punkt(X, y)
     bild.delar.append(f'<path d="M{x+23} {y} A23 23 0 0 0 {x+23*dx} {y-23*dy}" '
                       f'stroke="{_GRON}" stroke-width="1.5" fill="none"/>')
-    bild.text(x+34, y-5, "α")
+    bild.text(x+39, y-5, "α₁₃₄")
     bild.linje(148, 52, 273, 52, _KANT, streck=True)
     bild.linje(264-x, y, 273, y, _KANT, streck=True)
     bild.linje(244, 33, 273, 33)
@@ -299,7 +299,7 @@ def _fackverk(modell):
     bild.text(321, 137, 'a<tspan baseline-shift="sub" font-size="9">t</tspan>', storlek=12)
     bild.text(325, 97, "Nod", _KANT, 12)
     bild.text(325, 158, "Påle" if not modell["steel"] else "Platta", _KANT, 11)
-    bild.text(180, 203, f"α = {_mm(round(grad, 2))}° · z = {_mm(round(modell['z'], 2))} mm"
+    bild.text(180, 203, f"θ₁₃ = α₁₃₄ = {_mm(round(grad, 2))}° · z = {_mm(round(modell['z'], 2))} mm"
               f" · u = {_mm(v['u'])} mm", _KANT, 12)
     return bild.svg()
 

@@ -12,7 +12,7 @@ function mathExpression(expr,values={}){
   for(const token of expr.match(/[\p{L}]+(?:_[\p{L}\d,]+)?′?|\d+(?:[ \u00a0]\d{3})*(?:,\d+)?|\S/gu)){
     if(Object.hasOwn(values,token)&&typeof values[token]==='number'){
       const x=values[token];
-      row.append(mathNode('mn',num(x,Math.abs(x)<.1?9:4)+(['α','α_target'].includes(token)?'°':'')));
+      row.append(mathNode('mn',num(x,Math.abs(x)<.1?9:4)+(/^[αθ]_(target|\d+)$/.test(token)?'°':'')));
     }else if(/^\d/.test(token)){
       row.append(mathNode('mn',token));
     }else if(token.includes('_')){
@@ -36,7 +36,7 @@ function calculationRows(state){
   const {values:v,spacing:p,numbers:q,check}=state;
   const rows=[], vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
     a_0:state.a,B:state.width,L:state.length,h:state.h,d:state.d,z:state.z,b_y:state.by,
-    e_x:v.kant_x,e_y:v.kant_y,'α':state.angle,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,
+    e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,
     C_Ed:check.C_Ed,T_Ed:check.T_Ed,T_SLS:check.T_SLS,'γ_C':q?.gamma_c,'γ_S':q?.gamma_s,'α_cc':q?.alpha_cc};
   const frac=(a,b)=>({tag:'mfrac',args:[[a],[b]]});
   const pow=(a,b)=>({tag:'msup',args:[[a],[b]]});
@@ -76,14 +76,20 @@ function calculationRows(state){
   row('d','Effektiv höjd','d','h − y_s',state.d,'mm','Till dragbandets tyngdpunkt');
   row('z','Fackverkshöjd','z','d − a_c',state.z,'mm','Mellan nodnivåerna');
   row('sf','Pålavstånd efter felslagning','s_f','s_p + 2 · Δx',state.actual_cc,'mm','Symmetriskt utåt');
-  row('angle','Vinkel mellan trycksträva och dragband','α',['arctan(',frac('z',[frac('s_f','2'),' − ',frac('b_x','4')]),')'],state.angle,'°',
-    'N3 och N4. Rekommenderat: '+state.angle_range);
+  const [left,right]=state.angles;
+  row('slope','Trycksträvans lutning mot horisontalplanet','θ_13',
+    ['arctan(',frac('z',[frac('s_f','2'),' − ',frac('b_x','4')]),')'],left.theta,'°','Sträva N1–N3');
+  row('slope24','Lutning mot horisontalplanet','θ_24','θ_13',right.theta,'°','Sträva N2–N4, symmetri');
+  row('angle','Vinkel mellan trycksträva och dragband','α_134','θ_13',left.alpha,'°',
+    'N3. Rekommenderat: '+state.angle_range);
+  row('angle243','Vinkel mellan trycksträva och dragband','α_243','θ_24',right.alpha,'°',
+    'N4. Rekommenderat: '+state.angle_range);
   group='Fackverkskrafter';
   row('N',v.typ==='vagg'?'Vägglast (ULS)':'Pelarlast (ULS)','N_Ed','2 · R_Ed',check.N_Ed,'kN','Vertikal jämvikt');
-  row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed','sin(α)'),check.C_Ed,'kN','Belopp per diagonal');
-  row('T','Dragkraft (ULS)','T_Ed',frac('R_Ed','tan(α)'),check.T_Ed,'kN','Dragband N3–N4');
+  row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed','sin(θ_13)'),check.C_Ed,'kN','Belopp per diagonal');
+  row('T','Dragkraft (ULS)','T_Ed',frac('R_Ed','tan(θ_13)'),check.T_Ed,'kN','Dragband N3–N4');
   row('Ch','Horisontell tryckkraft (ULS)','C_h','T_Ed',check.C_h,'kN','Övre sträva N1–N2');
-  row('Ts','Dragkraft (SLS)','T_SLS',frac('R_SLS','tan(α)'),check.T_SLS,'kN','Dragband N3–N4');
+  row('Ts','Dragkraft (SLS)','T_SLS',frac('R_SLS','tan(θ_13)'),check.T_SLS,'kN','Dragband N3–N4');
   group='Armeringsavstånd';
   row('free','Minsta fria avstånd','a_min','max(ϕ; d_g + 5; 20)',state.free,'mm','EC2 8.2(2)');
   row('a_h','Fritt i sidled','a_h','s − ϕ',v.s-v.phi,'mm','EC2 8.2(2)');
@@ -99,9 +105,10 @@ function calculationRows(state){
   calc('f_yd','Dimensionerande sträckgräns','f_yd',frac('f_yk','γ_S'),'MPa','EC2 3.2.7');
   calc('nu_prim','Reduktionsfaktor','ν′',['1 − ',frac('f_ck','250')],'','EC2 (6.57N)');
   group='Undre nod (CCT)';
-  calc('a_2','Nodmått vinkelrätt mot diagonalen','a_2','a_0 · sin(α) + u · cos(α)','mm','EC2 figur 6.27');
+  calc('a_2','Nodmått vinkelrätt mot diagonalen','a_2','a_0 · sin(θ_13) + u · cos(θ_13)','mm','EC2 figur 6.27');
   calc('A_2','Diagonalens tryckyta','A_2','a_0 · a_2','mm²','Vid pålnoden');
-  calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)',num(state.angle,state.angle<55&&state.angle>=54.995?10:2)+(q.k_0>1?'° ≥ 55°':'° < 55°'));
+  calc('theta_min','Minsta vinkel mot dragband','α_min','min(α_134; α_243)','°','N3 och N4');
+  calc('k_0','Vinkelfaktor','k_0',null,'','EC2 6.5.4(5)','αₘᵢₙ = '+num(q.theta_min,q.theta_min<55&&q.theta_min>=54.995?10:2)+(q.k_0>1?'° ≥ 55°':'° < 55°'));
   calc('sigma_Rd','Tillåten tryckspänning','σ_Rd,nod','k_0 · k_i · ν′ · f_cd','MPa','EC2 6.5.4(4–5)');
   calc('sigma_1','Tryck på påltoppen','σ_Ed,1',frac('1 000 · R_Ed',pow('a_0','2')),'MPa','EC2 6.5.4, CCT');
   calc('sigma_2','Tryck från diagonalen','σ_Ed,2',frac('1 000 · C_Ed','A_2'),'MPa','EC2 6.5.4, CCT');
@@ -173,7 +180,7 @@ function reportChecks(state){
   const comparison=state.angle<minimum?state.angle_label+' < '+minimum+'°':state.angle>maximum?
     state.angle_label+' > '+maximum+'°':minimum+'° ≤ '+state.angle_label+' ≤ '+maximum+'°';
   checks.push({ref:'angle',key:'dim:angle',name:'Vinkel mellan trycksträva och dragband (N3, N4)',
-    expr:minimum+'° ≤ α ≤ '+maximum+'°',a:state.angle_label.slice(0,-1),b:minimum+'–'+maximum,unit:'°',
+    expr:minimum+'° ≤ α_134 = α_243 ≤ '+maximum+'°',a:state.angle_label.slice(0,-1),b:minimum+'–'+maximum,unit:'°',
     ok,percent:'',status:ok?'Inom intervallet':'Utanför intervallet',comparison});
   return checks;
 }
@@ -181,7 +188,7 @@ function reportChecks(state){
 function checkSummary(checks){
   const worst=checks.reduce((a,b)=>b.eta>a.eta?b:a);
   const ok=checks.every(c=>c.ok);
-  if(worst.ref==='angle') return 'α = '+worst.a+'° · '+worst.status;
+  if(worst.ref==='angle') return 'α₁₃₄ = α₂₄₃ = '+worst.a+'° · '+worst.status;
   if(worst.ref==='cc_min') return worst.b+(ok?' ≥ ':' < ')+worst.a+' mm';
   const prefix=checks.length>1?'Max ':'';
   return (worst.percent?prefix+worst.percent+' · ':'')+(ok?'Uppfyller':'Uppfyller inte');

@@ -26,6 +26,10 @@ class TestProjektering(unittest.TestCase):
             self.assertAlmostEqual(member["uls"], 800*factor)
             self.assertAlmostEqual(member["sls"], 450*factor)
         self.assertEqual(model["check"]["N_Ed"], 1600)
+        self.assertEqual(model["angles"], [
+            dict(strut="13", joint="134", theta=45, alpha=45),
+            dict(strut="24", joint="243", theta=45, alpha=45),
+        ])
         self.assertAlmostEqual(model["check"]["T_SLS"], 450)
 
     def test_faktisk_nodvinkel(self):
@@ -196,6 +200,8 @@ class TestProjektering(unittest.TestCase):
             self.addCleanup(fund.close)
             fund.exportera_html(path)
             page.goto(path.as_uri())
+            page.get_by_role("button", name="Vinklar", exact=True).click()
+            self.assertEqual(page.locator(".output tbody sub").all_text_contents(), ["13", "134", "24", "243"])
             page.get_by_role("button", name="Kontroller", exact=True).click()
             page.locator(".output tr.fail").filter(has_text="Sprickbredd").click()
             self.assertEqual(page.locator("tr.mark").get_attribute("data-id"), "w_k")
@@ -210,6 +216,8 @@ class TestProjektering(unittest.TestCase):
                 self.assertEqual(page.locator(".diagram img").count(), 4)
                 page.wait_for_function("Array.from(document.querySelectorAll('.diagram img')).every(i=>i.naturalWidth)")
                 self.assertEqual(page.locator("[data-id=x] msqrt").count(), 2)
+                self.assertIn("θ13", page.locator("[data-id=a_2] math").first.text_content())
+                self.assertIn("α134;α243", page.locator("[data-id=theta_min] math").first.text_content())
                 self.assertEqual(page.locator("[data-id=a_v]").count(), int(bool(opts)))
                 self.assertEqual(page.locator(".equations td:nth-child(3) mi").evaluate_all(
                     "ns=>ns.map(n=>n.textContent).filter(t=>!['π','max','min','ln','sin','cos','tan','arctan'].includes(t))"), [])

@@ -170,6 +170,7 @@ class TestKontroll(unittest.TestCase):
     def test_vinkelrad_avser_dragband_inte_horisontalplan(self):
         for angle, ok in [(44.999, False), (45, True), (70, True), (70.001, False)]:
             tab = Palfundament_kontroll(dict(FALL, theta=50, theta_min=angle))["slutresultat"]["table"]
+            self.assertTrue(tab["latex_rows"][-1][1].startswith(r"\alpha_{\min}"))
             self.assertEqual(tab["rows"][-1][-1], "Inom intervallet" if ok else "Utanför intervallet")
             self.assertEqual(len(tab["rows"])-1 in tab["highlight"], not ok)
         self.assertNotIn("status_vinkel", resultat(nodtyp="CCC"))

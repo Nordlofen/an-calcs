@@ -198,24 +198,38 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     tie = forces["N34"]
     # Den horisontella strävan sluter kraftparet i de övre noderna.
     ratio = v["R_SLS"]/v["R_Ed"]
-    nodes = model["geometri"]["nodes"]
+    geometry = model["geometri"]
+    nodes = geometry["nodes"]
+    # Samma vinkel i det symmetriska tvåpålsfallet. Behåll exakta gränsvärden
+    # när vektorberäkningen bara skiljer sig från atan2 genom flyttalsbrus.
+    def degrees(value):
+        return angle if abs(value-angle) < 1e-10 else value
+
+    angles = [
+        dict(strut=ij, joint=ijk,
+             theta=degrees(geometry["strut_horizontal_angles"]["alpha"+ij]),
+             alpha=degrees(geometry["angles"]["a"+ijk[1:]]))
+        for ij, ijk in (("13", "134"), ("24", "243"))
+    ]
+    alpha_min = min(pair["alpha"] for pair in angles)
     rows = []
     for i, j, force in [(1, 3, forces["N13"]), (2, 4, forces["N24"]),
                          (1, 2, -tie), (3, 4, tie)]:
         start, end = f"N{i}", f"N{j}"
         rows.append(dict(start=start, end=end, length=math.dist(nodes[start], nodes[end]),
-                         uls=force, sls=force*ratio, angle=angle if j-i == 2 else 0))
+                         uls=force, sls=force*ratio, angle=angles[i-1]["theta"] if j-i == 2 else 0))
     check = {k: v[k] for k in ("a_0", "t", "u", "b_x", "typ", "R_Ed", "phi", "n",
                                 "lager", "s", "s_v", "betong", "stal", "d_g", "w_max")}
-    check.update(h=h, c=cover, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=angle,
-                 theta_min=angle, N_Ed=2*v["R_Ed"], C_Ed=-forces["N13"], C_h=tie,
+    check.update(h=h, c=cover, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=angles[0]["theta"],
+                 theta_min=alpha_min, N_Ed=2*v["R_Ed"], C_Ed=-forces["N13"], C_h=tie,
                  T_Ed=tie, T_SLS=tie*ratio)
     if strip < v["n"]*v["s"]:
         check.update(bredd="manuell", b_sprick=strip)
     geometry = dict(
         length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
-        spacing=spacing, angle_check=_nodvinkel(angle), side_cover=side_cover, strip=strip, a=a, steel=steel,
+        spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
+        side_cover=side_cover, strip=strip, a=a, steel=steel,
         members=rows, check=check, free=minsta_fria(v["phi"], v["d_g"]), values=v,
     )
     try:

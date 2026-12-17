@@ -406,26 +406,38 @@ function scene3d(host, highlight) {
         }
       }
     }
-    if(!plan && !side && (layers.Vinklar||selected==='dim:angle') && layers.Fackverk){
+    let angleLabel;
+    if(!plan && !side && (layers.Vinklar||selected==='dim:angle'||selected==='dim:slope') && layers.Fackverk){
       const normal=camera.position.clone().sub(controls.target).normalize();
       if(Math.abs(normal.z)>.28){
-        const radius=Math.min(cc*.22,data.members[0].length*.34);
+        // The two arcs coincide in this vertical plane. Label the selected joint only.
+        const second=['M1','N4','P2'].includes(selected);
+        const pair=data.angles[second?1:0], sign=second?-1:1;
+        const radius=Math.min(cc*.22,data.members[second?1:0].length*.34);
         const point=(i,r)=>{
-          const a=data.angle*Math.PI/180*i/32;
-          return project(nodes.N3.clone().add(V(r*Math.cos(a),r*Math.sin(a),0)));
+          const a=pair.alpha*Math.PI/180*i/32;
+          return project(nodes['N'+pair.joint[1]].clone().add(V(sign*r*Math.cos(a),r*Math.sin(a),0)));
         };
         pen.beginPath();
         for(let i=0;i<=32;i++) pen.lineTo(...point(i,radius));
         const color=data.angle_check.ok?teal:'#ae2614';
         pen.strokeStyle=color;pen.lineWidth=1.6;pen.stroke();
         const [x,y]=point(16,radius);
-        label(x+near*(narrow?23:35),y,'α '+data.angle_label,color);
+        const indexed=(symbol,digits)=>symbol+[...digits].map(d=>'₀₁₂₃₄₅₆₇₈₉'[d]).join('');
+        const slope=indexed('θ',pair.strut), joint=indexed('α',pair.joint);
+        const text=selected==='dim:slope'?slope:narrow||selected==='dim:angle'?joint:slope+' = '+joint;
+        const value=selected==='dim:slope'?pair.slopeLabel:pair.angleLabel;
+        const tx=x+near*sign*(narrow?32:52);
+        const ty=y-(narrow?7:3);
+        label(tx,ty,text+' = '+value,color);
+        angleLabel=[tx,ty];
       }
     }
     if(!side && !plan && layers.Fackverk) for(const [i,m] of data.members.entries()){
       if(selected!=='M'+i && (!layers.Krafter || (narrow && (i===1||i===2)))) continue;
       const [x,y]=project(nodes[m.start].clone().lerp(nodes[m.end],.5));
-      const below=i===3&&!(layers.Mått&&layers.Fundament);
+      const overlaps=angleLabel&&Math.abs(x-angleLabel[0])<100&&Math.abs(y-16-angleLabel[1])<20;
+      const below=i===3&&(overlaps||!(layers.Mått&&layers.Fundament));
       label(x,y+(below?16:i<2?-12:-16),num(m.uls,1)+' kN',i===3?blue:red);
     }
     if(layers.Krafter) externalLoads(plan,side);

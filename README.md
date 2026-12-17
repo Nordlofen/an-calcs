@@ -180,6 +180,13 @@ nodkontrollerna och sprickbredd har egna principskisser (ej skalenliga).
 Formlerna visas med MathML även i HTML-exporten. Värden avrundas bara för
 visning. Under **Kontroller** öppnar ett klick motsvarande beräkningsrad.
 
+**Vinklar:** θ₁₃ anger trycksträvans lutning mot horisontalplanet (N1–N3).
+α₁₃₄ är vinkeln mellan trycksträvan och dragbandet (N1–N3–N4), med
+vinkelspets i den mittersta noden N3. Vid N4 används θ₂₄ och α₂₄₃.
+Vinklarna sammanfaller i detta symmetriska tvåpålsfall. Målvinkel och
+rekommenderat intervall avser α. I `Palfundament_kontroll` är indata
+fortfarande `theta` (θ) och `theta_min` (αₘᵢₙ, minsta vinkel mot dragband).
+
 Under **Pålar** väljs kvadratisk betongpåle eller cirkulärt stålrör.
 Exempel: `fund.uppdatera(paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30)`.
 För stål mäts kantmått från plattan och hela den kvadratiska plattan antas
