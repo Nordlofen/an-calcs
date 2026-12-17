@@ -327,7 +327,11 @@ fund = Palfundament.oppna("PF01.json")
 ```
 
 **Indata → Projektuppgifter** sparar projekt, projektnummer, fundamentbeteckning,
-beräkningsansvarig, revision, datum och separata kommentarer med fallet.
+projektskede, beräkningsansvarig, revision, datum och separata kommentarer med fallet.
+Välj **Programhandling**, **Systemhandling** eller **Bygghandling** för att
+märka A3-bladet och varje A4-sida. **Ej angivet** (förval även för äldre fall)
+utelämnar märkningen. I Python anges exempelvis `projektskede="Bygghandling"`
+i projektuppgifterna eller som argument till `exportera_pdf`.
 `kommentar_projektering` visas bara på A3 och `kommentar_berakning` bara i
 beräkningsrapporten (högst 160 tecken vardera). Äldre `kommentar` fyller båda
 fälten om de inte angetts separat. Tomt datum ger
@@ -346,7 +350,7 @@ körs i notebookens kernel med lokal Chrome, Edge eller Chromium
   bruttovolym betong (L × B × h) och uppskattad armeringsvikt (7 850 kg/m³)
   för bärjärn och valda byglar. Vikten följer modellens centrumlinjer inklusive
   bockar och ritade överlapp, utan tillägg för spill eller extra skarvar. Skriv ut i
-  faktisk storlek. Inte en bygghandling eller bockningsspecifikation.
+  faktisk storlek. Skedesvalet ändrar inte innehållet eller detaljnivån.
 - **Beräkningsunderlag**: stående A4 med länkad kontrollöversikt, modell,
   föreskrivna förskjutningar (med planfigur vid felslagning), laster, jämviktsresidualer, nodkontroller,
   armering och sprickbredd. Översikten länkar till en kontroll av alla vinklar

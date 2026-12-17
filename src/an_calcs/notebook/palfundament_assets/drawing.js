@@ -95,9 +95,9 @@ function projectDrawing(m,meta,iso){
   const divider=Math.min(81,Math.max(38,19+id.getComputedTextLength()));
   line(divider,11,divider,21,light,.35);
   txt(divider+5,18.25,foundationTitle(m),6.25,navy,true,'start',232-divider);
-  txt(301,17.4,'PROJEKTERINGSUNDERLAG',3.3,teal,true,'end');
+  if(meta.projektskede)txt(301,17.4,'PROJEKTERINGSUNDERLAG',3.3,teal,true,'end');
   rect(305,7,108,18,navy,'none');
-  txt(359,17.55,'UNDERLAG  /  EJ BYGGHANDLING',3.5,'white',true,'middle');
+  txt(359,17.55,meta.projektskede?.toUpperCase()||'PROJEKTERINGSUNDERLAG',3.5,'white',true,'middle');
   line(7,25,413,25,navy,.36);
   line(305,25,305,290,navy,.35);
   head(13,34,136,'01','Plan · armering','1:'+plan);

@@ -185,7 +185,7 @@ function calculationReport(m,meta,iso,checks){
     const sheet=document.createElement('section');
     sheet.id='p'+(pages.length+1);
     sheet.className='report';
-    sheet.innerHTML='<header><b>'+esc(meta.titel)+'</b><span>Beräkningsunderlag</span><em>EJ BYGGHANDLING</em></header>'+
+    sheet.innerHTML='<header><b>'+esc(meta.titel)+'</b><span>Beräkningsunderlag</span><em>'+esc(meta.projektskede?.toUpperCase()||'')+'</em></header>'+
       '<div class="body"><h1>'+esc(title)+'</h1><p class="sub">'+esc(sub)+'</p><div class="contents"></div></div>'+
       '<footer><b>'+esc([meta.projektnr,meta.projekt].filter(Boolean).join(' · ')||desc)+'</b><span>'+
       esc([meta.berakningsansvarig&&'Beräkningsansvarig: '+meta.berakningsansvarig,meta.datum,meta.revision&&'Rev. '+meta.revision].filter(Boolean).join(' · '))+

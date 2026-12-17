@@ -960,6 +960,11 @@ class TestProjektering(unittest.TestCase):
             self.assertEqual(page.locator("[data-id=c_base] td").nth(3).text_content(), "137 mm")
             page.set_viewport_size(dict(width=390, height=850))
             page.locator("aside summary").filter(has_text="Projektuppgifter").click()
+            stage = page.get_by_label("Projektskede", exact=True)
+            self.assertEqual(stage.input_value(), "")
+            for name in ("Programhandling", "Systemhandling", "Bygghandling"):
+                stage.select_option(name)
+                self.assertEqual(page.evaluate("info().projektskede"), name)
             page.get_by_label("Revision").fill("C")
             page.get_by_label("Beräkningsansvarig").fill("AN")
             page.get_by_label("Kommentar projekteringsunderlag").fill("Ritning")
@@ -1005,7 +1010,7 @@ class TestProjektering(unittest.TestCase):
     def test_projektuppgifter(self):
         with tempfile.TemporaryDirectory() as td:
             fil = Path(td)/"Hus A.json"
-            info = dict(projekt="Hus A", projektnr="0012", berakningsansvarig="AN",
+            info = dict(projekt="Hus A", projektnr="0012", berakningsansvarig="AN", projektskede="Bygghandling",
                         revision="A", datum="2026-12-17", kommentar_projektering="Etapp </script>",
                         kommentar_berakning="Lastfall B")
             f = Palfundament("PF01", state_file=fil, projektuppgifter=info, a_p=25)
@@ -1013,7 +1018,7 @@ class TestProjektering(unittest.TestCase):
             f.spara()
             g = Palfundament("PF02", state_file=fil)
             self.addCleanup(g.close)
-            self.assertEqual(g.projektuppgifter, dict(info, revision="", datum="",
+            self.assertEqual(g.projektuppgifter, dict(info, revision="", datum="", projektskede="",
                                                      kommentar_projektering="", kommentar_berakning=""))
             g._project_action("open_case", dict(state_file=str(fil), key="PF01"))
             self.assertEqual(g.inputs["a_p"], 25)
@@ -1021,6 +1026,8 @@ class TestProjektering(unittest.TestCase):
             self.assertNotIn("Etapp </script>", g._html())
             with self.assertRaisesRegex(ValueError, "datum"):
                 g.projektuppgifter = {"datum": "2026-02-31"}
+            with self.assertRaisesRegex(ValueError, "projektskede"):
+                g.projektuppgifter = {"projektskede": "Ogiltigt"}
             self.assertEqual(g.projektuppgifter, info)
             g._project_action("import_json", {"document": dict(format="palfundament-1",
                                                                titel="Äldre", inputs={"cc": 1500, "N_SLS": 900})})

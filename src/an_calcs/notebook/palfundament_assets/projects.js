@@ -179,13 +179,21 @@ function projectFields(aside,model,initial,title,add,recordEdit){
   const box=add(section,'div','project-fields');
   const fields={};
   for(const [key,label] of Object.entries({projekt:'Projektnamn',projektnr:'Projektnummer',titel:'Fundamentbeteckning',
-    berakningsansvarig:'Beräkningsansvarig',revision:'Revision',datum:'Datum',
+    projektskede:'Projektskede',berakningsansvarig:'Beräkningsansvarig',revision:'Revision',datum:'Datum',
     kommentar_projektering:'Kommentar projekteringsunderlag',kommentar_berakning:'Kommentar beräkningsunderlag'})){
     const row=add(box,'label','',label);
     const comment=key.startsWith('kommentar_');
-    const input=fields[key]=add(row,comment?'textarea':'input');
-    input.maxLength=comment?160:key==='titel'?title.maxLength:80;
-    input.readOnly=!model;
+    const stage=key==='projektskede';
+    const input=fields[key]=add(row,stage?'select':comment?'textarea':'input');
+    if(stage){
+      input.setAttribute('aria-label',label);
+      input.add(new Option('Ej angivet',''));
+      for(const name of ['Programhandling','Systemhandling','Bygghandling'])input.add(new Option(name,name));
+      input.disabled=!model;
+    }else{
+      input.maxLength=comment?160:key==='titel'?title.maxLength:80;
+      input.readOnly=!model;
+    }
     if(key==='datum')input.type='date';
     input.oninput=e=>{
       if(key==='titel'){
@@ -194,7 +202,7 @@ function projectFields(aside,model,initial,title,add,recordEdit){
         return;
       }
       model.set('projektuppgifter',{...model.get('projektuppgifter'),[key]:input.value});
-      recordEdit(e?input:null);
+      recordEdit(e&&!stage?input:null);
       model.save_changes();
     };
   }

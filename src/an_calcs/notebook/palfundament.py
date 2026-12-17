@@ -24,7 +24,8 @@ def _asset(name):
 
 
 _COMMENTS = ("kommentar_projektering", "kommentar_berakning")
-_PROJECT_FIELDS = ("projekt", "projektnr", "berakningsansvarig", "revision", "datum", *_COMMENTS)
+_STAGES = ("Programhandling", "Systemhandling", "Bygghandling")
+_PROJECT_FIELDS = ("projekt", "projektnr", "projektskede", "berakningsansvarig", "revision", "datum", *_COMMENTS)
 
 
 def _uppgifter(data, *, defaults=None):
@@ -43,6 +44,8 @@ def _uppgifter(data, *, defaults=None):
         if not isinstance(text, str) or len(text) > limit:
             raise ValueError(f"{key}: ange text med högst {limit} tecken.")
         result[key] = text
+    if result["projektskede"] and result["projektskede"] not in _STAGES:
+        raise ValueError("Välj projektskede: " + ", ".join(_STAGES) + ".")
     if result["datum"]:
         try:
             result["datum"] = date.fromisoformat(result["datum"]).isoformat()
@@ -92,6 +95,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     Palfundament("PF01", state_file="Hus A") återställer ett fall. Spara med fund.spara().
     Samma state_file kan användas för Grundplan och Pålfundament. Fallnamn är separata.
     Projektuppgifter per fundament: projektuppgifter={"projekt": "Hus A", "berakningsansvarig": "AN"}.
+    projektskede: "Programhandling", "Systemhandling" eller "Bygghandling". Tomt ger ingen märkning.
     kommentar_projektering och kommentar_berakning sparas separat i projektuppgifter.
     Tomt datum ger exportdagen. Ange nomenklatur=False för A4 utan beteckningsbilaga.
     PDF: fund.exportera_pdf("PF01.pdf", underlag="bada") för A3 och A4 i samma fil.

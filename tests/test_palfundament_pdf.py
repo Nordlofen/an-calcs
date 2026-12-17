@@ -53,8 +53,10 @@ class TestFundamentPdf(unittest.TestCase):
         ]
         for kind, params in cases:
             with self.subTest(params=params), tempfile.TemporaryDirectory() as td:
+                stage = {"projektering": "Programhandling", "berakning": "Systemhandling",
+                         "bada": "Bygghandling"}[kind] if params.get("n_p") == 4 else ""
                 fund = Palfundament(titel="PF <A>", projektuppgifter=dict(
-                    berakningsansvarig="Anna Test", datum="2026-12-17", kommentar_projektering="Hus <B>",
+                    projektskede=stage, berakningsansvarig="Anna Test", datum="2026-12-17", kommentar_projektering="Hus <B>",
                     kommentar_berakning="Lastfall <C>"), **params)
                 self.addCleanup(fund.close)
                 path = Path(td)/"test.pdf"
@@ -67,6 +69,10 @@ class TestFundamentPdf(unittest.TestCase):
                     raise
                 with pymupdf.open(path) as doc:
                     pages = list(doc)
+                    for page in pages:
+                        self.assertNotIn("EJ BYGGHANDLING", page.get_text())
+                        for label in ("PROGRAMHANDLING", "SYSTEMHANDLING", "BYGGHANDLING"):
+                            self.assertEqual(page.get_text().count(label), int(label == stage.upper()))
                     start = int(kind != "berakning")
                     if start:
                         sheet = pages[0]

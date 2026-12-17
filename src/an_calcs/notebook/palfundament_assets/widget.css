@@ -28,11 +28,11 @@
 .apf .pdf-dialog .appendix input{flex:0 0 16px;width:16px;height:16px;accent-color:var(--teal)}
 .apf .project-fields{display:grid;gap:10px;padding:12px 6px;font-size:13px}
 .apf .project-fields label:not(.auto){display:grid;gap:4px}
-.apf .project-fields :is(input:not([type=checkbox]),textarea),.apf .glossary input{
+.apf .project-fields :is(input:not([type=checkbox]),textarea,select),.apf .glossary input{
   font:inherit;width:100%;padding:6px 8px;min-width:0;border:1px solid #b8c6d0;border-radius:4px;background:white;color:inherit
 }
 .apf .project-fields textarea{resize:vertical;min-height:60px}
-.apf .project-fields input:disabled{background:var(--soft)}
+.apf .project-fields :is(input,select):disabled{background:var(--soft)}
 .apf .glossary input{margin-bottom:10px;max-width:380px}
 .apf .glossary .sketch{display:block;width:min(100%,480px);height:auto;margin:0 auto 10px;stroke-width:1}
 .apf .glossary table{table-layout:fixed;margin:5px 0 14px}
