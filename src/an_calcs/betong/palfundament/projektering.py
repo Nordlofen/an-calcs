@@ -17,6 +17,9 @@ GRUPPER = {
     "Grundgeometri": [
         ("cc", "c/c pålar", 1500, "mm"),
         ("alpha_target", "Målvinkel", 58, "°"),
+        ("L", "Längd", None, "mm"),
+        ("B", "Bredd", None, "mm"),
+        ("h", "Fundamenthöjd", None, "mm"),
     ],
     "Pålar": [
         ("paltyp", "Påltyp", "betong", {"betong": "Betong", "stal": "Stål"}),
@@ -55,7 +58,7 @@ GRUPPER = {
         ("s", "c/c stänger", 100, "mm"),
         ("lager", "Antal lager", 1, "st"),
         ("s_v", "Fritt mellan lager", 25, "mm"),
-        ("c_sida", "Krav vid sida", 40, "mm"),
+        ("c_sida", "Täckskikt sidor", 40, "mm"),
         ("c_top", "Täckskikt upptill", 40, "mm"),
     ],
     "Material": [
@@ -66,6 +69,7 @@ GRUPPER = {
     ],
 }
 STANDARD = {k: default for grupp in GRUPPER.values() for k, _, default, _ in grupp}
+MAX_STANGER = 100
 
 
 def _palavstand(v):
@@ -75,8 +79,8 @@ def _palavstand(v):
         factor = (3 if length < 10 else 4 if length <= 25 else 5)
         if v["verkningssatt"] == "kohesion":
             factor += 1
-        # Konservativ tolkning av största tvärsnittsmått, inte en tabellerad diagonal.
-        dimension = math.hypot(v["a_0"], v["a_0"])
+        # Modellval för kvadratisk påle: använd sidan som referensmått.
+        dimension = v["a_0"]
         limit = factor * dimension
         rule = dict(factor=factor, dimension=dimension, source="Hercules 4/2026, 3.3, tabell 3")
     else:
@@ -94,6 +98,11 @@ def _indata(px):
     v = {**STANDARD, **px}
     hidden = ({"profil", "t_p", "a_pl", "t_pl"} if v["paltyp"] == "betong"
               else {"a_0", "pallangd", "verkningssatt"})
+    for key, derived in (("L", ("kant_x",)), ("B", ("kant_y",)), ("h", ("alpha_target", "steg"))):
+        if v[key] is None:
+            hidden.add(key)
+        else:
+            hidden.update(derived)
     for grupp in GRUPPER.values():
         for k, label, default, unit in grupp:
             if k in hidden or (k == "b_y" and v["typ"] == "vagg") or (k == "s_v" and v["lager"] == 1):
@@ -109,7 +118,7 @@ def _indata(px):
             if not x and k not in ("steg", "delta", "R_SLS", "s_v"):
                 raise ValueError(f"{label} måste vara positivt.")
             if k in ("lager", "n"):
-                limit = 10 if k == "lager" else 100
+                limit = 10 if k == "lager" else MAX_STANGER
                 if x != int(x) or x > limit:
                     raise ValueError(f"{label}: ange ett heltal mellan 1 och {limit}.")
                 v[k] = int(x)
@@ -121,6 +130,8 @@ def projektera_tvapal(px, *, forhandsvisa=False):
 
     Pållängd i m. paltyp='stal' använder profilens ytterdiameter och a_pl
     som nodmått. Plattans lastfördelning förutsätts, inte verifierad.
+    Ange valfria L, B, h i mm. None ger automatisk beräkning per mått.
+    Egna planmått ersätter respektive kantmått, egen h ersätter målvinkeln.
     c/c avser projekterade centrum. delta flyttar båda pålar utåt i x-led
     efter höjdvalet, utan att flytta fundamentkant eller övre noder.
     Kontrollens u är ett separat antaget nodmått, inte stånggruppens höjd.
@@ -136,7 +147,16 @@ def projektera_tvapal(px, *, forhandsvisa=False):
             raise ValueError("Ingjutningsdjupet måste rymma plattan och en del av röret.")
     cc, bx, a = v["cc"], v["b_x"], v["a_pl" if steel else "a_0"]
     cover = v["h_ing"]
-    length, width = cc + a + 2*v["kant_x"], a + 2*v["kant_y"]
+    if v["L"] is not None:
+        v["kant_x"] = (v["L"] - cc - a) / 2
+        if v["kant_x"] <= 0:
+            raise ValueError("Längden måste vara större än c/c plus pålens eller plattans sida.")
+    if v["B"] is not None:
+        v["kant_y"] = (v["B"] - a) / 2
+        if v["kant_y"] <= 0:
+            raise ValueError("Bredden måste vara större än pålens eller plattans sida.")
+    length = v["L"] if v["L"] is not None else cc + a + 2*v["kant_x"]
+    width = v["B"] if v["B"] is not None else a + 2*v["kant_y"]
     by = width if v["typ"] == "vagg" else v["b_y"]
     if cc <= a or bx >= 2*cc or bx > length or by > width:
         raise ValueError("Kontrollera pålavstånd, pålsida och anliggningsytans mått.")
@@ -149,21 +169,23 @@ def projektera_tvapal(px, *, forhandsvisa=False):
 
     # Resultanterna av två lika halvor av kontaktytan vid jämnt tryck.
     top = {"N1": [-bx/4, 0, 0], "N2": [bx/4, 0, 0]}
-    ideal = tvapalsfundament_teoretiskt_innan_slagning(
-        dict(top, d=cc, alpha_target=v["alpha_target"]))
-    z0 = -ideal["geometri"]["nodes"]["N3"][2]
     bottom = -_effektiv_hojd(dict(v, h=0, c=cover))
-    h0 = z0 + bottom + v["t"]/2
-    step = v["steg"]
-    if step and not math.isfinite(h0/step):
-        raise ValueError("Ange ett större avrundningssteg.")
-    h = math.ceil(h0/step)*step if step else h0
+    h, h0 = v["h"], None
+    if h is None:
+        ideal = tvapalsfundament_teoretiskt_innan_slagning(
+            dict(top, d=cc, alpha_target=v["alpha_target"]))
+        z0 = -ideal["geometri"]["nodes"]["N3"][2]
+        h0 = z0 + bottom + v["t"]/2
+        step = v["steg"]
+        if step and not math.isfinite(h0/step):
+            raise ValueError("Ange ett större avrundningssteg.")
+        h = math.ceil(h0/step)*step if step else h0
     z = h - bottom - v["t"]/2
     if not h <= 1e6 or v["t"] + max(v["u"]+cover, 2*bottom-cover) >= h:
         raise ValueError("Kontrollera höjden. Nodzoner och armering måste rymmas i fundamentet.")
     actual_cc = cc + 2*v["delta"]
     angle = math.degrees(math.atan2(z, actual_cc/2 - bx/4))
-    if not step and not v["delta"]:
+    if v["h"] is None and not v["steg"] and not v["delta"]:
         angle = v["alpha_target"]
     model = tvapalsfundament_teoretiskt_innan_slagning(
         dict(top, d=actual_cc, alpha_target=angle, Rz=v["R_Ed"]))
@@ -204,3 +226,44 @@ def projektera_tvapal(px, *, forhandsvisa=False):
         return {"modell": dict(geometry, warning=str(exc))}
     details["modell"] = geometry
     return details
+
+
+def foresla_antal(px):
+    """Minsta antal per lager för dragbandet vid given diameter, delning och lagerantal.
+
+    Kontrollerar inte nodkapacitet, minimiarmering eller förankring. Ändrar inte px.
+    """
+    initial = projektera_tvapal(px, forhandsvisa=True)["modell"]
+    v, minimum = initial["values"], initial["free"]
+    if v["s"] - v["phi"] < minimum:
+        raise ValueError(f"Öka c/c till minst {v['phi'] + minimum:g} mm för fritt avstånd i sidled.")
+    if v["lager"] > 1 and v["s_v"] < minimum:
+        raise ValueError(f"Öka fritt avstånd mellan lagren till minst {minimum:g} mm.")
+
+    # Pröva i stigande ordning. Även böjsnittets bredd och därmed w_k kan ändras.
+    last_error = None
+    valid = 0
+    meets_uls = False
+    for n in range(2, MAX_STANGER + 1):
+        trial = projektera_tvapal(dict(v, n=n), forhandsvisa=True)
+        geometry = trial["modell"]
+        if geometry["side_cover"] < v["c_sida"]:
+            break
+        if "warning" in geometry:
+            last_error = geometry["warning"]
+            continue
+        result = {p["namn"]: p["value"] for p in trial["slutresultat"]["items"]}
+        if result["eta_phi"] > 1:
+            raise ValueError("Stångdiametern är mindre än tillåtet för dragbandet.")
+        valid = n
+        if result["A_s_req"] > result["A_s"]:
+            continue
+        meets_uls = True
+        if result["w_k"] <= v["w_max"]:
+            return dict(n=n, total=n*v["lager"], area=result["A_s"], wk=result["w_k"],
+                        side_cover=geometry["side_cover"], eta=result["eta_ULS"])
+    if not valid:
+        raise ValueError(last_error or "Två stänger ryms inte med valt c/c och nominellt sidotäckskikt.")
+    reason = "sprickbredden (SLS)" if meets_uls else "dragkraften (ULS)"
+    raise ValueError(f"Inget förslag klarar {reason}. Prövat upp till {valid} st per lager. "
+                     "Prova mindre c/c, större diameter eller fler lager.")

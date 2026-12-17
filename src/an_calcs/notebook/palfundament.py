@@ -8,7 +8,7 @@ from pathlib import Path
 import anywidget
 import traitlets
 
-from ..betong.palfundament.projektering import GRUPPER, STANDARD, projektera_tvapal
+from ..betong.palfundament.projektering import GRUPPER, STANDARD, foresla_antal, projektera_tvapal
 
 
 _ASSETS = Path(__file__).with_name("palfundament_assets")
@@ -22,6 +22,7 @@ class Palfundament(anywidget.AnyWidget):
     """Projektera ett symmetriskt tvåpålsfundament med en centrerad pelare eller vägg.
 
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
+    Lås t.ex. bredden med fund.uppdatera(B=800), återgå med fund.uppdatera(B=None).
     fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
     Välj paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30 för stålrör.
     Spara med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
@@ -124,3 +125,9 @@ class Palfundament(anywidget.AnyWidget):
     def _message(self, widget, message, buffers):
         if message.get("action") == "html" and self.details is not None:
             self.send({"html": self._html()})
+        elif message.get("action") == "foresla":
+            try:
+                suggestion = foresla_antal(self.inputs)
+            except (ValueError, ArithmeticError) as err:
+                suggestion = {"error": str(err)}
+            self.send({"suggestion": suggestion, "request": message["request"]})

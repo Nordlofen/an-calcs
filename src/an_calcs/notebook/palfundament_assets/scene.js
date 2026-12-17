@@ -1,6 +1,8 @@
 function scene3d(host, highlight) {
   const T = PF, V = (x,y,z) => new T.Vector3(x,y,z);
-  const scene = new T.Scene(), camera = new T.OrthographicCamera(-1,1,1,-1,1,10000000);
+  const scene = new T.Scene(), ortho = new T.OrthographicCamera(-1,1,1,-1,1,10000000);
+  const perspective = new T.PerspectiveCamera();
+  let camera=ortho, usePerspective=false, distance=1;
   const renderer = new T.WebGLRenderer({antialias:true, alpha:true, preserveDrawingBuffer:true});
   const canvas = renderer.domElement, overlay = document.createElement('canvas');
   host.append(canvas,overlay);
@@ -104,11 +106,11 @@ function scene3d(host, highlight) {
     for (const [k,[x,y,z]] of Object.entries(data.nodes)){
       const p=V(x,z+h-v.t/2,-y);
       nodes[k]=p;
-      mesh(new T.SphereGeometry(46*scale,32,20),{color:k==='N1'||k==='N2'?red:blue},
+      mesh(new T.SphereGeometry(28*scale,24,16),{color:k==='N1'||k==='N2'?red:blue},
         p,'Fackverk',k);
     }
     for (const [i,m] of data.members.entries())
-      rod(nodes[m.start],nodes[m.end],23*scale,i===3?blue:red,'M'+i);
+      rod(nodes[m.start],nodes[m.end],11*scale,i===3?blue:red,'M'+i);
     // Schematic bends only. The legs end at the selected top cover.
     for(let i=0;i<v.n;i++) for(let j=0;j<v.lager;j++){
       const depth=(i-(v.n-1)/2)*v.s, y=cover+v.phi/2+j*(v.phi+v.s_v);
@@ -129,17 +131,37 @@ function scene3d(host, highlight) {
       }
     }
   }
+  function setCamera(){
+    const next=view==='3D'&&usePerspective?perspective:ortho;
+    if(next===camera) return;
+    // Keep the orbit target, direction and apparent scale at the target plane.
+    const axis=camera.position.clone().sub(controls.target).normalize();
+    const zoom=camera===ortho?ortho.zoom:distance/controls.getDistance();
+    next.up.copy(camera.up);
+    next.zoom=next===ortho?Math.min(controls.maxZoom,Math.max(controls.minZoom,zoom)):1;
+    const radius=next===ortho?3*distance:Math.max(controls.minDistance,distance/zoom);
+    next.position.copy(controls.target).addScaledVector(axis,radius);
+    camera=controls.object=next;
+    controls.update();
+  }
   function fit(reset=true){
     if(!data||!W||!H) return;
     const {length:L,width:B,h}=data;
     const span=L+B+h, center=V(0,h/2-.01*L,0);
+    const zoom=distance/controls.getDistance();
+    distance=span;
+    controls.maxDistance=4*span;
+    controls.minDistance=.54*Math.hypot(L,h+.36*L,B);
     if(reset){
       controls.target.copy(center);
       camera.up.set(0,view==='Plan'?0:1,view==='Plan'?-1:0);
       const direction={'3D':[.44,.36,1],Plan:[0,1,0],'Snitt X':[0,0,1],'Snitt Y':[1,0,0]}[view];
-      camera.position.copy(V(...direction).normalize().multiplyScalar(3*span).add(center));
+      camera.position.copy(V(...direction).normalize().multiplyScalar(camera===ortho?3*span:distance).add(center));
       camera.zoom=1;
       controls.enableRotate=view==='3D';
+      controls.update();
+    }else if(camera===perspective){
+      camera.position.sub(controls.target).setLength(distance/zoom).add(controls.target);
       controls.update();
     }
     camera.lookAt(controls.target);
@@ -149,10 +171,13 @@ function scene3d(host, highlight) {
       const p=V(x*L/2,y*(h/2+.18*L),z*B/2).applyQuaternion(camera.quaternion.clone().invert());
       dx=Math.max(dx,Math.abs(p.x)); dy=Math.max(dy,Math.abs(p.y));
     }
-    const heightFraction = view==='3D' && W>530 ? .81 : .74;
+    const heightFraction = view==='3D' && W>530 ? .78 : .72;
     const unit=Math.max(2*dx/(W*.79),2*dy/(H*heightFraction));
-    Object.assign(camera,{left:-W*unit/2,right:W*unit/2,top:H*unit/2,bottom:-H*unit/2,far:10*span});
-    camera.updateProjectionMatrix();
+    Object.assign(ortho,{left:-W*unit/2,right:W*unit/2,top:H*unit/2,bottom:-H*unit/2,far:10*span});
+    Object.assign(perspective,{aspect:W/H,fov:360/Math.PI*Math.atan(H*unit/(2*distance)),
+      near:span/1000,far:10*span});
+    ortho.updateProjectionMatrix();
+    perspective.updateProjectionMatrix();
     draw();
   }
   function resize(){
@@ -180,7 +205,7 @@ function scene3d(host, highlight) {
     pen.lineWidth=4;pen.lineJoin='round';pen.strokeStyle='white';pen.strokeText(text,0,0);
     pen.fillStyle=color;pen.fillText(text,0,0);pen.restore();
   }
-  function dim(p,q,offset,text,hot=false){
+  function dim(p,q,offset,text,hot=false,inner=null){
     let a=project(p),b=project(q);
     let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
     if(Math.cos(angle)<-.001){[a,b]=[b,a];angle=Math.atan2(b[1]-a[1],b[0]-a[0]);}
@@ -195,6 +220,13 @@ function scene3d(host, highlight) {
       const dist=(a[0]-center[0])*(-Math.sin(angle))+(a[1]-center[1])*Math.cos(angle);
       offset=(dist<0?-1:1)*(W<530?17:24);
     }
+    if(inner){
+      // Separate c/c and L even when foreshortening puts their baselines together.
+      const gap=([x,y])=>Math.sign(inner.offset)*(
+        (y-inner.a[1])*Math.cos(inner.angle)-(x-inner.a[0])*Math.sin(inner.angle));
+      const minOffset=Math.abs(inner.offset)+(W<530?24:31)-Math.min(gap(a),gap(b));
+      offset=Math.sign(inner.offset)*Math.max(Math.abs(offset),minOffset);
+    }
     pen.save();pen.translate(...a);pen.rotate(angle);
     const s=Math.sign(offset);
     for(const [x,sign] of [[0,1],[len,-1]]){
@@ -204,6 +236,7 @@ function scene3d(host, highlight) {
     line([0,offset],[len,offset],color,hot?2.3:1.2);
     label(len/2,offset+(len<text.length*6+5?10:-9)*s,text,color);
     pen.restore();
+    return {a,angle,offset};
   }
   function annotate(){
     const {length:L,width:B,h,actual_cc:cc,by}=data;
@@ -242,15 +275,16 @@ function scene3d(host, highlight) {
       dim(p,q,-36,name+' '+num(val)+' mm',true);
     }else
     if(layers['Mått'] || selected.startsWith('dim:')){
-      const measure=(key,p,q,offset,text)=>{
+      const measure=(key,p,q,offset,text,inner)=>{
         const hot=selected==='dim:'+key;
-        if(layers['Mått']||hot) dim(p,q,offset,text,hot);
+        if(layers['Mått']||hot) return dim(p,q,offset,text,hot,inner);
       };
       if(!side) {
-        measure('length',V(-L/2,0,edge),V(L/2,0,edge),plan?31:0,'L '+num(L)+' mm');
+        const lengthLine=measure('length',V(-L/2,0,edge),V(L/2,0,edge),plan?31:0,'L '+num(L)+' mm');
         const face=plan?-edge:0;
         const distance=selected==='dim:cc'?v.cc:cc;
-        measure('cc',V(-distance/2,base,face),V(distance/2,base,face),plan?-28:0,'c/c '+num(distance)+' mm');
+        measure('cc',V(-distance/2,base,face),V(distance/2,base,face),plan?-28:0,
+          'c/c '+num(distance)+' mm',plan?null:lengthLine);
       }
       if(!front) measure('width',V(end,0,B/2),V(end,0,-B/2),0,'B '+num(B)+' mm');
       if(!plan) measure('h',V(-end,0,edge),V(-end,h,edge),0,'h '+num(h)+' mm');
@@ -258,7 +292,7 @@ function scene3d(host, highlight) {
     if(layers.Beteckningar){
       for(const [i,sign] of [-1,1].entries()){
         if(side&&i===0) continue;
-        const [x,y]=project(V(sign*cc/2,plan?0:base*.78,0));
+        const [x,y]=project(V(sign*cc/2,plan?0:base*.47,0));
         label(x,y+(plan?19:0),side?'P1/P2':'P'+(i+1),'#132c42');
         if(!layers.Fackverk) continue;
         for(const j of [1,3]){
@@ -334,7 +368,8 @@ function scene3d(host, highlight) {
       data=next;v=data.values;
       geometry();fit(first||camera.position.lengthSq()===0);
     },
-    show(name){view=name;fit()},
+    show(name){view=name;setCamera();fit()},
+    perspective(enabled){usePerspective=enabled;setCamera();draw()},
     layers(flags,alpha){layers=flags;opacity=alpha;draw()},
     highlight(key){if(selected!==key){selected=key;draw()}},
     dispose(){ro.disconnect();clear();grain.dispose();controls.dispose();renderer.dispose()}

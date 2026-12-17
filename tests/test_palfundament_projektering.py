@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "an-print" / "src")]
 
-from an_calcs.betong.palfundament.projektering import projektera_tvapal
+from an_calcs.betong.palfundament.projektering import foresla_antal, projektera_tvapal
 from an_calcs.notebook import Palfundament
 
 
@@ -62,7 +62,7 @@ class TestProjektering(unittest.TestCase):
         for length, k in [(9.9, 3), (10, 4), (25, 4), (25.1, 5)]:
             for mode in ("spets", "friktion", "kohesion"):
                 px = dict(pallangd=length, verkningssatt=mode, a_0=270)
-                limit = (k + (mode == "kohesion")) * math.hypot(270, 270)
+                limit = (k + (mode == "kohesion")) * 270
                 for diff in (-1, 0, 1):
                     m = projektera_tvapal(dict(px, cc=limit+diff, delta=10))["modell"]
                     self.assertAlmostEqual(m["spacing"]["minimum"], limit)
@@ -95,6 +95,54 @@ class TestProjektering(unittest.TestCase):
         f.uppdatera(s=90)
         self.assertEqual(f.result["strip"], 720)
 
+    def test_antal_per_lager(self):
+        # 7 st vid c/c 80 ger 0,20009 mm och får inte avrundas till godkänt.
+        for px, n in [(dict(s=80), 8), (dict(phi=25), 5), (dict(lager=2), 3),
+                      (dict(R_SLS=0), 5), (dict(s=80, n=20, paltyp="stal"), 8)]:
+            with self.subTest(px=px):
+                original = px.copy()
+                proposal = foresla_antal(px)
+                self.assertEqual(px, original)
+                self.assertEqual(proposal["n"], n)
+                self.assertEqual(proposal["total"], n*px.get("lager", 1))
+                self.assertLessEqual(proposal["eta"], 1)
+                self.assertLessEqual(proposal["wk"], .2)
+                self.assertGreaterEqual(proposal["side_cover"], 40)
+        self.assertEqual(foresla_antal(dict(s=80, c_sida=110))["side_cover"], 110)
+
+    def test_vald_bredd(self):
+        auto = projektera_tvapal(dict(a_0=270))["modell"]
+        own = projektera_tvapal(dict(a_0=270, B=800, kant_y=None))["modell"]
+        self.assertEqual((auto["width"], auto["side_cover"]), (770, 25))
+        self.assertEqual((own["width"], own["side_cover"]), (800, 40))
+        self.assertEqual(own["values"]["kant_y"], 265)
+        self.assertEqual(own["strip"], 800)
+        self.assertEqual(own["length"], auto["length"])
+        self.assertEqual(own["h"], auto["h"])
+        with self.assertRaisesRegex(ValueError, "SLS"):
+            foresla_antal(dict(a_0=270, w_max=.21))
+        self.assertEqual(foresla_antal(dict(a_0=270, B=800, w_max=.21))["n"], 8)
+
+    def test_valda_matt(self):
+        px = dict(typ="vagg", L=2200, B=850, h=985, delta=50, steg=None, alpha_target=None)
+        m = projektera_tvapal(px)["modell"]
+        self.assertEqual(m["values"]["kant_x"], 200)
+        self.assertEqual(m["by"], 850)
+        self.assertEqual(m["z"], 800)
+        self.assertIsNone(m["h0"])
+        self.assertAlmostEqual(m["check"]["T_Ed"], 900*675/800)
+        for invalid in [dict(L=1800), dict(L=1900), dict(B=300), dict(h=300), dict(h=math.nan)]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                projektera_tvapal({**px, **invalid})
+
+    def test_antal_begransningar(self):
+        for px, reason in [({}, "SLS"), (dict(s=80, c_sida=110.1), "SLS"),
+                           (dict(c_sida=350), "Två stänger"), (dict(R_Ed=4000), "ULS"),
+                           (dict(s=40), "c/c"), (dict(lager=2, s_v=20), "mellan lagren"),
+                           (dict(phi=6), "diametern")]:
+            with self.subTest(px=px), self.assertRaisesRegex(ValueError, reason):
+                foresla_antal(px)
+
     def test_widget(self):
         with tempfile.TemporaryDirectory() as td:
             f = Palfundament(titel="PF </script>", cc=1300)
@@ -103,13 +151,15 @@ class TestProjektering(unittest.TestCase):
             self.assertIsNone(f.details)
             with self.assertRaises(ValueError):
                 f.exportera_html(Path(td)/"test.html")
-            f.uppdatera(alpha_target=60, lager=2, R_SLS=0)
+            f.uppdatera(alpha_target=60, lager=2, R_SLS=0, B=850)
             self.assertEqual(f.result["check"]["T_SLS"], 0)
             path = Path(td)/"pf.json"
             f.spara(path)
             g = Palfundament.oppna(path)
             self.addCleanup(g.close)
             self.assertEqual(g.details, f.details)
+            self.assertEqual(g.result["width"], 850)
+            self.assertIsNone(g.inputs["h"])
             self.assertEqual(g.titel, f.titel)
             json.dumps(g.details, allow_nan=False)
             g.exportera_html(path.with_suffix(".html"))

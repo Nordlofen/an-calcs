@@ -1,5 +1,5 @@
 // Build: see README. Local bundle for offline notebooks and HTML.
-export { WebGLRenderer, Scene, OrthographicCamera, Vector3, Color, Group,
+export { WebGLRenderer, Scene, OrthographicCamera, PerspectiveCamera, Vector3, Color, Group,
   AmbientLight, DirectionalLight, GridHelper, BoxGeometry, SphereGeometry,
   CylinderGeometry, TorusGeometry, RingGeometry, MOUSE, BackSide, MeshStandardMaterial, MeshBasicMaterial, Mesh, LineSegments,
   EdgesGeometry, LineBasicMaterial, Raycaster, Vector2, CanvasTexture,

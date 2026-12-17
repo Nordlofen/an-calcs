@@ -37,6 +37,10 @@
 .apf .math sub{font-size:.74em;vertical-align:-.25em;line-height:0}
 .apf .fields .math{text-align:right;margin-right:5px;color:#2c5364}
 .apf .field.choice{grid-template-columns:1fr 54%}
+.apf .field.dimension{grid-template-columns:minmax(0,1fr) 54px 20px 38%}
+.apf .auto{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
+.apf .auto input{accent-color:var(--teal);height:14px;width:14px}
+.apf .dimension input[type=number]:disabled{background:var(--soft);border-color:transparent;opacity:1;color:var(--teal);font-weight:600}
 .apf .hint{text-decoration:underline dotted #80939f;text-underline-offset:3px;cursor:help}
 .apf .cell{display:flex;align-items:center;gap:6px;min-width:0}
 .apf .apf-fixed,.apf .stats b{text-align:right;font-weight:600}
@@ -46,6 +50,12 @@
 .apf .cell span{flex:0 0 24px;color:var(--muted);font-size:12px}
 .apf .advice{color:var(--teal);font-size:12px;text-align:right}
 .apf .advice.bad,.apf p.warning{color:#ae2614;font-weight:600}
+.apf .bar-choice{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.apf .bar-choice button{font-weight:600;font-size:13px;border:1px solid var(--teal);color:var(--teal)}
+.apf .preview:not(:empty){margin-top:10px;font-size:13px}
+.apf .preview p{margin:4px 0}
+.apf .preview button{background:var(--teal);color:white;margin-top:6px}
+.apf .preview button:hover{background:#005e58}
 .apf input.good{border-color:var(--teal)}
 .apf input.bad{color:#aa260f;border-color:#bc3a26;background:#fff2ef}
 .apf .stats{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
@@ -54,7 +64,10 @@
 .apf .stats b{font-size:14px;color:var(--teal);font-variant-numeric:tabular-nums}
 .apf .stats .below{color:#ae5200}
 .apf .work{min-width:0;position:sticky;top:0;align-self:start}
-.apf .bar{border-bottom:1px solid var(--line);padding:0 8px;gap:8px}
+.apf .bar{position:relative;border-bottom:1px solid var(--line);padding:0 8px;gap:8px}
+.apf .projection{display:flex;padding:2px;background:var(--soft);border-radius:5px;margin-right:6px}
+.apf .projection button{padding:4px 9px;color:var(--muted);font-size:12px}
+.apf .projection button[aria-pressed=true]{background:white;color:var(--teal);box-shadow:0 1px 3px #142c4026}
 .apf .icon{width:32px;height:32px;padding:0}
 .apf .tabs{gap:2px;overflow:auto;scrollbar-width:thin}
 .apf .tabs button{flex:none;border-radius:0;padding:11px 13px 9px;border-bottom:3px solid transparent;font-weight:500}
@@ -126,4 +139,10 @@
   .apf .legend{font-size:11px;top:9px;left:10px}
   .apf .output{padding:0 6px 9px}
   .apf .output table{font-size:12px}
+}
+@container(max-width:540px){
+  .apf .bar .projection{position:absolute;right:4px;top:calc(100% + 6px);z-index:2;margin:0}
+  .apf .projection button{padding:4px 6px;font-size:11px}
+  .apf .legend{gap:6px;font-size:10px;left:6px;top:15px}
+  .apf .legend span:before{width:12px;height:3px}
 }
