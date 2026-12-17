@@ -1,3 +1,19 @@
+// Nominal steel volume in mm³, measured along the centre line of each C-bar.
+function reinforcementKg(m,bars){
+  function volume({end,height,r}){
+    const bend=barBend(end,height,r);
+    if(bend<=r)return NaN;
+    const length=2*(end-bend)+2*(height-bend)+Math.PI*bend;
+    return Math.PI*r*r*length;
+  }
+  // The drawing omits bars outside the concrete. Never quote a partial total.
+  const count=Object.values(m.bands||{x:m.values}).reduce((n,b)=>n+b.n*b.lager,0);
+  if(bars.length!==count*(m.four?2:1)+(m.cage?.offsets.length||0))return NaN;
+  let total=bars.reduce((sum,bar)=>sum+volume(bar),0);
+  if(m.cage?.levels.length)total+=2*m.cage.levels.length*volume(horizontalTie(m));
+  return total*7850/1e9;
+}
+
 // A3 sheet in paper millimetres. Use the nominal pile layout for setting out.
 function projectDrawing(m,meta,iso){
   const {length:L,width:B,h,values:v,cage,nominal,steel,a,cover}=m;
@@ -244,7 +260,7 @@ function projectDrawing(m,meta,iso){
         if(!cuts.has(key)||Math.abs(X-mid-9)<Math.abs(cuts.get(key)[0]-mid-9))cuts.set(key,[X,Y]);
         continue;
       }
-      const l=x(-end),R=x(end),t=y(bar.y+height),bend=Math.min(6*r,end/2,height)/cut;
+      const l=x(-end),R=x(end),t=y(bar.y+height),bend=barBend(end,height,r)/cut;
       if(bend<=0)continue;
       if(!legs.has(key)){
         // Coincident projected legs: point to the cage base, not to the hidden leg.
@@ -279,15 +295,22 @@ function projectDrawing(m,meta,iso){
     if(behind&&!wall)txt(mid,286,'Pelare i bakgrunden',2.55,gray,false,'middle');
   }
   section(false);section(true);
-  head(310,34,96,'05','Geometri och material','mm');
+  head(310,34,96,'05','Geometri och material','Mått i mm');
   const dims=(...values)=>values.map(t=>num(t,2)).join(' × ');
-  pairs(42,[['Fundament L × B × h',dims(L,B,h)],[wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
+  pairs(41,[['Fundament L × B × h',dims(L,B,h)],[wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
     ['Betong',v.betong],['Armeringsstål',v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)],
-    [steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)]],5.55);
-  head(310,78,96,'06',steel?'Pålar och tryckplåtar':'Pålar','mm');
-  pairs(86,steel?[['Stålrörspålar',v.n_p+' st '+v.profil],['Ytterdiameter × gods','Ø'+dims(m.spacing.dimension,v.t_p)],
+    [steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)]],5.1);
+  const kg=reinforcementKg(m,bars);
+  rect(310,68.5,96,7,'#edf4f6','none');
+  line(359,69.5,359,74.5,light,.2);
+  txt(312,73,'Betong, brutto',2.85,gray);
+  txt(357,73,num(L*B*h/1e9,3)+' m³',3,navy,true,'end',22);
+  txt(361,73,'Armering totalt',2.85,gray);
+  txt(404,73,Number.isFinite(kg)?'≈ '+num(kg,1)+' kg':'Ej beräknad',3,navy,true,'end',21);
+  head(310,81,96,'06',steel?'Pålar och tryckplåtar':'Pålar','mm');
+  pairs(88,steel?[['Stålrörspålar',v.n_p+' st '+v.profil],['Ytterdiameter × gods','Ø'+dims(m.spacing.dimension,v.t_p)],
     ['Tryckplåt per påle',dims(a,a,v.t_pl)],['Ingjutning till ÖK plåt',num(cover,2)]]:
-    [['Betongpålar',v.n_p+' st '+dims(a,a)],['Ingjutning',num(cover,2)],['Pållängd',num(v.pallangd,2)+' m']]);
+    [['Betongpålar',v.n_p+' st '+dims(a,a)],['Ingjutning',num(cover,2)],['Pållängd',num(v.pallangd,2)+' m']],5.6);
   rect(310,109,96,6.6,'#edf4f6','none');
   const coord=t=>(t>0?'+':'')+num(t,3);
   const individual=v.lika_laster==='nej',uls=m.loads.uls.piles;

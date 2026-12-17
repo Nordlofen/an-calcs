@@ -198,6 +198,9 @@ nodsymbolens diameter i snitt och närbild till 30 % av zonhöjden t eller u.
 Detta påverkar inte nodlägen, armeringsmått eller beräkningar.
 Menyn vid **Mått** styr fundament, pålavstånd,
 påltvärsnitt, överbyggnad och måttkedjan för N1 och N2 i plan.
+Webbläsaren minns valen under **Visa** och **Mått**, opacitet, vy och
+3D-projektion vid omstart på samma Jupyter-adress. Valen gäller alla
+fundament och lagras inte i projektfilen. HTML-rapporter har separata visningsval.
 **Krafter** visar brottlasterna (ULS): total pelar- eller vägglast,
 reaktion per påle och stavkrafter. I plan betyder ⊗ nedåt och ⊙ uppåt.
 
@@ -339,7 +342,10 @@ körs i notebookens kernel med lokal Chrome, Edge eller Chromium
 
 - **Projekteringsunderlag**: liggande A3 med måttsatt plan, snitt, 3D,
   material, teoretiska pålkoordinater, principiell armering, pållast i ULS och
-  största beaktade radiella felslagning (inte tolerans). Skriv ut i
+  största beaktade radiella felslagning (inte tolerans). Mängder per fundament:
+  bruttovolym betong (L × B × h) och uppskattad armeringsvikt (7 850 kg/m³)
+  för bärjärn och valda byglar. Vikten följer modellens centrumlinjer inklusive
+  bockar och ritade överlapp, utan tillägg för spill eller extra skarvar. Skriv ut i
   faktisk storlek. Inte en bygghandling eller bockningsspecifikation.
 - **Beräkningsunderlag**: stående A4 med länkad kontrollöversikt, modell,
   föreskrivna förskjutningar (med planfigur vid felslagning), laster, jämviktsresidualer, nodkontroller,

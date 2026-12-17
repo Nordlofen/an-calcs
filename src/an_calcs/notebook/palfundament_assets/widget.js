@@ -76,7 +76,18 @@ function mount(el, initial, model){
   button(bar,'Visa eller dölj indata',()=>root.classList.toggle('collapsed'),PF.PanelLeft,true);
   const views=add(bar,'div','tabs');
   const tools=add(bar,'div','tools');
-  let view='3D', tab='Pålpositioner', scene, state, report=[], focus='';
+  // Keep display preferences out of project inputs, undo history and PDF exports.
+  const viewKey='an-calcs:palfundament:view:v1:'+(model?'notebook':'html');
+  let saved={};
+  try{saved=JSON.parse(localStorage.getItem(viewKey))||{}}catch{} // Storage may be blocked.
+  const viewNames=['3D','Plan','Snitt X','Snitt Y'];
+  let view=viewNames.includes(saved.view)?saved.view:'3D', perspective=saved.perspective===true;
+  let tab='Pålpositioner', scene, state, report=[], focus='';
+  function saveView(){
+    try{
+      localStorage.setItem(viewKey,JSON.stringify({view,perspective,flags,measures,opacity:slider.valueAsNumber}));
+    }catch{} // The widget also works without persistent storage.
+  }
   const expanded=new Set(['Pålavstånd']);
   function openCalculation(id){
     focus=id;
@@ -158,28 +169,31 @@ function mount(el, initial, model){
     }
     focus='';
   }
-  function tabs(parent,choices,action){
+  function tabs(parent,choices,action,active=choices[0]){
     for(const text of choices){
       const btn=button(parent,text,()=>{
         for(const b of parent.children) b.classList.toggle('active',b===btn);
         action(text);
       });
-      if(parent.children.length===1) btn.classList.add('active');
+      if(text===active) btn.classList.add('active');
     }
   }
   const projection=add(tools,'div','projection');
   projection.setAttribute('role','group');
   projection.setAttribute('aria-label','Projektion i 3D');
+  projection.hidden=view!=='3D';
   for(const name of ['Ortogonal','Perspektiv']){
     const option=button(projection,name,()=>{
       for(const b of projection.children) b.setAttribute('aria-pressed',String(b===option));
-      scene?.perspective(name==='Perspektiv');
+      perspective=name==='Perspektiv';
+      scene?.perspective(perspective);
+      saveView();
     });
-    option.setAttribute('aria-pressed',String(name==='Ortogonal'));
+    option.setAttribute('aria-pressed',String((name==='Perspektiv')===perspective));
   }
-  tabs(views,['3D','Plan','Snitt X','Snitt Y'],text=>{
-    view=text;projection.hidden=view!=='3D';scene?.show(view);layers();
-  });
+  tabs(views,viewNames,text=>{
+    view=text;projection.hidden=view!=='3D';scene?.show(view);layers();saveView();
+  },view);
   const ruler=button(tools,'Mät',()=>setMeasuring(measureBar.hidden),PF.Ruler,true);
   ruler.setAttribute('aria-pressed','false');
   ruler.title='Mät mellan två punkter i mm';
@@ -249,7 +263,7 @@ function mount(el, initial, model){
   for(const t of ['Snitt X','Snitt Y','Projektion'])detailView.add(new Option(t,t));
   detailView.onchange=()=>{
     layerBoxes.Yta.checked=flags.Yta=detailView.value==='Projektion';
-    layers();showNode();
+    layers();showNode();saveView();
   };
   button(detailBar,'Stäng',()=>{detail.hidden=true;area.classList.remove('split')});
   const diagram=add(detail,'div','node-diagram');
@@ -257,7 +271,7 @@ function mount(el, initial, model){
   function selectNode(n){
     chosen=n;
     if(n<=state.values.n_p&&flags.Yta){
-      layerBoxes.Yta.checked=flags.Yta=false;layers();
+      layerBoxes.Yta.checked=flags.Yta=false;layers();saveView();
     }
     detail.hidden=false;area.classList.add('split');
     showNode();
@@ -284,6 +298,13 @@ function mount(el, initial, model){
   Object.assign(flags,{Spricktvärsnitt:false,Nodzoner:false,Yta:false,Teoretiska:true});
   const layerBoxes={};
   const measures={Fundament:true,Pålavstånd:true,Påltvärsnitt:true,Överbyggnad:true,Nodavstånd:true};
+  for(const [options,stored] of [[flags,saved.flags],[measures,saved.measures]]){
+    for(const key of Object.keys(options)){
+      if(typeof stored?.[key]==='boolean')options[key]=stored[key];
+    }
+  }
+  if(!Object.values(measures).some(Boolean))flags.Mått=false;
+  toolbar.addEventListener('change',saveView);
   for(const name in flags){
     const wrap=name==='Mått'?add(toolbar,'div','measure-tools'):toolbar;
     const lab=add(wrap,'label'), cb=add(lab,'input');
@@ -338,7 +359,9 @@ function mount(el, initial, model){
   }
   const op=add(toolbar,'label','opacity','Opacitet');
   const slider=add(op,'input'), value=add(op,'span');
-  slider.type='range';slider.value=20;slider.oninput=layers;
+  slider.type='range';
+  slider.value=Number.isInteger(saved.opacity)&&saved.opacity>=0&&saved.opacity<=100?saved.opacity:20;
+  slider.oninput=()=>{layers();saveView()};
   function layers(){
     value.textContent=slider.value+' %';
     for(const n of [...legend.children].slice(0,2))n.hidden=!flags.Fackverk;
@@ -379,6 +402,8 @@ function mount(el, initial, model){
       fields['dx_'+i].value=x;fields['dy_'+i].value=y;
       fields['dx_'+i].oninput();
     }:null);
+    if(view!=='3D')scene.show(view);
+    if(perspective)scene.perspective(true);
     layers();
   }catch(err){
     add(host,'div','message','3D-vyn kräver WebGL 2.');

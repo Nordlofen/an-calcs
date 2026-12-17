@@ -52,6 +52,17 @@ function reinforcementBars(data,nominalOnly=false){
   return bars;
 }
 
+function barBend(end,height,r){
+  return Math.min(6*r,end/2,height);
+}
+
+// Two opposing C-bars per level, including the modelled lap at both ends.
+function horizontalTie(data){
+  const {length:L,width:B,cage,values:v}=data;
+  const half=L/2-cage.edge;
+  return {half,end:B/2-cage.edge,height:half*1.22,r:v.phi_h/2};
+}
+
 function scene3d(host, highlight, pickNode, showDistance, movePile) {
   const T = PF, V = (x,y,z) => new T.Vector3(x,y,z);
   const scene = new T.Scene(), ortho = new T.OrthographicCamera(-1,1,1,-1,1,10000000);
@@ -234,7 +245,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     }
     // C-bygel i lokala koordinater: botten längs x, skänklar i positiv y.
     function cBar(vec,end,height,r,axis,color,layer,side=0){
-      const bend=Math.min(6*r,end/2,height);
+      const bend=barBend(end,height,r);
       if(bend<=r)return;
       rod(vec(-end+bend,0),vec(end-bend,0),r,color,'',layer);
       for(const sign of [-1,1]){
@@ -257,10 +268,10 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     const cage=data.cage;
     if(!cage)return;
     // Två motstående C per nivå. Förskjut en radie åt var sitt håll vid omlottläggningen.
-    const half=L/2-cage.edge, rh=v.phi_h/2;
+    const {half,end,height,r:rh}=horizontalTie(data);
     for(const level of cage.levels)for(const side of [-1,1]){
       const vec=(a,b)=>V(side*(half-b),level+side*rh,a);
-      cBar(vec,B/2-cage.edge,half*1.22,rh,'y','#006252','Sammanhållning',side);
+      cBar(vec,end,height,rh,'y','#006252','Sammanhållning',side);
     }
   }
 

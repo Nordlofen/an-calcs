@@ -74,6 +74,18 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertAlmostEqual(sheet.rect.height, 842, delta=2)
                         self.assertTrue(sheet.get_images())
                         drawing = sheet.get_text()
+                        quantities = " ".join(drawing.split())
+                        self.assertIn("Betong, brutto", quantities)
+                        self.assertIn("Armering totalt", quantities)
+                        if params.get("paltyp") == "stal":
+                            # 12 bärjärn (109,94 kg), 6 stående (13,11 kg) och 2 liggande (5,89 kg).
+                            self.assertIn("1,664 m³ Armering totalt ≈ 128,9 kg", quantities)
+                        elif params.get("a_p"):
+                            self.assertIn("5,29 m³ Armering totalt ≈ 330,1 kg", quantities)
+                        elif params.get("n_k") == 2:
+                            self.assertIn("2,208 m³ Armering totalt ≈ 84,1 kg", quantities)
+                        elif params.get("lager") == 2:
+                            self.assertIn("2,3 m³ Armering totalt ≈ 168,6 kg", quantities)
                         self.assertIn("Dimensioneringsförutsättningar", drawing)
                         self.assertIn("Största beaktade felslagning", drawing)
                         self.assertNotIn("tolerans", drawing.lower())
@@ -144,6 +156,7 @@ class TestFundamentPdf(unittest.TestCase):
                     self.assertGreater(len(links), 5)
                     self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
                     text = " ".join(" ".join(page.get_text().split()) for page in report)
+                    self.assertNotIn("Betong, brutto", text)
                     angles = fund.result["angles"]
                     self.assertEqual(len(angles), 8 if n == 4 and params.get("typ") != "vagg" else n)
                     within = sum(45 <= p["alpha"] <= 70 for p in angles)
