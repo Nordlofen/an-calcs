@@ -311,6 +311,23 @@ class TestProjektering(unittest.TestCase):
                     page.set_viewport_size(dict(width=width, height=960))
                     self.assertTrue(page.locator(".calcs .scroll").evaluate_all(
                         "ns=>ns.every(n=>n.scrollWidth<=n.clientWidth+1)"))
+            four = Palfundament(n_p=4, cc=800, h=500, t=185, R_Ed=1600, R_SLS=630)
+            self.addCleanup(four.close)
+            four.exportera_html(path)
+            page.reload()
+            page.get_by_role("button", name="Beräkningar", exact=True).click()
+            page.locator(".calcs").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
+            for key, angle, length, result in (
+                ("C", "sin(θ15)", "REd·l15", "2 691,6"),
+                ("Tx", "CEd·cos(α156)", "REd·rx", "1 530,4"),
+                ("Ty", "CEd·cos(α158)", "REd·ry", "1 530,4"),
+                ("Tsx", "RSLS·cos(α156)sin(θ15)", "RSLS·rx", "602,6"),
+                ("Tsy", "RSLS·cos(α158)sin(θ15)", "RSLS·ry", "602,6"),
+            ):
+                cells = page.locator(f".equations tr[data-id='{key}'] td")
+                self.assertIn(angle + "=" + length + "z", cells.nth(1).text_content())
+                self.assertEqual(cells.nth(2).locator("mfrac").count(), 1)
+                self.assertEqual(" ".join(cells.nth(3).inner_text().split()), result + " kN")
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
