@@ -66,7 +66,7 @@ function calculationRows(state){
   const rows=[];
   let vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
     a_0:state.a,B:state.width,L:state.length,h:state.h,d:state.d,z:state.z,b_y:state.by,
-    e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,'ϕ_k':v.phi_k,'Δ':v.delta,
+    e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,'ϕ_k':v.phi_k,'Δ':v.delta,
     C_Ed:check.C_Ed,T_Ed:check.T_Ed,T_SLS:check.T_SLS,'γ_C':q?.gamma_c,'γ_S':q?.gamma_s,'α_cc':q?.alpha_cc};
   const frac=(a,b)=>({tag:'mfrac',args:[[a],[b]]});
   const pow=(a,b)=>({tag:'msup',args:[[a],[b]]});
@@ -152,9 +152,11 @@ function calculationRows(state){
   }
   row('cc','Projekterat pålavstånd','s_p',null,v.cc,'mm','Indata','c/c '+num(v.cc,4)+' mm');
   group='Fackverksgeometri';
-  if(v.korg==='ja'){
-    row('c_base','UK bärarmering','c','h_ing + ϕ_k',v.h_ing+v.phi_k,'mm','Korg direkt på påltopp eller platta');
-  }
+  const stackTerms=['h_ing'];
+  if(v.a_p)stackTerms.push('a_p');
+  if(v.korg==='ja')stackTerms.push('ϕ_k');
+  vals.c=state.bands?.[v.underst].c??check.c;
+  if(stackTerms.length>1)row('c_base','UK bärarmering','c',stackTerms.join(' + '),vals.c,'mm','Från underkant');
   if(v.L==null) row('L','Fundamentlängd','L','s_p + a_0 + 2 · e_x',state.length,'mm','Före felslagning');
   else row('ex','Kantavstånd till gavel','e_x',frac('L − s_p − a_0','2'),v.kant_x,'mm','Vald längd, före felslagning');
   if(state.four){
@@ -247,8 +249,7 @@ function calculationRows(state){
       suffix='_'+axis;
       vals={...common,...b,'ϕ':b.phi,m:b.lager,T_Ed:common['T_'+axis],T_SLS:common['T_SLS,'+axis]};
       group='Dragband '+axis.toUpperCase()+' · '+(axis==='x'?'N5–N6, N7–N8':'N6–N7, N8–N5');
-      const stackHeights=[v.h_ing];
-      if(v.korg==='ja')stackHeights.push(v.phi_k);
+      const stackHeights=stackTerms.map(term=>common[term]);
       if(axis!==v.underst)stackHeights.push(state.bands[v.underst].height);
       row('c','Till understa stångens yta','c',null,b.c,'mm','Från underkant',
         stackHeights.map(x=>num(x,3)).join(' + ')+' mm');
@@ -385,7 +386,7 @@ function reportChecks(state){
         if(member.uls_ends)name+=' (P'+(+member[load===uls?'uls_node':'sls_node'][1]-v.n_p)+')';
       }
     }
-    const review=state.transverse&&eta!=null;
+    const review=(state.transverse&&eta!=null)||(ref==='sigma_2'&&state.node_warning);
     checks.push({ref,key,name,expr,a,b,unit,ok:review?null:ok,eta,percent,status:review?'Endast jämförelse':status,comparison});
   }
   if(q&&!state.four){

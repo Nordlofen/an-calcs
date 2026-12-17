@@ -2,14 +2,14 @@
 
 import math
 
-from ._avstand import minsta_fria
+from ._avstand import minsta_fria, uk_bararmering
 from .kontroll import _NODER, _armering, _material, _sprickbredd
 
 
 def stalnivaer(v):
     """Hela undre stånggruppen ligger under den korsande gruppen."""
     bands = {}
-    c = v["h_ing"] + (v["phi_k"] if v["korg"] == "ja" else 0)
+    c = uk_bararmering(v)
     axes = "xy" if v["underst"] == "x" else "yx"
     for axis in ("x" if v["typ"] == "vagg" else axes):
         suffix = "_y" if axis == "y" and v["lika"] == "nej" else ""

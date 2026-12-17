@@ -370,7 +370,7 @@ function mount(el, initial, model){
   const loadFields={N_Ed:'uls',N_SLS:'sls'};
   const autoValue=(s,k)=>loadFields[k]?s?.loads?.[loadFields[k]].total:s?.[dimensions[k]];
   const symbols={N_Ed:'N_Ed',N_SLS:'N_SLS',phi_h:'ϕ_h',n_p:'n_p',y_s:'y_s',cc:'c/c',alpha_target:'α_target',a_0:'a_0',pallangd:'L_p',t_p:'t_p',a_pl:'a_0',
-    t_pl:'t_pl',h_ing:'h_ing',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
+    t_pl:'t_pl',h_ing:'h_ing',a_p:'a_p',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
     R_Ed:'R_Ed',R_SLS:'R_SLS',delta:'Δx',tolerans:'r',phi:'ϕ',n:'n',s:'s',lager:'m',s_v:'s_v',
     L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max'};
   Object.assign(symbols,{phi_k:'ϕ_k',s_k:'s_k',n_k:'n_k',phi_y:'ϕ_y',n_y:'n_y',s_y:'s_y',lager_y:'m_y',s_v_y:'s_v,y'});
@@ -378,7 +378,8 @@ function mount(el, initial, model){
     alpha_target:'Önskad vinkel mellan dragband och diagonal före höjdavrundning och felslagning.',
     y_s:'Gemensam nivå från underkant. Auto: medelvärde av stålcentrum i X och Y, ett modellantagande.',
     a_pl:'Hela plattan antas fördela lasten jämnt. Plåtens bärförmåga kontrolleras inte.',
-    h_ing:'Från fundamentets underkant till överkant påle eller tryckplatta. Korg eller första bärlager ligger direkt ovanpå.',
+    h_ing:'Från fundamentets underkant till överkant påle eller tryckplatta.',
+    a_p:'Från ÖK påle eller tryckplåt till UK stående korgbygel, utan korg till UK nedersta bärlager.',
     phi_k:'Stående C-byglar lyfter bärarmeringen en bygeldiameter.',
     s_k:'Stående byglar fördelas jämnt, tvärs det understa bärlagret.',
     n_k:'Två motstående liggande C-byglar per nivå. 0 ger inga liggande byglar.',
@@ -386,11 +387,11 @@ function mount(el, initial, model){
     kant_y:'Från pålens eller plattans kant till fundamentets långsida.',
     s:'Centrum till centrum i samma lager. Fritt avstånd är c/c minus stångdiametern.',
     s_v:'Fritt mått mellan stångytorna, inte c/c.',
-    u:'Antagen höjd för undre noden. Styr diagonalens tryckyta.',
+    u:'Undre nodhöjd från ÖK påle eller tryckplåt. Styr diagonalens tryckyta.',
     t:'Övre nodcentrum ligger på halva tryckzonens höjd från överkant.',
     c_sida:'Ange projektets nominella täckskikt på långsidan. Måttet styr även skänklarnas placering vid gavlarna.'};
   const targets={cc:'dim:cc',alpha_target:'dim:angle',kant_x:'dim:kant_x',kant_y:'dim:kant_y',
-    a_0:'dim:a_0',a_pl:'dim:a_0',h_ing:'dim:h_ing',steg:'dim:h',t:'dim:t',u:'dim:u',
+    a_0:'dim:a_0',a_pl:'dim:a_0',h_ing:'dim:h_ing',a_p:'dim:a_p',steg:'dim:h',t:'dim:t',u:'dim:u',
     b_x:'dim:b_x',b_y:'dim:b_y',delta:'P1',R_Ed:'P1',R_SLS:'P1'};
   for(let i=1;i<=4;i++)for(const key of ['R_Ed','R_SLS']){
     symbols[key+'_'+i]=key+','+i;
@@ -513,6 +514,7 @@ function mount(el, initial, model){
       const input=add(cell,choice?'select':'input');
       input.setAttribute('aria-label',text);
       input.name=k;
+      if(k==='a_p')input.min=0;
       if(tips[k]) input.title=tips[k];
       fields[k]=input;
       if(choice) for(const [code,label] of Object.entries(unit)) input.add(new Option(label,code));
@@ -608,6 +610,9 @@ function mount(el, initial, model){
   }
   function conditions(){
     const four=fields.n_p.value==='4';
+    const gapLabel=fields.paltyp.value==='stal'?'Fritt över tryckplåt':'Fritt över påltopp';
+    fields.a_p.closest('.field').firstChild.textContent=gapLabel;
+    fields.a_p.setAttribute('aria-label',gapLabel);
     const wall=four&&fields.typ.value==='vagg', spatial=four&&!wall;
     area.classList.toggle('four',four);
     for(const key of ['phi_k','s_k'])
@@ -823,7 +828,7 @@ function mount(el, initial, model){
       const {axis,offsets,spacing,levels}=next.cage;
       if(offsets.length)add(cageInfo,'div','',offsets.length+' stående i '+axis.toUpperCase()+' · c/c '+num(spacing,2)+' mm');
       if(levels.length)add(cageInfo,'div','',2*levels.length+' liggande · '+levels.map(z=>num(z,1)).join(' / ')+' mm från UK');
-      add(cageInfo,'div','','UK bärarmering: '+num(next.cover+(offsets.length?next.values.phi_k:0),2)+' mm');
+      add(cageInfo,'div','','UK bärarmering: '+num(next.bands?.[next.values.underst].c??next.check.c,2)+' mm');
     }
     showAreas();
     conditions();

@@ -244,8 +244,11 @@ Under **Pålar** väljs kvadratisk betongpåle eller cirkulärt stålrör.
 Exempel: `fund.uppdatera(paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30)`.
 För stål mäts kantmått från plattan och hela den kvadratiska plattan antas
 fördela lasten. Rör, platta och infästning dimensioneras inte här.
-`h_ing` (100 mm som förval) mäts till överkant påle eller platta. Utan korg
-ligger dragbandet direkt ovanpå. Böjsnittet använder `min(n*s, B)` som modellantagande.
+`h_ing` (100 mm som förval) mäts till överkant påle eller platta.
+Under **Fundament** anger `a_p` fritt avstånd från denna nivå till undersidan
+av stående korgbygel eller, utan korg, nedersta bärlager. Förvalet är 0 mm.
+Exempel: `fund.uppdatera(a_p=25)`. Nodhöjden `u` mäts fortfarande från påltoppen
+eller tryckplåten. Böjsnittet använder `min(n*s, B)` som modellantagande.
 Sidotäckskiktet jämförs separat med valt krav, inte ett normbestämt förval.
 
 **Korgarmering** finns för två och fyra pålar, med pelare eller vägg.
@@ -259,7 +262,7 @@ fund.uppdatera(korg="nej", sammanhallning="ja", phi_h=12, n_k=2)
 ```
 
 Stående byglar går tvärs det understa bärlagret. Undersidan av det lagret
-hamnar på `h_ing + phi_k` från UK. Stålnivåer och sprickkontroll följer
+hamnar på `h_ing + a_p + phi_k` från UK med korg, annars `h_ing + a_p`. Stålnivåer och sprickkontroll följer
 med, liksom automatisk nodnivå och höjd. Ett manuellt `y_s` ligger kvar.
 Endast bärarmeringen räknas in i dragbandets area.
 
@@ -308,7 +311,10 @@ fund = Palfundament.oppna("PF01.json")
 ```
 
 **Indata → Projektuppgifter** sparar projekt, projektnummer, fundamentbeteckning,
-beräkningsansvarig, revision, datum och kommentar med fallet. Tomt datum ger
+beräkningsansvarig, revision, datum och separata kommentarer med fallet.
+`kommentar_projektering` visas bara på A3 och `kommentar_berakning` bara i
+beräkningsrapporten (högst 160 tecken vardera). Äldre `kommentar` fyller båda
+fälten om de inte angetts separat. Tomt datum ger
 exportdagen. En ny nyckel i samma projektfil ärver projektnamn, nummer och
 beräkningsansvarig från det senast tillagda fallet.
 

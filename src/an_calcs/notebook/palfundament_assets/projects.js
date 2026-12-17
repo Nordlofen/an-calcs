@@ -175,10 +175,12 @@ function projectFields(aside,model,initial,title,add){
   const box=add(section,'div','project-fields');
   const fields={};
   for(const [key,label] of Object.entries({projekt:'Projektnamn',projektnr:'Projektnummer',titel:'Fundamentbeteckning',
-    berakningsansvarig:'Beräkningsansvarig',revision:'Revision',datum:'Datum',kommentar:'Kommentar'})){
+    berakningsansvarig:'Beräkningsansvarig',revision:'Revision',datum:'Datum',
+    kommentar_projektering:'Kommentar projekteringsunderlag',kommentar_berakning:'Kommentar beräkningsunderlag'})){
     const row=add(box,'label','',label);
-    const input=fields[key]=add(row,key==='kommentar'?'textarea':'input');
-    input.maxLength=key==='kommentar'?160:key==='titel'?title.maxLength:80;
+    const comment=key.startsWith('kommentar_');
+    const input=fields[key]=add(row,comment?'textarea':'input');
+    input.maxLength=comment?160:key==='titel'?title.maxLength:80;
     input.readOnly=!model;
     if(key==='datum')input.type='date';
     input.oninput=()=>{

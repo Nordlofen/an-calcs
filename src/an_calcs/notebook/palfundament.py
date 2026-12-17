@@ -23,15 +23,23 @@ def _asset(name):
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
-_PROJECT_FIELDS = ("projekt", "projektnr", "berakningsansvarig", "revision", "datum", "kommentar")
+_COMMENTS = ("kommentar_projektering", "kommentar_berakning")
+_PROJECT_FIELDS = ("projekt", "projektnr", "berakningsansvarig", "revision", "datum", *_COMMENTS)
 
 
-def _uppgifter(data):
-    if not isinstance(data, dict) or set(data).difference(_PROJECT_FIELDS):
+def _uppgifter(data, *, defaults=None):
+    if not isinstance(data, dict):
         raise ValueError("Ogiltiga projektuppgifter.")
-    result = dict.fromkeys(_PROJECT_FIELDS, "")
+    if "kommentar" in data:  # Older projects and export calls used one shared comment.
+        data = data.copy()
+        shared = data.pop("kommentar")
+        for key in _COMMENTS:
+            data.setdefault(key, shared)
+    if set(data).difference(_PROJECT_FIELDS):
+        raise ValueError("Ogiltiga projektuppgifter.")
+    result = dict.fromkeys(_PROJECT_FIELDS, "") if defaults is None else defaults.copy()
     for key, text in data.items():
-        limit = 160 if key == "kommentar" else 80
+        limit = 160 if key in _COMMENTS else 80
         if not isinstance(text, str) or len(text) > limit:
             raise ValueError(f"{key}: ange text med högst {limit} tecken.")
         result[key] = text
@@ -69,6 +77,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     lika_laster="nej": R_Ed_1, R_SLS_1 osv. i kN. N_Ed/N_SLS=None summerar
     pålreaktionerna. Egen last ändrar inte lokala stavkrafter eller LS-residual.
     Stående korgbyglar höjer bärarmeringen men tillgodoräknas inte som dragband.
+    a_p=0: fritt mått i mm från ÖK påle/plåt till UK korg eller första bärlager.
     Palfundament(n_p=4, typ="vagg") ger två parallella tvåpålsfackverk i X.
     Väggen löper längs Y över hela B. Lastfördelning och armering i Y verifieras inte.
     Palfundament(n_p=4) ger en centrerad pelare, separata band och lokal nodjämvikt.
@@ -80,6 +89,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     Välj paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30 för stålrör.
     Palfundament("PF01", state_file="Hus A") återställer ett fall. Spara med fund.spara().
     Projektuppgifter per fundament: projektuppgifter={"projekt": "Hus A", "berakningsansvarig": "AN"}.
+    kommentar_projektering och kommentar_berakning sparas separat i projektuppgifter.
     Tomt datum ger exportdagen. Ange nomenklatur=False för A4 utan beteckningsbilaga.
     PDF: fund.exportera_pdf("PF01.pdf", underlag="bada") för A3 och A4 i samma fil.
     Exportera med fund.spara("PF01.json"), öppna med Palfundament.oppna("PF01.json").
@@ -181,8 +191,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         kontroll.panel_schema = deepcopy(Palfundament_kontroll.panel_schema)
         fields = {f["name"]: f for f in kontroll.panel_schema["fields"]}
         fields["c"]["default"] = values["c"]
-        if self.result["values"]["korg"] == "ja":
-            fields["c"]["help"] = "Ingjutningsdjup plus korgbygelns diameter."
+        fields["c"]["help"] = "Ingjutningsdjup plus fritt avstånd och eventuell korgbygels diameter."
         fields["d"]["computed"]["fields"].append("c")
         panel = Panel(kontroll, key=f"{self.titel} {pale}")
         for key in ("theta", "theta_min"):
@@ -225,7 +234,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         nomenklatur = meta.pop("nomenklatur", True)
         if "handlaggare" in meta:
             meta.setdefault("berakningsansvarig", meta.pop("handlaggare"))
-        return skapa_pdf(self.result, self.titel, underlag, _uppgifter({**info, **meta}), nomenklatur)
+        return skapa_pdf(self.result, self.titel, underlag, _uppgifter(meta, defaults=info), nomenklatur)
 
     def exportera_pdf(self, fil, underlag="bada", *, nomenklatur=True, **uppgifter):
         """Skriv 'projektering' (A3), 'berakning' (A4) eller 'bada'. Nyckelord ersätter

@@ -191,6 +191,39 @@ class TestProjektering(unittest.TestCase):
                     auto = dict(opts, h=None, steg=0)
                     self.assertAlmostEqual(fn(auto)["modell"]["h"]-fn(dict(auto, korg="nej"))["modell"]["h"], 12)
 
+    def test_fritt_over_paltopp(self):
+        for fn in (projektera_tvapal, projektera_fyrapal):
+            for typ in ("pelare", "vagg"):
+                for paltyp in ("stal", "betong"):
+                    for korg in ("ja", "nej"):
+                        opts = dict(typ=typ, paltyp=paltyp, korg=korg, sammanhallning="ja",
+                                    n_k=2, h_ing=100, phi_k=12, phi=20, underst="y")
+                        with self.subTest(fn=fn, **opts):
+                            base = fn(dict(opts, h=1200))["modell"]
+                            m = fn(dict(opts, h=1200, a_p=25))["modell"]
+                            c = 137 if korg == "ja" else 125
+                            self.assertEqual(m["cover"], 100)
+                            self.assertEqual(m["cage"]["levels"], [400, 800])
+                            self.assertEqual(m["bottom"], base["bottom"]+25)
+                            self.assertEqual(m["d"], base["d"]-25)
+                            self.assertEqual(m["z"], base["z"]-25)
+                            self.assertGreater(m["check"]["C_Ed"], base["check"]["C_Ed"])
+                            if m.get("four"):
+                                for axis, band in m["bands"].items():
+                                    self.assertEqual(band["c"], c + (0 if axis == m["values"]["underst"] else 20))
+                                    self.assertNotEqual(band["w_k"], base["bands"][axis]["w_k"])
+                            else:
+                                self.assertEqual(m["check"]["c"], c)
+                            auto = fn(dict(opts, steg=0))["modell"]
+                            raised = fn(dict(opts, steg=0, a_p=25))["modell"]
+                            self.assertAlmostEqual(raised["h"], auto["h"]+25)
+            with self.assertRaises(ValueError):
+                fn(dict(a_p=-1))
+            self.assertTrue(fn(dict(a_p=65, u=80, h=1200))["modell"]["node_warning"])
+        locked = projektera_fyrapal(dict(y_s=140, h=1200, a_p=25))["modell"]
+        self.assertEqual(locked["bottom"], 140)
+        self.assertEqual(locked["bands"]["x"]["center"], 147)
+
     def test_korg_granser(self):
         for px in (dict(phi_k=0), dict(s_k=0), dict(n_k=0.5), dict(n_k=-1), dict(s_k=1)):
             with self.assertRaises(ValueError):
@@ -728,10 +761,24 @@ class TestProjektering(unittest.TestCase):
             page.evaluate("r=>reply(0,r)", wall.result)
             self.assertIn("±50;", page.locator("aside").inner_text())
             self.assertEqual(field.input_value(), "200")
+            gap = page.locator('[name=a_p]')
+            gap.evaluate("e=>e.closest('details').open=true")
+            gap.fill("25")
+            page.wait_for_function("sent.length===3")
+            self.assertEqual(page.evaluate("sent[2].a_p"), 25)
+            wall.uppdatera(b_x=200, a_p=25)
+            page.evaluate("r=>reply(2,r)", wall.result)
+            page.get_by_role("button", name="Beräkningar", exact=True).click()
+            self.assertEqual(page.locator("[data-id=c_base] td").nth(2).text_content(), "100+25+12")
+            self.assertEqual(page.locator("[data-id=c_base] td").nth(3).text_content(), "137 mm")
             page.set_viewport_size(dict(width=390, height=850))
             page.locator("aside summary").filter(has_text="Projektuppgifter").click()
             page.get_by_label("Revision").fill("C")
             page.get_by_label("Beräkningsansvarig").fill("AN")
+            page.get_by_label("Kommentar projekteringsunderlag").fill("Ritning")
+            page.get_by_label("Kommentar beräkningsunderlag").fill("Beräkning")
+            self.assertEqual(page.evaluate("info().kommentar_projektering"), "Ritning")
+            self.assertEqual(page.evaluate("info().kommentar_berakning"), "Beräkning")
             self.assertEqual(page.evaluate("info().revision"), "C")
             export.click()
             dialog = page.locator(".pdf-dialog")
@@ -750,7 +797,8 @@ class TestProjektering(unittest.TestCase):
             self.assertEqual(downloaded.value.path().read_bytes(), b"%PDF-test")
             field.fill("220")
             field.press("Enter")
-            self.assertEqual(page.evaluate("sent.map(s=>s.b_x)"), [20, 200, 220])
+            self.assertEqual(page.evaluate("sent.map(s=>[s.b_x,s.a_p])"),
+                             [[20, 0], [200, 0], [200, 25], [220, 25]])
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
@@ -771,14 +819,17 @@ class TestProjektering(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             fil = Path(td)/"Hus A.json"
             info = dict(projekt="Hus A", projektnr="0012", berakningsansvarig="AN",
-                        revision="A", datum="2026-12-17", kommentar="Etapp </script>")
-            f = Palfundament("PF01", state_file=fil, projektuppgifter=info)
+                        revision="A", datum="2026-12-17", kommentar_projektering="Etapp </script>",
+                        kommentar_berakning="Lastfall B")
+            f = Palfundament("PF01", state_file=fil, projektuppgifter=info, a_p=25)
             self.addCleanup(f.close)
             f.spara()
             g = Palfundament("PF02", state_file=fil)
             self.addCleanup(g.close)
-            self.assertEqual(g.projektuppgifter, dict(info, revision="", datum="", kommentar=""))
+            self.assertEqual(g.projektuppgifter, dict(info, revision="", datum="",
+                                                     kommentar_projektering="", kommentar_berakning=""))
             g._project_action("open_case", dict(state_file=str(fil), key="PF01"))
+            self.assertEqual(g.inputs["a_p"], 25)
             self.assertEqual(g.projektuppgifter, info)
             self.assertNotIn("Etapp </script>", g._html())
             with self.assertRaisesRegex(ValueError, "datum"):
@@ -787,6 +838,10 @@ class TestProjektering(unittest.TestCase):
             g._project_action("import_json", {"document": dict(format="palfundament-1",
                                                                titel="Äldre", inputs={"cc": 1500})})
             self.assertFalse(any(g.projektuppgifter.values()))
+            self.assertEqual(g.inputs["a_p"], 0)
+            g.projektuppgifter = {"kommentar": "Tidigare text"}
+            self.assertEqual(g.projektuppgifter["kommentar_projektering"], "Tidigare text")
+            self.assertEqual(g.projektuppgifter["kommentar_berakning"], "Tidigare text")
 
     def test_namngivna_fall(self):
         with tempfile.TemporaryDirectory() as td:

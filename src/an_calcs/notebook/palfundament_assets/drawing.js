@@ -46,9 +46,9 @@ function projectDrawing(m,meta,iso){
     dot(x,y,3,'white',col);
     txt(x,y+.95,t,2.7,col,true,'middle');
   }
-  function pairs(y,data){
+  function pairs(y,data,step=6.2){
     data.forEach(([key,value],i)=>{
-      const Y=y+i*6.2;
+      const Y=y+i*step;
       txt(310,Y,key,2.9,gray);
       txt(406,Y,value,2.9,navy,true,'end',57);
       if(i+1<data.length)line(310,Y+1.85,406,Y+1.85,light,.16);
@@ -97,7 +97,7 @@ function projectDrawing(m,meta,iso){
     list.push([axis,red,'Bärarmering '+axis.toUpperCase(),(m.four?'2 × ':'')+(b.lager*b.n)+' Ø'+num(b.phi),info]);
   }
   if(cage?.offsets.length)list.push(['cage',green,'Stående C-byglar '+cage.axis.toUpperCase(),cage.offsets.length+' Ø'+num(v.phi_k),
-    'Korg på '+(steel?'tryckplåtarna':'påltopparna')+', c/c '+num(cage.spacing,1)+' mm.']);
+    'UK korg '+num(cover+v.a_p,2)+' mm från UK fundament, c/c '+num(cage.spacing,1)+' mm.']);
   if(cage?.levels.length)list.push(['tie',blue,'Sammanhållning',2*cage.levels.length+' Ø'+num(v.phi_h),
     cage.levels.length===1?'Liggande C-byglar i par vid halva höjden.':cage.levels.length>4?'Par vid i · h / '+(cage.levels.length+1)+' från UK, i = 1 … '+cage.levels.length:'Par från UK: '+cage.levels.map(t=>num(t,1)).join(' / ')+' mm.']);
   const position=bar=>bar.layer==='Korg'?'cage':bar.axis;
@@ -282,7 +282,8 @@ function projectDrawing(m,meta,iso){
   head(310,34,96,'05','Geometri och material','mm');
   const dims=(...values)=>values.map(t=>num(t,2)).join(' × ');
   pairs(42,[['Fundament L × B × h',dims(L,B,h)],[wall?'Väggtjocklek · vägg längs Y':'Pelare',wall?num(v.b_x,2):dims(v.b_x,m.by)],
-    ['Betong',v.betong],['Armeringsstål',v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)]]);
+    ['Betong',v.betong],['Armeringsstål',v.stal],['Täckskikt sidor, TB',num(v.c_sida,2)],
+    [steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)]],5.55);
   head(310,78,96,'06',steel?'Pålar och tryckplåtar':'Pålar','mm');
   pairs(86,steel?[['Stålrörspålar',v.n_p+' st '+v.profil],['Ytterdiameter × gods','Ø'+dims(m.spacing.dimension,v.t_p)],
     ['Tryckplåt per påle',dims(a,a,v.t_pl)],['Ingjutning till ÖK plåt',num(cover,2)]]:
@@ -308,15 +309,15 @@ function projectDrawing(m,meta,iso){
   txt(310,219.3,'Principiell armering. Bockning, skarvar och',2.9);
   txt(310,224,'förankring detaljprojekteras separat.',2.9);
   line(305,231,413,231,navy,.37);
-  if(meta.kommentar){
-    const comment=meta.kommentar.trim().replace(/\s+/g,' ');
+  const comment=meta.kommentar_projektering.trim().replace(/\s+/g,' ');
+  if(comment){
     const split=comment.length>80?Math.max(60,comment.lastIndexOf(' ',90)):comment.length;
     txt(309,248,'KOMMENTAR',2.4,gray,true);
     txt(309,252,comment.slice(0,split),2.8,navy,false,'start',99);
     txt(309,256,comment.slice(split).trim(),2.8,navy,false,'start',99);
   }
   for(const [x,y,t,s,w] of [[309,236,'PROJEKT',meta.projekt,62],[378,236,'PROJEKTNR',meta.projektnr],
-    ...(meta.kommentar?[]:[[309,249,'RITNING','Plan, snitt och armering',94]]),
+    ...(comment?[]:[[309,249,'RITNING','Plan, snitt och armering',94]]),
     [309,263,'DATUM',meta.datum],[344,263,'BERÄKNINGSANSVARIG',meta.berakningsansvarig,39],[387,263,'FORMAT','A3'],[309,277,'BETECKNING',meta.titel],[344,277,'REVISION',meta.revision],[378,277,'BLAD','01 / 01']]){
     txt(x,y,t,2.55,gray,true);
     txt(x,y+(y===277?8:5.2),s||'–',y===277?4.7:3.35,navy,true,'start',w||27);

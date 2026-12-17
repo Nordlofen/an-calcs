@@ -194,12 +194,14 @@ function calculationReport(m,meta,iso,checks){
   }).join('');
   const geometry=[['L × B × h',dims(m.length,m.width,m.h)],[v.typ==='vagg'?'Vägg längs Y':'Pelare',dims(v.b_x,m.by)],
     ['Pålavstånd c/c',num(v.cc,3)],m.steel?['Stålrör '+v.profil,'Ø'+dims(m.spacing.dimension,v.t_p)]:['Betongpåle',dims(m.a,m.a)],
-    m.steel?['Tryckplåt',dims(m.a,m.a,v.t_pl)]:['Pållängd',num(v.pallangd,2)+' m'],['Ingjutning',num(m.cover,2)],['Nodhöjder t / u',num(v.t)+' / '+num(v.u)]];
+    m.steel?['Tryckplåt',dims(m.a,m.a,v.t_pl)]:['Pållängd',num(v.pallangd,2)+' m'],['Ingjutning',num(m.cover,2)],
+    [m.steel?'Fritt över tryckplåt':'Fritt över påltopp',num(v.a_p,2)],['Nodhöjder t / u',num(v.t)+' / '+num(v.u)]];
   const materials=[['Betong / armering',v.betong+' / '+v.stal],['γC / γS / αcc',[q.gamma_c,q.gamma_s,q.alpha_cc].map(x=>num(x,3)).join(' / ')],
     ...bands.map(([axis,b])=>['Per band '+axis.toUpperCase(),bars(b)]),
     ['Korg / sammanhållning',(cage?.offsets.length?cage.offsets.length+' Ø'+v.phi_k:'–')+' / '+(cage?.levels.length?2*cage.levels.length+' Ø'+v.phi_h:'–')],
     ['TB / ballast',num(v.c_sida,2)+' / '+num(v.d_g,2)],['Sprickbreddsgräns',num(v.w_max,6)]];
-  const inputs=(meta.kommentar?note('Kommentar.',meta.kommentar):'')+'<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>'+
+  const comment=meta.kommentar_berakning.trim();
+  const inputs=(comment?note('Kommentar.',comment):'')+'<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>'+
     block('Pålreaktioner och anliggningslast','X₀, Y₀ teoretiska · X, Y med felslagning')+
     table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),num(sls.total,3)]),'loads')+
     '<p>Origo i fundamentets centrum.'+(v.tolerans?' Tolerans: Δr ≤ '+num(v.tolerans,2)+' mm.':'')+

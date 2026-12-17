@@ -2,7 +2,7 @@
 
 import math
 
-from ._avstand import minsta_fria
+from ._avstand import minsta_fria, uk_bararmering
 from ._lastfall import lastfall, stavkrafter
 from ._fyrkontroll import kontrollera, forslag, stalnivaer
 from .kontroll import Palfundament_kontroll, _effektiv_hojd, _INGJUTNING, _BETONG, _STAL, _nodvinkel
@@ -41,6 +41,7 @@ GRUPPER = {
         ("kant_y", "Till långsida", 250, "mm"),
         ("steg", "Avrundning uppåt", 50, "mm"),
         ("t", "Övre tryckzon", 150, "mm"),
+        ("a_p", "Fritt över påltopp", 0, "mm"),
         ("y_s", "Fackverksnod från UK", None, "mm"),
         ("nodarea", "Verksam tryckarea", "auto", {"auto": "Auto", "romb": "Romb", "rektangel": "Rektangel", "sexhorning": "Sexhörning"}),
         ("u", "Undre nodhöjd", 80, "mm"),
@@ -185,7 +186,8 @@ def _indata(px):
                 continue
             if type(x) not in (int, float) or not 0 <= x <= 1e6:
                 raise ValueError(f"{label}: ange ett tal mellan 0 och 1 000 000.")
-            if not x and not k.startswith("R_SLS") and k not in ("steg", "delta", "tolerans", "N_SLS", "s_v", "s_v_y", "n_k"):
+            if not x and not k.startswith("R_SLS") and k not in (
+                    "a_p", "steg", "delta", "tolerans", "N_SLS", "s_v", "s_v_y", "n_k"):
                 raise ValueError(f"{label} måste vara positivt.")
             if k == "n_k":
                 if x != int(x) or x > 10:
@@ -218,7 +220,7 @@ def _korg(v, length, width, h):
     inset = v["c_sida"] + phi/2
     extent = span/2 - inset - 5*phi
     end = run/2 - inset - (horizontal if levels else phi)
-    if min(extent, end-3*phi, h-v["h_ing"]-inset-4*phi) <= 0:
+    if min(extent, end-3*phi, h-v["h_ing"]-v["a_p"]-inset-4*phi) <= 0:
         raise ValueError("Korgen ryms inte. Kontrollera mått, täckskikt och bygeldiameter.")
     if 2*extent > (MAX_STANGER-1)*v["s_k"]:
         raise ValueError(f"Öka korgens c/c. Högst {MAX_STANGER} stående byglar kan visas.")
@@ -238,7 +240,7 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     Egna planmått ersätter respektive kantmått, egen h ersätter målvinkeln.
     c/c avser projekterade centrum. delta flyttar båda pålar utåt i x-led
     efter höjdvalet, utan att flytta fundamentkant eller övre noder.
-    Korgens diameter phi_k lyfter dragbandet från påltoppen (korg="nej" utan korg).
+    a_p är fritt mått över påltopp/plåt. Stående korg lyfter dragbandet ytterligare phi_k.
     felslagning="individuell": dx_1, dy_1 osv i mm från teoretiska pållägen.
     lika_laster="nej": R_Ed_1, R_SLS_1 osv. N_Ed ersätter endast anliggningslasten.
     Lokal nodjämvikt styr, största ändbehov per band och lastfall.
@@ -308,7 +310,7 @@ def _tvapal(v, forhandsvisa):
 
     # Resultanterna av två lika halvor av kontaktytan vid jämnt tryck.
     top = {"N1": [-bx/4, 0, 0], "N2": [bx/4, 0, 0]}
-    c = cover + (v["phi_k"] if v["korg"] == "ja" else 0)
+    c = uk_bararmering(v)
     bottom = -_effektiv_hojd(dict(v, h=0, c=c))
     h, h0 = v["h"], None
     if h is None:
@@ -353,6 +355,8 @@ def _tvapal(v, forhandsvisa):
     )
     if v["n_p"] == 4:
         return _vaggrader(geometry, models)
+    if bottom > cover + v["u"]:
+        geometry["node_warning"] = "Dragbandets tyngdpunkt ligger ovanför nodzonen. Kontrollera fritt avstånd och nodhöjd."
     geometry.update(angle=alpha_min, angle_max=max(p["alpha"] for p in angles))
     geometry["angle_check"]["ok"] = all(_nodvinkel(p["alpha"])["ok"] for p in angles)
     stavkrafter(geometry, models)
@@ -414,7 +418,8 @@ def projektera_fyrapal(px):
 
     typ="vagg": vägg längs Y över hela B, två plana fackverk i X med
     halva anliggningslasten vardera. Lastöverföring i Y kontrolleras inte.
-    Stående korgbyglar läggs under båda bärlagren. Liggande par vid i·h/(n_k+1).
+    a_p mäts från påltopp/plåt till UK stående korg eller första bärlager.
+    Liggande par vid i·h/(n_k+1).
     För pelare gäller följande:
 
     Målvinkeln avser den minsta vinkeln mot ett av de två dragbanden.

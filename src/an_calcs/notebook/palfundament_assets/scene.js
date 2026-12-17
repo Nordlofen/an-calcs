@@ -16,7 +16,7 @@ function reinforcementBars(data){
     }
   }
   if(!cage)return bars;
-  const r=v.phi_k/2, base=cover+r;
+  const r=v.phi_k/2, base=cover+v.a_p+r;
   for(const offset of cage.offsets){
     bars.push({axis:cage.axis,depth:offset,y:base,end:cage.end,height:h-v.c_sida-base,r,layer:'Korg'});
   }
@@ -585,6 +585,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       b_y:[V(v.b_x/2,h+.17*L,-by/2),V(v.b_x/2,h+.17*L,by/2),'bᵧ',by],
       a_0:[V(px-a,data.cover,pz),V(px+a,data.cover,pz),'a₀',data.a],
       h_ing:[V(px,0,pz),V(px,data.cover,pz),'hᵢₙg',data.cover],
+      a_p:v.a_p>0&&!plan?[V(px,data.cover,pz),V(px,data.cover+v.a_p,pz),'aₚ',v.a_p]:null,
       t:[V(0,h,0),V(0,h-v.t,0),'t',v.t],
       u:[V(px,data.cover,pz),V(px,data.cover+v.u,pz),'u',v.u],
       d:[V(-end,h,edge),V(-end,data.bottom,edge),'d',data.d],

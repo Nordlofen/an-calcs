@@ -91,14 +91,15 @@ function nodeDetail(parent,m,id,projection,axis,add){
     const y=h=>185-(h-m.cover)*scale;
     box(160-w/2,185,w,52,'#dbe3e7','#879dac');
     box(160-w/2,185-v.u*scale,w,v.u*scale,zone,rim);
-    label(160,215,'Påltopp');
+    label(160,215,m.steel?'Tryckplåt':'Påltopp');
     label(160,20,'u = '+num(v.u)+' mm',rim);
     if(m.cage?.offsets.length){
       const radius=v.phi_k*scale/2;
-      if(axis===m.cage.axis)box(4,185-2*radius,312,2*radius,'#0caa68','#008559');
+      const cy=y(m.cover+v.a_p+v.phi_k/2);
+      if(axis===m.cage.axis)box(4,cy-radius,312,2*radius,'#0caa68','#008559');
       else for(const offset of m.cage.offsets){
         const x=160+(offset-m.nodes['N'+id][axis==='x'?0:1])*scale;
-        if(x>0&&x<320)shape('circle',{cx:x,cy:185-radius,r:radius,fill:'#0caa68'});
+        if(x>0&&x<320)shape('circle',{cx:x,cy,r:radius,fill:'#0caa68'});
       }
     }
     for(const [key,b] of Object.entries(bands)){
@@ -126,8 +127,8 @@ function nodeDetail(parent,m,id,projection,axis,add){
     for(const [key,b] of Object.entries(bands))
       add(parent,'p','','Stålcentrum '+key.toUpperCase()+' · Ø'+num(b.phi)+': '+num(b.center,2)+' mm');
     add(parent,'p','','Fackverksnod: '+num(m.bottom,2)+' mm');
-    if(m.cage?.offsets.length)add(parent,'p','','Korg Ø'+num(v.phi_k)+' · centrum: '+num(m.cover+v.phi_k/2,2)+' mm');
-    add(parent,'p','','Påltopp: '+num(m.cover)+' mm');
+    if(m.cage?.offsets.length)add(parent,'p','','Korg Ø'+num(v.phi_k)+' · centrum: '+num(m.cover+v.a_p+v.phi_k/2,2)+' mm');
+    add(parent,'p','',(m.steel?'ÖK tryckplåt':'Påltopp')+': '+num(m.cover)+' mm · fritt: '+num(v.a_p,2)+' mm');
   }
   svg.setAttribute('aria-label',parent.firstChild.textContent+' · '+(projection?'Projektion':'Snitt '+axis.toUpperCase()));
 }

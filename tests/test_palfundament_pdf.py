@@ -38,7 +38,7 @@ class TestFundamentPdf(unittest.TestCase):
 
         cases = [
             ("projektering", dict(typ="vagg", korg="nej", n_k=2)),
-            ("projektering", dict(n_p=4)),
+            ("projektering", dict(n_p=4, a_p=25, h=1000)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
                           b_x=250, cc=800, h=650, L=1600, B=1600, n=6, phi=25, s=100)),
@@ -49,7 +49,8 @@ class TestFundamentPdf(unittest.TestCase):
         for kind, params in cases:
             with self.subTest(params=params), tempfile.TemporaryDirectory() as td:
                 fund = Palfundament(titel="PF <A>", projektuppgifter=dict(
-                    berakningsansvarig="Anna Test", datum="2026-12-17", kommentar="Hus <B>"), **params)
+                    berakningsansvarig="Anna Test", datum="2026-12-17", kommentar_projektering="Hus <B>",
+                    kommentar_berakning="Lastfall <C>"), **params)
                 self.addCleanup(fund.close)
                 path = Path(td)/"test.pdf"
                 try:
@@ -68,6 +69,10 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertAlmostEqual(sheet.rect.height, 842, delta=2)
                         self.assertTrue(sheet.get_images())
                         drawing = sheet.get_text()
+                        self.assertNotIn("Lastfall <C>", drawing)
+                        if params.get("a_p"):
+                            self.assertIn("UK korg 125 mm", drawing)
+                            self.assertIn("Fritt över påltopp", drawing)
                         self.assertIn("ANMÄRKNING", drawing)
                         self.assertNotIn("KONTROLLER ATT GRANSKA", drawing)
                         if params.get("typ") == "vagg":
@@ -121,7 +126,8 @@ class TestFundamentPdf(unittest.TestCase):
                     text = " ".join(" ".join(page.get_text().split()) for page in report)
                     self.assertNotRegex(text, "undefined|NaN|null")
                     self.assertIn("Beräkningsansvarig: Anna Test", text)
-                    self.assertIn("Hus <B>", text)
+                    self.assertIn("Lastfall <C>", text)
+                    self.assertNotIn("Hus <B>", text)
                     self.assertEqual("Bilaga · Nomenklatur" in text, params.get("n_p") == 4)
                     for key in ("Residualnorm", "Sprickbredd", "Tryck i nodzonerna", "Insatta värden"):
                         self.assertIn(key, text)

@@ -27,6 +27,7 @@ function nomenclature(m,rows){
     dimension('t_pl','Tryckplåtens tjocklek',v.t_pl);
   }else put(geo,'L_p','Pållängd',v.pallangd,'m');
   dimension('h_ing',m.steel?'Ingjutning till överkant tryckplåt':'Ingjutning till påltopp',m.cover);
+  dimension('a_p',m.steel?'Fritt över tryckplåt':'Fritt över påltopp',v.a_p);
   dimension('s_p','Projekterat pålavstånd c/c',v.cc,'cc');
   if(m.individual){
     if(v.tolerans)dimension('r','Tolerans för radiell förskjutning',v.tolerans);
@@ -78,12 +79,12 @@ function nomenclature(m,rows){
     if(b.lager>1)band('s_v','Fritt avstånd mellan lager',b.s_v);
   }
   const crack='Sprickbredd (SLS)';
+  put(bars,'c','Från underkant till bärarmering',m.bands?.[v.underst].c??m.check.c,'mm');
   put(crack,'w_max','Tillåten sprickbredd',v.w_max,'mm');
   const constants=m.bands?.x||q;
   put(mat,'E_s','Armeringens elasticitetsmodul',constants?.E_s,'MPa');
   for(const [s,name] of [['k_t','Lastvaraktighet'],['k_1','Vidhäftning'],['k_2','Töjningsfördelning'],['k_4','Sprickavstånd']])
     put(crack,s,'Faktor för '+name.toLowerCase(),constants?.[s]);
-  if(v.korg!=='ja')put(bars,'c','Från underkant till bärarmering',v.h_ing,'mm');
   const keys=new Map(reportChecks(m).map(c=>[c.ref,c.key]));
   for(const r of rows){
     if(m.individual&&m.four&&!m.wall&&r.group==='Fackverkskrafter'){
