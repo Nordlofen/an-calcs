@@ -72,10 +72,11 @@ function scene3d(host, highlight, pickNode) {
       group.add(lines);
       return obj;
     }
-    function rod(p,q,r,color,key=''){
+    function rod(p,q,r,color,key='',layer='Armering'){
       const geo=new T.CylinderGeometry(r,r,p.distanceTo(q),key?28:10);
-      const obj=mesh(geo,{color,roughness:.48},p.clone().lerp(q,.5),key?'Fackverk':'Armering',key);
+      const obj=mesh(geo,{color,roughness:.48},p.clone().lerp(q,.5),key?'Fackverk':layer,key);
       obj.quaternion.setFromUnitVectors(V(0,1,0),q.clone().sub(p).normalize());
+      return obj;
     }
     const grid=new T.GridHelper(8*L,80,0xe0e7eb,0xe0e7eb);
     grid.position.y=-.19*L-1;
@@ -130,31 +131,49 @@ function scene3d(host, highlight, pickNode) {
       }
       parts.push(solid);
     }
-    const bands=data.bands||{x:{...v,c:cover}};
+    // C-bygel i lokala koordinater: botten längs x, skänklar i positiv y.
+    function cBar(vec,end,height,r,axis,color,layer,side=0){
+      const bend=Math.min(6*r,end/2,height);
+      if(bend<=r)return;
+      rod(vec(-end+bend,0),vec(end-bend,0),r,color,'',layer);
+      for(const sign of [-1,1]){
+        const arc=mesh(new T.TorusGeometry(bend,r,10,14,Math.PI/2),{color},
+          vec(sign*(end-bend),bend),layer,'');
+        arc.rotation.z=sign>0?-Math.PI/2:Math.PI;
+        if(axis==='y')arc.rotateOnWorldAxis(V(0,1,0),-Math.PI/2);
+        if(side)arc.rotateOnWorldAxis(V(0,0,1),side*Math.PI/2);
+        if(layer==='Armering')arc.userData.bend=axis;
+        if(height>bend){
+          const leg=rod(vec(sign*end,bend),vec(sign*end,height),r,color,'',layer);
+          if(layer==='Armering')leg.userData.bend=axis;
+        }
+      }
+    }
+    const cage=data.cage, bands=data.bands||{x:{...v,c:data.check.c}};
+    const inset=cage?.levels.length?v.phi_k:0;
     for(const [axis,b] of Object.entries(bands)){
       const offsets=data.four?[-cc/2,cc/2]:[0];
       const half=(axis==='x'?L:B)/2;
-      const top=h-.03*(h-(2*(b.center??bottom)-b.c));
-      const vec=(x,y,z)=>axis==='x'?V(x,y,z):V(z,y,x);
+      const top=cage?h-v.c_sida:h-.03*(h-(2*(b.center??bottom)-b.c));
       for(const offset of offsets) for(let j=0;j<b.lager;j++) for(let i=0;i<b.n;i++){
         const depth=offset+(i-(b.n-1)/2)*b.s, y=b.c+b.phi/2+j*(b.phi+b.s_v);
-        const r=b.phi/2,end=half-v.c_sida-r-j*(b.phi+b.s_v);
-        const bend=Math.min(3*b.phi,end/2,top-y);
-        if(bend<=r||Math.abs(depth)>(axis==='x'?B:L)/2+r) continue;
-        const steel='#52677c';
-        rod(vec(-end+bend,y,depth),vec(end-bend,y,depth),r,steel);
-        for(const sign of [-1,1]){
-          const arc=mesh(new T.TorusGeometry(bend,r,10,14,Math.PI/2),{color:steel},
-            vec(sign*(end-bend),y+bend,depth),'Armering','');
-          arc.rotation.z=sign>0?-Math.PI/2:Math.PI;
-          if(axis==='y')arc.rotateOnWorldAxis(V(0,1,0),-Math.PI/2);
-          arc.userData.bend=axis;
-          if(top>y+bend){
-            rod(vec(sign*end,y+bend,depth),vec(sign*end,top,depth),r,steel);
-            group.children.at(-1).userData.bend=axis;
-          }
-        }
+        const r=b.phi/2,end=half-v.c_sida-inset-r-j*(b.phi+b.s_v);
+        if(Math.abs(depth)>(axis==='x'?B:L)/2+r) continue;
+        const vec=(a,b)=>axis==='x'?V(a,y+b,depth):V(depth,y+b,a);
+        cBar(vec,end,top-y,r,axis,'#52677c','Armering');
       }
+    }
+    if(!cage)return;
+    const r=v.phi_k/2, base=cover+r;
+    for(const offset of cage.offsets){
+      const vec=(a,b)=>cage.axis==='x'?V(a,base+b,offset):V(offset,base+b,a);
+      cBar(vec,cage.end,h-v.c_sida-base,r,cage.axis,'#0caa68','Korg');
+    }
+    // Två motstående C per nivå. Förskjut en radie åt var sitt håll vid omlottläggningen.
+    const half=L/2-cage.edge;
+    for(const level of cage.levels)for(const side of [-1,1]){
+      const vec=(a,b)=>V(side*(half-b),level+side*r,a);
+      cBar(vec,B/2-cage.edge,half*1.22,r,'y','#006252','Sammanhållning',side);
     }
   }
 

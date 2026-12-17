@@ -68,6 +68,12 @@ GRUPPER = {
         ("c_sida", "Täckskikt sidor", 40, "mm"),
     ],
     "Armering Y": [],
+    "Korgarmering": [
+        ("korg", "Använd korgarmering", "ja", {"ja": "Ja", "nej": "Nej"}),
+        ("phi_k", "Bygeldiameter", 12, "mm"),
+        ("s_k", "Max c/c stående", 300, "mm"),
+        ("n_k", "Sammanhållningsnivåer", 1, "st"),
+    ],
     "Material": [
         ("betong", "Betongklass", "C40/50", {k: k for k in _BETONG}),
         ("stal", "Armering", "B500B", {k: k for k in _STAL}),
@@ -115,6 +121,8 @@ def _indata(px):
         hidden.update(("y_s", "nodarea", "lika", "underst"))
     if planar or v["lika"] == "ja":
         hidden.update(k for k, *_ in GRUPPER["Armering Y"])
+    if v["korg"] == "nej":
+        hidden.update(("phi_k", "s_k", "n_k"))
     if v["y_s"] is None:
         hidden.add("y_s")
     if v["lager_y"] == 1:
@@ -138,14 +146,42 @@ def _indata(px):
                 continue
             if type(x) not in (int, float) or not 0 <= x <= 1e6:
                 raise ValueError(f"{label}: ange ett tal mellan 0 och 1 000 000.")
-            if not x and k not in ("steg", "delta", "R_SLS", "s_v", "s_v_y"):
+            if not x and k not in ("steg", "delta", "R_SLS", "s_v", "s_v_y", "n_k"):
                 raise ValueError(f"{label} måste vara positivt.")
+            if k == "n_k":
+                if x != int(x) or x > 10:
+                    raise ValueError("Ange 0–10 hela sammanhållningsnivåer.")
+                v[k] = int(x)
             if k in ("lager", "n", "lager_y", "n_y"):
                 limit = 10 if k.startswith("lager") else MAX_STANGER
                 if x != int(x) or x > limit:
                     raise ValueError(f"{label}: ange ett heltal mellan 1 och {limit}.")
                 v[k] = int(x)
     return v
+
+
+def _korg(v, length, width, h):
+    """Principskiss: en stående grupp tvärs det understa dragbandet."""
+    if v["korg"] == "nej":
+        return None
+    phi, levels = v["phi_k"], v["n_k"]
+    along_x = v["underst"] == "y"
+    span, run = (width, length) if along_x else (length, width)
+    # Liggande byglar utanför skänklarna. Lämna plats för böjar i hörnen.
+    edge = v["c_sida"] + phi/2
+    extent = span/2 - edge - 5*phi
+    end = run/2 - edge - phi
+    if min(extent, end-3*phi, h-v["h_ing"]-edge-4*phi) <= 0:
+        raise ValueError("Korgen ryms inte. Kontrollera mått, täckskikt och bygeldiameter.")
+    if 2*extent > (MAX_STANGER-1)*v["s_k"]:
+        raise ValueError(f"Öka korgens c/c. Högst {MAX_STANGER} stående byglar kan visas.")
+    intervals = max(1, math.ceil(2*extent/v["s_k"]))
+    step = 2*extent/intervals
+    if step < phi or (levels and h/(levels+1) < 2*phi):
+        raise ValueError("Korgbyglar överlappar. Öka c/c eller minska antalet nivåer.")
+    return dict(axis="x" if along_x else "y", end=end, edge=edge,
+                offsets=[-extent+i*step for i in range(intervals+1)], spacing=step,
+                levels=[h*i/(levels+1) for i in range(1, levels+1)])
 
 
 def projektera_tvapal(px, *, forhandsvisa=False):
@@ -157,6 +193,7 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     Egna planmått ersätter respektive kantmått, egen h ersätter målvinkeln.
     c/c avser projekterade centrum. delta flyttar båda pålar utåt i x-led
     efter höjdvalet, utan att flytta fundamentkant eller övre noder.
+    Korgens diameter phi_k lyfter dragbandet från påltoppen (korg="nej" utan korg).
     Kontrollens u är ett separat antaget nodmått, inte stånggruppens höjd.
     forhandsvisa=True tillåter en geometri utan lokala resultat vid fel.
     """
@@ -212,7 +249,8 @@ def _tvapal(v, forhandsvisa):
 
     # Resultanterna av två lika halvor av kontaktytan vid jämnt tryck.
     top = {"N1": [-bx/4, 0, 0], "N2": [bx/4, 0, 0]}
-    bottom = -_effektiv_hojd(dict(v, h=0, c=cover))
+    c = cover + (v["phi_k"] if v["korg"] == "ja" else 0)
+    bottom = -_effektiv_hojd(dict(v, h=0, c=c))
     h, h0 = v["h"], None
     if h is None:
         ideal = tvapalsfundament_teoretiskt_innan_slagning(
@@ -224,7 +262,7 @@ def _tvapal(v, forhandsvisa):
             raise ValueError("Ange ett större avrundningssteg.")
         h = math.ceil(h0/step)*step if step else h0
     z = h - bottom - v["t"]/2
-    if not h <= 1e6 or v["t"] + max(v["u"]+cover, 2*bottom-cover) >= h:
+    if not h <= 1e6 or v["t"] + max(v["u"]+cover, 2*bottom-c) >= h:
         raise ValueError("Kontrollera höjden. Nodzoner och armering måste rymmas i fundamentet.")
     actual_cc = cc + 2*v["delta"]
     angle = math.degrees(math.atan2(z, actual_cc/2 - bx/4))
@@ -266,7 +304,7 @@ def _tvapal(v, forhandsvisa):
         length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
         nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
-        a=a, steel=steel, members=rows, values=v,
+        a=a, steel=steel, members=rows, values=v, cage=_korg(v, length, width, h),
     )
     if v["n_p"] == 4:
         return _vaggrader(geometry, model)
@@ -275,7 +313,7 @@ def _tvapal(v, forhandsvisa):
     strip = min(width, v["n"]*v["s"])
     check = {k: v[k] for k in ("a_0", "t", "u", "b_x", "typ", "R_Ed", "phi", "n",
                                 "lager", "s", "s_v", "betong", "stal", "d_g", "w_max")}
-    check.update(h=h, c=cover, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=angles[0]["theta"],
+    check.update(h=h, c=c, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=angles[0]["theta"],
                  theta_min=alpha_min, N_Ed=2*v["R_Ed"], C_Ed=-forces["N13"], C_h=tie,
                  T_Ed=tie, T_SLS=tie*ratio)
     if strip < v["n"]*v["s"]:
@@ -320,6 +358,7 @@ def projektera_fyrapal(px):
 
     typ="vagg": vägg längs Y över hela B, två plana fackverk i X med
     halva vägglasten vardera. Lastöverföring i Y kontrolleras inte.
+    Stående korgbyglar läggs under båda bärlagren. Liggande par vid i·h/(n_k+1).
     För pelare gäller följande:
 
     Målvinkeln avser den minsta vinkeln mot ett av de två dragbanden.
@@ -392,7 +431,7 @@ def projektera_fyrapal(px):
         four=True, length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
         cover=v["h_ing"], by=by, angle=low, angle_max=high, actual_cc=actual, nodes=nodes,
         nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=limits, a=a, steel=steel, members=rows,
-        check=dict(R_Ed=v["R_Ed"], N_Ed=4*v["R_Ed"]), values=v,
+        check=dict(R_Ed=v["R_Ed"], N_Ed=4*v["R_Ed"]), values=v, cage=_korg(v, length, width, h),
     )
     kontrollera(details["modell"], bands)
     return details

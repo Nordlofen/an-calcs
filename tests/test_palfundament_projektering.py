@@ -15,6 +15,48 @@ from an_calcs.notebook import Palfundament
 
 
 class TestProjektering(unittest.TestCase):
+    def test_korg(self):
+        for fn in (projektera_tvapal, projektera_fyrapal):
+            for typ in ("pelare", "vagg"):
+                with self.subTest(fn=fn, typ=typ):
+                    opts = dict(typ=typ, h=1200, n_k=2, s=60, phi=25, underst="y")
+                    m = fn(opts)["modell"]
+                    old = fn(dict(opts, korg="nej"))["modell"]
+                    cage = m["cage"]
+                    self.assertEqual(cage["levels"], [400, 800])
+                    self.assertEqual(cage["axis"], "x" if "y" in m.get("bands", {}) else "y")
+                    self.assertLessEqual(cage["spacing"], 300)
+                    self.assertAlmostEqual(sum(cage["offsets"]), 0)
+                    self.assertEqual(m["cover"], 100)
+                    self.assertEqual(m["d"], old["d"]-12)
+                    self.assertAlmostEqual(m["z"], old["z"]-12)
+                    self.assertGreater(m["check"]["C_Ed"], old["check"]["C_Ed"])
+                    if m.get("four"):
+                        for axis, band in m["bands"].items():
+                            before = old["bands"][axis]
+                            self.assertEqual(band["c"], before["c"]+12)
+                            self.assertEqual(band["A_s"], before["A_s"])
+                            self.assertNotEqual(band["w_k"], before["w_k"])
+                    else:
+                        self.assertEqual(m["check"]["c"], 112)
+                        self.assertEqual(m["bottom"], 124.5)
+                    bare = fn(dict(opts, n_k=0, s_k=200))["modell"]
+                    self.assertEqual(bare["cage"]["levels"], [])
+                    for key in ("members", "nodes", "check", "bands", "numbers"):
+                        self.assertEqual(m.get(key), bare.get(key))
+                    auto = dict(opts, h=None, steg=0)
+                    self.assertAlmostEqual(fn(auto)["modell"]["h"]-fn(dict(auto, korg="nej"))["modell"]["h"], 12)
+
+    def test_korg_granser(self):
+        for px in (dict(phi_k=0), dict(s_k=0), dict(n_k=0.5), dict(n_k=-1), dict(s_k=1)):
+            with self.assertRaises(ValueError):
+                projektera_tvapal(px)
+            self.assertIsNone(projektera_tvapal(dict(px, korg="nej"))["modell"]["cage"])
+        m = projektera_fyrapal(dict(y_s=150, phi_k=16, n_k=1, h=1200))["modell"]
+        self.assertEqual(m["bottom"], 150)
+        self.assertEqual(m["bands"]["x"]["center"], 126)
+        self.assertEqual(m["cage"]["levels"], [600])
+
     def test_fyrapal_jamvikt(self):
         for options in ({}, dict(b_x=300, b_y=850, delta=45, h=950, R_SLS=450),
                         dict(paltyp="stal", profil="RD90", steg=0, R_SLS=0),
@@ -42,7 +84,7 @@ class TestProjektering(unittest.TestCase):
         self.assertLess(m["angles"][0]["theta"], 45)
         self.assertTrue(m["angle_check"]["ok"])
         self.assertAlmostEqual(m["z"], 625*math.sqrt(math.tan(math.radians(58))**2-1))
-        m = projektera_fyrapal(dict(b_y=1500))["modell"]
+        m = projektera_fyrapal(dict(b_y=1500, korg="nej"))["modell"]
         self.assertFalse(m["angle_check"]["ok"])
         self.assertAlmostEqual(m["angle_max"], 71.81143944)
         self.assertEqual({a["joint"] for a in m["angles"] if not a["ok"]}, {"158", "267", "376", "485"})
@@ -90,7 +132,7 @@ class TestProjektering(unittest.TestCase):
         m = projektera_fyrapal(opts)["modell"]
         self.assertAlmostEqual(m["h"], projektera_tvapal(dict(opts, n_p=2))["modell"]["h"])
         self.assertAlmostEqual(m["angle"], 58)
-        self.assertEqual(m["bottom"], 132.5)
+        self.assertEqual(m["bottom"], 144.5)
         self.assertEqual(m["area_model"], "rektangel")
         self.assertEqual(set(foresla_antal(opts)["bands"]), {"x"})
         wide = projektera_fyrapal(dict(opts, B=3500))["modell"]
@@ -104,7 +146,7 @@ class TestProjektering(unittest.TestCase):
         self.assertAlmostEqual(m["numbers"]["sigma_0"], 14.4)
         self.assertAlmostEqual(m["numbers"]["sigma_1"], 10)
         for key, expected in (("romb", 73147.9089), ("rektangel", 78344.9682), ("sexhorning", 85694.7200)):
-            case = projektera_fyrapal(dict(nodarea=key))["modell"]
+            case = projektera_fyrapal(dict(nodarea=key, korg="nej"))["modell"]
             self.assertAlmostEqual(case["numbers"]["A_2"], expected, places=4)
             self.assertIs(case["checks"]["2"]["ok"], None if key == "sexhorning" else True)
         self.assertEqual(projektera_fyrapal(dict(b_y=600))["modell"]["area_model"], "rektangel")
@@ -114,14 +156,14 @@ class TestProjektering(unittest.TestCase):
             self.assertIsNone(case["checks"]["2"]["ok"])
 
     def test_fyrapal_stalnivaer(self):
-        m = projektera_fyrapal(dict(s=60))["modell"]
+        m = projektera_fyrapal(dict(s=60, korg="nej"))["modell"]
         self.assertEqual(m["bottom"], 120)
         self.assertEqual([m["bands"][k]["d"] for k in "xy"], [890, 870])
-        p = foresla_antal(dict(n_p=4, s=60))["bands"]
+        p = foresla_antal(dict(n_p=4, s=60, korg="nej"))["bands"]
         for axis in "xy":
             self.assertEqual(p[axis]["n"], 8)
             self.assertAlmostEqual(p[axis]["wk"], m["bands"][axis]["w_k"])
-        m = projektera_fyrapal(dict(underst="y", lika="nej", phi_y=16, lager_y=2, s_v_y=25))["modell"]
+        m = projektera_fyrapal(dict(korg="nej", underst="y", lika="nej", phi_y=16, lager_y=2, s_v_y=25))["modell"]
         self.assertEqual(m["bands"]["y"]["center"], 128.5)
         self.assertEqual(m["bands"]["x"]["center"], 167)
         for fn in (projektera_tvapal, projektera_fyrapal):
@@ -131,7 +173,7 @@ class TestProjektering(unittest.TestCase):
                 self.assertEqual(shifted["actual_cc"], 1600)
 
     def test_fyrapal_dragzon(self):
-        px = dict(cc=750, L=1500, B=1500, b_x=500, b_y=500, t=150)
+        px = dict(korg="nej", cc=750, L=1500, B=1500, b_x=500, b_y=500, t=150)
         for lower, upper in (("x", "y"), ("y", "x")):
             bands = projektera_fyrapal(dict(px, h=450, underst=lower))["modell"]["bands"]
             self.assertIn("w_k", bands[lower])
@@ -176,7 +218,7 @@ class TestProjektering(unittest.TestCase):
         # 500 mm horisontell projektion, z = 500 mm ger 45 grader.
         model = projektera_tvapal(dict(cc=1200, b_x=400, alpha_target=45, steg=0,
                                       R_Ed=800, R_SLS=450))["modell"]
-        self.assertAlmostEqual(model["h"], 685)
+        self.assertAlmostEqual(model["h"], 697)
         self.assertEqual(model["nodes"]["N1"], [-100, 0, 0])
         self.assertEqual(model["nodes"]["N2"], [100, 0, 0])
         for member, factor in zip(model["members"], (-math.sqrt(2), -math.sqrt(2), -1, 1)):
@@ -202,7 +244,7 @@ class TestProjektering(unittest.TestCase):
         model = details["modell"]
         self.assertEqual(model["nodes"]["N1"][0], -75)
         self.assertEqual(model["by"], model["width"])
-        self.assertEqual(model["bottom"], 132.5)
+        self.assertEqual(model["bottom"], 144.5)
         dr = {p["namn"]: p["value"] for p in details["delresultat"]["items"]}
         self.assertEqual(dr["z"], model["z"])
         self.assertEqual(dr["A_0"], 300*model["width"])
@@ -215,7 +257,7 @@ class TestProjektering(unittest.TestCase):
         self.assertEqual(b["nodes"]["N4"][0], 850)
         self.assertGreater(a["angle"], 58)
         self.assertLess(b["angle"], 58)
-        self.assertAlmostEqual(b["check"]["T_Ed"], 900*725/1015)
+        self.assertAlmostEqual(b["check"]["T_Ed"], 900*725/1003)
         self.assertEqual(b["check"]["theta_min"], b["angle"])
 
     def test_ogiltiga(self):
@@ -246,7 +288,7 @@ class TestProjektering(unittest.TestCase):
             self.assertAlmostEqual(m["spacing"]["minimum"], limit)
             self.assertEqual(m["width"], 850)
             self.assertEqual(m["check"]["a_0"], 350)
-            self.assertEqual(m["bottom"], 130)
+            self.assertEqual(m["bottom"], 142)
         m = projektera_tvapal(dict(paltyp="stal", cc=799, b_x=300, delta=10))["modell"]
         self.assertFalse(m["spacing"]["ok"])
         self.assertEqual(m["actual_cc"], 819)
@@ -270,6 +312,7 @@ class TestProjektering(unittest.TestCase):
         for px, n in [(dict(s=80), 8), (dict(phi=25), 5), (dict(lager=2), 3),
                       (dict(R_SLS=0), 5), (dict(s=80, n=20, paltyp="stal"), 8)]:
             with self.subTest(px=px):
+                px["korg"] = "nej"
                 original = px.copy()
                 proposal = foresla_antal(px)
                 self.assertEqual(px, original)
@@ -278,7 +321,7 @@ class TestProjektering(unittest.TestCase):
                 self.assertLessEqual(proposal["eta"], 1)
                 self.assertLessEqual(proposal["wk"], .2)
                 self.assertGreaterEqual(proposal["side_cover"], 40)
-        self.assertEqual(foresla_antal(dict(s=80, c_sida=110))["side_cover"], 110)
+        self.assertEqual(foresla_antal(dict(s=80, c_sida=110, korg="nej"))["side_cover"], 110)
 
     def test_vald_bredd(self):
         auto = projektera_tvapal(dict(a_0=270))["modell"]
@@ -290,11 +333,11 @@ class TestProjektering(unittest.TestCase):
         self.assertEqual(own["length"], auto["length"])
         self.assertEqual(own["h"], auto["h"])
         with self.assertRaisesRegex(ValueError, "SLS"):
-            foresla_antal(dict(a_0=270, w_max=.21))
-        self.assertEqual(foresla_antal(dict(a_0=270, B=800, w_max=.21))["n"], 8)
+            foresla_antal(dict(a_0=270, w_max=.21, korg="nej"))
+        self.assertEqual(foresla_antal(dict(a_0=270, B=800, w_max=.21, korg="nej"))["n"], 8)
 
     def test_valda_matt(self):
-        px = dict(typ="vagg", L=2200, B=850, h=985, delta=50, steg=None, alpha_target=None)
+        px = dict(typ="vagg", korg="nej", L=2200, B=850, h=985, delta=50, steg=None, alpha_target=None)
         m = projektera_tvapal(px)["modell"]
         self.assertEqual(m["values"]["kant_x"], 200)
         self.assertEqual(m["by"], 850)
@@ -311,7 +354,7 @@ class TestProjektering(unittest.TestCase):
                            (dict(s=40), "c/c"), (dict(lager=2, s_v=20), "mellan lagren"),
                            (dict(phi=6), "diametern")]:
             with self.subTest(px=px), self.assertRaisesRegex(ValueError, reason):
-                foresla_antal(px)
+                foresla_antal(dict(px, korg="nej"))
 
     def test_widget(self):
         with tempfile.TemporaryDirectory() as td:
@@ -353,7 +396,7 @@ class TestProjektering(unittest.TestCase):
             page = browser.new_page()
             page.set_default_timeout(5000)
             path = Path(td)/"rapport.html"
-            fund = Palfundament(w_max=0.20264)
+            fund = Palfundament(w_max=0.20264, korg="nej")
             self.addCleanup(fund.close)
             fund.exportera_html(path)
             page.goto(path.as_uri())
@@ -390,7 +433,7 @@ class TestProjektering(unittest.TestCase):
                     page.set_viewport_size(dict(width=width, height=960))
                     self.assertTrue(page.locator(".calcs .scroll").evaluate_all(
                         "ns=>ns.every(n=>n.scrollWidth<=n.clientWidth+1)"))
-            four = Palfundament(n_p=4, cc=800, h=500, t=185, R_Ed=1600, R_SLS=630)
+            four = Palfundament(n_p=4, korg="nej", cc=800, h=500, t=185, R_Ed=1600, R_SLS=630)
             self.addCleanup(four.close)
             four.exportera_html(path)
             page.reload()
@@ -420,6 +463,17 @@ class TestProjektering(unittest.TestCase):
             self.assertIn("Vägglast per fackverk", page.locator("[data-id=N_rad]").inner_text())
             self.assertIn("800 mm", page.locator("[data-id=b_eff]").inner_text())
             self.assertEqual(page.locator("[data-id=Ty], [data-id=ry], [data-id=sigma_hy]").count(), 0)
+            four.uppdatera(korg="ja", n_k=2)
+            four.exportera_html(path)
+            page.reload()
+            page.get_by_role("button", name="Beräkningar", exact=True).click()
+            page.locator(".calcs").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
+            base = page.locator("[data-id=c_base] td")
+            self.assertEqual(base.nth(2).text_content(), "100+12")
+            self.assertEqual(base.nth(3).text_content(), "112 mm")
+            for label in ("Bärarmering", "Korg", "Sammanhållning"):
+                page.get_by_role("checkbox", name=label, exact=True).uncheck()
+            self.assertEqual(base.nth(3).text_content(), "112 mm")
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
@@ -430,6 +484,8 @@ class TestProjektering(unittest.TestCase):
             f = Palfundament.oppna(path)
             self.addCleanup(f.close)
             self.assertIsNotNone(f.details)
+            self.assertIsNone(f.result["cage"])
+            self.assertEqual(f.result["bottom"], 110)
             self.assertNotIn("c_top", f.inputs)
             self.assertEqual(f.inputs["c_sida"], 45)
             self.assertNotIn("Täckskikt upptill", f._html())

@@ -195,9 +195,28 @@ Under **Pålar** väljs kvadratisk betongpåle eller cirkulärt stålrör.
 Exempel: `fund.uppdatera(paltyp="stal", profil="RR220", t_p=10, a_pl=300, t_pl=30)`.
 För stål mäts kantmått från plattan och hela den kvadratiska plattan antas
 fördela lasten. Rör, platta och infästning dimensioneras inte här.
-`h_ing` (100 mm som förval) mäts till överkant påle eller platta. Dragbandet
-ligger direkt ovanpå. Böjsnittet använder `min(n*s, B)` som modellantagande.
+`h_ing` (100 mm som förval) mäts till överkant påle eller platta. Utan korg
+ligger dragbandet direkt ovanpå. Böjsnittet använder `min(n*s, B)` som modellantagande.
 Sidotäckskiktet jämförs separat med valt krav, inte ett normbestämt förval.
+
+**Korgarmering** finns för två och fyra pålar, med pelare eller vägg.
+Nya fall har stående C-byglar Ø12 med högst 300 mm c/c och ett par
+liggande C-byglar vid halva höjden. Äldre sparade fall öppnas utan korg.
+
+```python
+fund.uppdatera(korg="ja", phi_k=12, s_k=300, n_k=2)
+```
+
+Stående byglar går tvärs det understa bärlagret. Undersidan av det lagret
+hamnar på `h_ing + phi_k` från UK. Stålnivåer och sprickkontroll följer
+med, liksom automatisk nodnivå och höjd. Ett manuellt `y_s` ligger kvar.
+Endast bärarmeringen räknas in i dragbandets area.
+
+Varje nivå har två motstående liggande C-byglar. `n_k=2` ger fyra byglar
+vid h/3 och 2h/3, `n_k=0` enbart stående. Placering, böjar och överlapp
+är schematiska. Kontrollera montage, upplag och kollisioner separat.
+**Bärarmering**, **Korg** och **Sammanhållning** styr bara visningen.
+Välj `korg="nej"` för att räkna utan korg.
 
 Under **Grundgeometri** styrs **Auto** separat för längd, bredd och höjd.
 Med en 270 mm påle och 250 mm kantmått blir bredden 770 mm. Avmarkera

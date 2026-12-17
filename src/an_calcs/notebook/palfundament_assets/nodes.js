@@ -80,7 +80,7 @@ function nodeDetail(parent,m,id,projection,axis,add){
     add(parent,'p','','Nodcentrum: '+num(v.t/2)+' mm från överkant.');
     add(parent,'p','','Anliggningsyta per nod: '+num(m.four?m.numbers.A_0:v.b_x*m.by/v.n_p,0)+' mm²');
   }else{
-    const bands=m.bands||{x:{...v,center:m.bottom,c:m.cover}};
+    const bands=m.bands||{x:{...v,center:m.bottom,c:m.check.c}};
     const height=Math.max(v.u,m.bottom-m.cover,...Object.values(bands).map(b=>2*b.center-b.c-m.cover));
     const scale=Math.min(200/m.a,150/height),w=m.a*scale;
     const y=h=>185-(h-m.cover)*scale;
@@ -88,6 +88,14 @@ function nodeDetail(parent,m,id,projection,axis,add){
     box(160-w/2,185-v.u*scale,w,v.u*scale,zone,rim);
     label(160,215,'Påltopp');
     label(160,20,'u = '+num(v.u)+' mm',rim);
+    if(m.cage){
+      const radius=v.phi_k*scale/2;
+      if(axis===m.cage.axis)box(4,185-2*radius,312,2*radius,'#0caa68','#008559');
+      else for(const offset of m.cage.offsets){
+        const x=160+(offset-m.nodes['N'+id][axis==='x'?0:1])*scale;
+        if(x>0&&x<320)shape('circle',{cx:x,cy:185-radius,r:radius,fill:'#0caa68'});
+      }
+    }
     for(const [key,b] of Object.entries(bands)){
       for(let j=0;j<b.lager;j++){
         const cy=y(b.c+b.phi/2+j*(b.phi+b.s_v)),r=b.phi*scale/2;
@@ -112,6 +120,7 @@ function nodeDetail(parent,m,id,projection,axis,add){
     for(const [key,b] of Object.entries(bands))
       add(parent,'p','','Stålcentrum '+key.toUpperCase()+' · Ø'+num(b.phi)+': '+num(b.center,2)+' mm');
     add(parent,'p','','Fackverksnod: '+num(m.bottom,2)+' mm');
+    if(m.cage)add(parent,'p','','Korg Ø'+num(v.phi_k)+' · centrum: '+num(m.cover+v.phi_k/2,2)+' mm');
     add(parent,'p','','Påltopp: '+num(m.cover)+' mm');
   }
   svg.setAttribute('aria-label',parent.firstChild.textContent+' · '+(projection?'Projektion':'Snitt '+axis.toUpperCase()));

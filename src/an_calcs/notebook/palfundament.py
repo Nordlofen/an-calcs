@@ -28,6 +28,7 @@ def _unpack(data):
             or "cc" not in data["inputs"]):
         raise ValueError("Ogiltigt projekt för pålfundament.")
     inputs = data["inputs"].copy()
+    inputs.setdefault("korg", "nej")  # Äldre projekt har dragband direkt på pålen.
     inputs.pop("c_top", None)  # Tidigare mått för skänklarnas ändar.
     return data["titel"], inputs
 
@@ -41,6 +42,8 @@ def _projekt(inputs):
 class Palfundament(ProjectStorage, anywidget.AnyWidget):
     """Projektera ett symmetriskt tvåpålsfundament eller ett fyrpålsfundament.
 
+    Korgarmering: korg="ja", phi_k=12 mm, s_k=300 mm (max c/c), n_k=1 nivå.
+    Stående korgbyglar höjer bärarmeringen men tillgodoräknas inte som dragband.
     Palfundament(n_p=4, typ="vagg") ger två parallella tvåpålsfackverk i X.
     Väggen löper längs Y över hela B. Lastfördelning och armering i Y verifieras inte.
     Palfundament(n_p=4) ger en centrerad pelare, lika pålreaktioner och separata band.
@@ -128,6 +131,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         kontroll.panel_schema = deepcopy(Palfundament_kontroll.panel_schema)
         fields = {f["name"]: f for f in kontroll.panel_schema["fields"]}
         fields["c"]["default"] = values["c"]
+        if self.result["cage"]:
+            fields["c"]["help"] = "Ingjutningsdjup plus korgbygelns diameter."
         fields["d"]["computed"]["fields"].append("c")
         panel = Panel(kontroll, key=f"{self.titel} {pale}")
         for key in ("theta", "theta_min"):

@@ -37,7 +37,7 @@ function calculationRows(state){
   const rows=[];
   let vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
     a_0:state.a,B:state.width,L:state.length,h:state.h,d:state.d,z:state.z,b_y:state.by,
-    e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,'Δ':v.delta,
+    e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,'ϕ_k':v.phi_k,'Δ':v.delta,
     C_Ed:check.C_Ed,T_Ed:check.T_Ed,T_SLS:check.T_SLS,'γ_C':q?.gamma_c,'γ_S':q?.gamma_s,'α_cc':q?.alpha_cc};
   const frac=(a,b)=>({tag:'mfrac',args:[[a],[b]]});
   const pow=(a,b)=>({tag:'msup',args:[[a],[b]]});
@@ -63,6 +63,9 @@ function calculationRows(state){
   }
   row('cc','Projekterat pålavstånd','s_p',null,v.cc,'mm','Indata','c/c '+num(v.cc,4)+' mm');
   group='Fackverksgeometri';
+  if(state.cage){
+    row('c_base','UK bärarmering','c','h_ing + ϕ_k',v.h_ing+v.phi_k,'mm','Korg direkt på påltopp eller platta');
+  }
   if(v.L==null) row('L','Fundamentlängd','L','s_p + a_0 + 2 · e_x',state.length,'mm','Före felslagning');
   else row('ex','Kantavstånd till gavel','e_x',frac('L − s_p − a_0','2'),v.kant_x,'mm','Vald längd, före felslagning');
   if(state.four){
@@ -151,8 +154,11 @@ function calculationRows(state){
       suffix='_'+axis;
       vals={...common,...b,'ϕ':b.phi,m:b.lager,T_Ed:common['T_'+axis],T_SLS:common['T_SLS,'+axis]};
       group='Dragband '+axis.toUpperCase()+' · '+(axis==='x'?'N5–N6, N7–N8':'N6–N7, N8–N5');
+      const stackHeights=[v.h_ing];
+      if(state.cage)stackHeights.push(v.phi_k);
+      if(axis!==v.underst)stackHeights.push(state.bands[v.underst].height);
       row('c','Till understa stångens yta','c',null,b.c,'mm','Från underkant',
-        axis===v.underst?num(v.h_ing)+' mm':num(v.h_ing)+' + '+num(state.bands[v.underst].height)+' mm');
+        stackHeights.map(x=>num(x,3)).join(' + ')+' mm');
       row('center','Stålcentrum från UK','y_s,'+axis,['c + ',frac('m · ϕ + (m − 1) · s_v','2')],b.center,'mm','Lika lager');
       row('depth','Effektiv höjd','d_'+axis,'h − y_s,'+axis,b.d,'mm','Till stålets tyngdpunkt');
       row('gap','Fritt mellan banden','a_band','s_f − (n − 1) · s − ϕ',b.gap,'mm','Parallella band');

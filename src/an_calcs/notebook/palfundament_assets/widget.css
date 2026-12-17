@@ -104,6 +104,8 @@
 .apf .legend span+span:before{background:#1162be}
 .apf .message{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#a52d1e;background:#fff7f4}
 .apf .message.banner{top:auto;padding:7px;pointer-events:none;font-size:13px}
+.apf .legend span.cage:before{background:#0caa68}
+.apf .legend span.ties:before{background:#006252}
 .apf .legend span.zone:before{background:#ffcf88;border:1px solid #c46200;height:9px}
 .apf .legend span.nominal:before{background:none;border-top:2px dashed #71459c;border-radius:0;height:0}
 .apf .legend{flex-wrap:wrap;row-gap:4px;max-width:90%}

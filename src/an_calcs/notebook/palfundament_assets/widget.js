@@ -171,6 +171,8 @@ function mount(el, initial, model){
   const area=add(work,'div','area');
   const legend=add(area,'div','legend');
   add(legend,'span','','Trycksträva');add(legend,'span','','Dragband');
+  const cageLegend=add(legend,'span','cage','Stående C');
+  const tieLegend=add(legend,'span','ties','Liggande C');
   const zoneLegend=add(legend,'span','zone','Nodzon');
   const nominalLegend=add(legend,'span','nominal','Teoretiskt läge');
   const host=add(area,'div','host');
@@ -215,7 +217,7 @@ function mount(el, initial, model){
   message.setAttribute('role','alert');
   const toolbar=add(work,'div','layers');
   add(toolbar,'b','','Visa');
-  const flags={Betong:true,Fackverk:true,Armering:true,Mått:true,Beteckningar:true,Krafter:false,Vinklar:false};
+  const flags={Betong:true,Fackverk:true,Armering:true,Korg:true,Sammanhållning:true,Mått:true,Beteckningar:true,Krafter:false,Vinklar:false};
   Object.assign(flags,{Nodzoner:false,Yta:false,Teoretiska:true});
   const layerBoxes={};
   const measures={Fundament:true,Pålavstånd:true,Påltvärsnitt:true,Överbyggnad:true,Nodavstånd:true};
@@ -224,7 +226,9 @@ function mount(el, initial, model){
     const lab=add(wrap,'label'), cb=add(lab,'input');
     cb.type='checkbox';cb.checked=flags[name];
     layerBoxes[name]=cb;
-    lab.append(({Yta:'Projicerad yta',Teoretiska:'Teoretiska lägen'})[name]||name);
+    if(name==='Korg')lab.title='Stående C-byglar';
+    if(name==='Sammanhållning')lab.title='Liggande C-byglar';
+    lab.append(({Armering:'Bärarmering',Yta:'Projicerad yta',Teoretiska:'Teoretiska lägen'})[name]||name);
     if(name==='Krafter') lab.title='Brottgränstillstånd (ULS): pelar- eller vägglast, pålreaktioner och stavkrafter';
     cb.onchange=()=>{
       flags[name]=cb.checked;
@@ -274,6 +278,11 @@ function mount(el, initial, model){
   function layers(){
     value.textContent=slider.value+' %';
     for(const n of [...legend.children].slice(0,2))n.hidden=!flags.Fackverk;
+    const cage=state?.cage;
+    layerBoxes.Korg.parentElement.hidden=!cage;
+    layerBoxes.Sammanhållning.parentElement.hidden=!cage?.levels.length;
+    cageLegend.hidden=!cage||!flags.Korg;
+    tieLegend.hidden=!cage?.levels.length||!flags.Sammanhållning;
     zoneLegend.hidden=!flags.Nodzoner;
     nominalLegend.hidden=!flags.Teoretiska||!state?.values?.delta;
     layerBoxes.Teoretiska.parentElement.hidden=!state?.values?.delta;
@@ -300,12 +309,15 @@ function mount(el, initial, model){
     t_pl:'t_pl',h_ing:'h_ing',kant_x:'e_x',kant_y:'e_y',steg:'Δh',t:'t',u:'u',b_x:'b_x',b_y:'b_y',
     R_Ed:'R_Ed',R_SLS:'R_SLS',delta:'Δx',phi:'ϕ',n:'n',s:'s',lager:'m',s_v:'s_v',
     L:'L',B:'B',h:'h',c_sida:'TB',d_g:'d_g',w_max:'w_max'};
-  Object.assign(symbols,{phi_y:'ϕ_y',n_y:'n_y',s_y:'s_y',lager_y:'m_y',s_v_y:'s_v,y'});
+  Object.assign(symbols,{phi_k:'ϕ_k',s_k:'s_k',n_k:'n_k',phi_y:'ϕ_y',n_y:'n_y',s_y:'s_y',lager_y:'m_y',s_v_y:'s_v,y'});
   const tips={cc:'Projekterat centrumavstånd före felslagning. Rekommendationen beror på påltyp.',
     alpha_target:'Önskad vinkel mellan dragband och diagonal före höjdavrundning och felslagning.',
     y_s:'Gemensam nivå från underkant. Auto: medelvärde av stålcentrum i X och Y, ett modellantagande.',
     a_pl:'Hela plattan antas fördela lasten jämnt. Plåtens bärförmåga kontrolleras inte.',
-    h_ing:'Från fundamentets underkant till överkant påle eller tryckplatta. Första lagret ligger direkt ovanpå.',
+    h_ing:'Från fundamentets underkant till överkant påle eller tryckplatta. Korg eller första bärlager ligger direkt ovanpå.',
+    phi_k:'Samma diameter för stående och liggande C-byglar. Bärarmeringen lyfts en bygeldiameter.',
+    s_k:'Stående byglar fördelas jämnt, tvärs det understa bärlagret.',
+    n_k:'Två motstående liggande C-byglar per nivå. 0 ger endast stående byglar.',
     kant_x:'Från pålens eller plattans kant till gaveln före felslagning.',
     kant_y:'Från pålens eller plattans kant till fundamentets långsida.',
     s:'Centrum till centrum i samma lager. Fritt avstånd är c/c minus stångdiametern.',
@@ -317,7 +329,7 @@ function mount(el, initial, model){
     a_0:'dim:a_0',a_pl:'dim:a_0',h_ing:'dim:h_ing',steg:'dim:h',t:'dim:t',u:'dim:u',
     b_x:'dim:b_x',b_y:'dim:b_y',delta:'P1',R_Ed:'P1',R_SLS:'P1'};
   let nodeInfo, diameter, spacingInfo, steelInfo, coverInfo, edgeInfo, angleInfo, topInfo, deltaInfo;
-  let ySection, areaTable, areaNote, barTitle;
+  let cageInfo, ySection, areaTable, areaNote, barTitle;
 
   function showAreas(){
     areaTable.replaceChildren();areaNote.replaceChildren();
@@ -468,6 +480,11 @@ function mount(el, initial, model){
       topInfo=add(content,'p');
       nodeInfo=add(content,'p');
     }
+    if(name==='Korgarmering'){
+      cageInfo=add(content,'div','advice');
+      cageInfo.setAttribute('aria-live','polite');
+      add(content,'p','','Montagearmering. Ingår inte i dragbandens area.');
+    }
     if(name==='Pålreaktioner') add(content,'p','','Samma vertikala reaktion på varje påle i respektive lastfall.');
     if(name==='Felslagning') deltaInfo=add(content,'p');
     if(name==='Fundament') edgeInfo=add(content,'p');
@@ -492,6 +509,8 @@ function mount(el, initial, model){
     const four=fields.n_p.value==='4';
     const wall=four&&fields.typ.value==='vagg', spatial=four&&!wall;
     area.classList.toggle('four',four);
+    for(const key of ['phi_k','s_k','n_k'])
+      fields[key].closest('.field').hidden=fields.korg.value==='nej';
     const linkedBars=fields.lika.value==='ja';
     fields.y_s.closest('.field').hidden=areaTable.parentElement.hidden=!spatial;
     fields.lika.closest('.field').hidden=fields.underst.closest('.field').hidden=!spatial;
@@ -643,6 +662,13 @@ function mount(el, initial, model){
     if(state?.four!==next.four||state?.wall!==next.wall){chosen=0;detail.hidden=true;area.classList.remove('split')}
     state=next;
     pending(false);
+    cageInfo.replaceChildren();
+    if(next.cage){
+      const {axis,offsets,spacing,levels}=next.cage;
+      add(cageInfo,'div','',offsets.length+' stående i '+axis.toUpperCase()+' · c/c '+num(spacing,2)+' mm');
+      if(levels.length)add(cageInfo,'div','',2*levels.length+' liggande · '+levels.map(z=>num(z,1)).join(' / ')+' mm från UK');
+      add(cageInfo,'div','','UK bärarmering: '+num(next.cover+next.values.phi_k,2)+' mm');
+    }
     showAreas();
     conditions();
     for(const [k,key] of Object.entries(dimensions)){

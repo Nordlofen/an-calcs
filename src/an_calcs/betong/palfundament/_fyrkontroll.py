@@ -9,7 +9,7 @@ from .kontroll import _NODER, _armering, _material, _sprickbredd
 def stalnivaer(v):
     """Hela undre stånggruppen ligger under den korsande gruppen."""
     bands = {}
-    c = v["h_ing"]
+    c = v["h_ing"] + (v["phi_k"] if v["korg"] == "ja" else 0)
     axes = "xy" if v["underst"] == "x" else "yx"
     for axis in ("x" if v["typ"] == "vagg" else axes):
         suffix = "_y" if axis == "y" and v["lika"] == "nej" else ""
