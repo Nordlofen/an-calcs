@@ -10,7 +10,8 @@ def stalnivaer(v):
     """Hela undre stånggruppen ligger under den korsande gruppen."""
     bands = {}
     c = v["h_ing"]
-    for axis in ("xy" if v["underst"] == "x" else "yx"):
+    axes = "xy" if v["underst"] == "x" else "yx"
+    for axis in ("x" if v["typ"] == "vagg" else axes):
         suffix = "_y" if axis == "y" and v["lika"] == "nej" else ""
         band = {key: v[key + suffix] for key in ("phi", "lager", "s", "s_v", "n")}
         height = band["lager"]*band["phi"] + (band["lager"]-1)*band["s_v"]
@@ -56,42 +57,54 @@ def _band(m, axis, band, n):
 def kontrollera(m, bands):
     v = m["values"]
     fck, fyk, fctm, Ecm, fcd, fyd, nu = _material(dict(v, gamma_c=1.5, gamma_s=1.15, alpha_cc=1))
-    ki = _NODER["CTT"]
+    wall = m.get("wall", False)
+    node = "CCT" if wall else "CTT"
+    ki = _NODER[node]
     k0 = 1.10 if m["angle"] >= 55 else 1.0
     limit = k0*ki*nu*fcd
     a, u = m["a"], v["u"]
     theta = math.radians(m["angles"][0]["theta"])
-    rx, ry = (m["actual_cc"]/2-v["b_"+axis]/4 for axis in "xy")
+    rx = m["actual_cc"]/2-v["b_x"]/4
+    ry = 0 if wall else m["actual_cc"]/2-v["b_y"]/4
     beta = math.atan2(ry, rx)
     base = a*a*math.sin(theta)
     extra = a*u*math.cos(theta)
     # Rombanalogin förutsätter att strävans planprojektion följer diagonalen.
     symmetric = v["b_x"] == v["b_y"]
-    areas = {"romb": base+extra/math.sqrt(2) if symmetric else None,
-             "rektangel": base+extra,
-             "sexhorning": base+extra*(math.cos(beta)+math.sin(beta))}
+    areas = {"rektangel": base+extra}
+    if not wall:
+        areas = {"romb": base+extra/math.sqrt(2) if symmetric else None, **areas,
+                 "sexhorning": base+extra*(math.cos(beta)+math.sin(beta))}
     force = -m["members"][0]["uls"]
     m["areas"] = {}
     for key, area in areas.items():
         stress = 1000*force/area if area else None
         m["areas"][key] = dict(area=area, stress=stress, eta=stress/limit if area else None)
-    model = v["nodarea"]
+    model = "rektangel" if wall else v["nodarea"]
     if model == "auto":
         model = "romb" if symmetric else "rektangel"
     m["area_model"] = model
     chosen = m["areas"][model]
-    m["check"].update(C_Ed=force, nodtyp="CTT")
+    m["check"].update(C_Ed=force, nodtyp=node)
     q = m["numbers"] = dict(f_ck=fck, f_yk=fyk, f_ctm=fctm, E_cm=Ecm, f_cd=fcd, f_yd=fyd,
                             gamma_c=1.5, gamma_s=1.15, alpha_cc=1, nu_prim=nu, k_i=ki, k_0=k0,
                             sigma_Rd=limit, theta_min=m["angle"], beta=math.degrees(beta),
                             A_2=chosen["area"], sigma_2=chosen["stress"], sigma_Rd_CCC=nu*fcd,
-                            sigma_1=1000*v["R_Ed"]/a**2, A_0=v["b_x"]*v["b_y"]/4)
+                            sigma_1=1000*v["R_Ed"]/a**2)
+    if wall:
+        # Centrerade tryckremsor utan överlapp eller utstick vid långsidorna.
+        q["b_eff"] = min(m["actual_cc"], m["width"]-m["actual_cc"])
+        q["A_0"] = v["b_x"]*q["b_eff"]/2
+    else:
+        q["A_0"] = v["b_x"]*m["by"]/4
     q["sigma_0"] = 1000*v["R_Ed"]/q["A_0"]
-    for i, axis in enumerate("xy"):
-        area = v["b_y" if axis == "x" else "b_x"]*v["t"]/2
+    axes = "x" if wall else "xy"
+    for i, axis in enumerate(axes):
+        breadth = q["b_eff"] if wall else v["b_y" if axis == "x" else "b_x"]/2
+        area = breadth*v["t"]
         q["A_h"+axis] = area
-        q["sigma_h"+axis] = -1000*m["members"][8+i]["uls"]/area
-    m["bands"] = {axis: _band(m, axis, bands[axis], bands[axis]["n"]) for axis in "xy"}
+        q["sigma_h"+axis] = -1000*m["members"][6 if wall else 8+i]["uls"]/area
+    m["bands"] = {axis: _band(m, axis, bands[axis], bands[axis]["n"]) for axis in axes}
     warnings = []
     if not chosen["area"]:
         warnings.append("Romb kräver 45° i plan. Välj rektangel eller jämför sexhörningen.")
@@ -101,7 +114,7 @@ def kontrollera(m, bands):
         warnings.append("En stångtyngdpunkt ligger ovanför nodzonen.")
     m["node_warning"] = " ".join(warnings)
     m["checks"] = {}
-    for key in ("1", "2", "0", "hx", "hy"):
+    for key in ("1", "2", "0", *("h"+axis for axis in axes)):
         stress = q["sigma_"+key]
         rd = limit if key in ("1", "2") else q["sigma_Rd_CCC"]
         comparison = key == "2" and (model == "sexhorning" or warnings)
@@ -110,7 +123,7 @@ def kontrollera(m, bands):
 
 
 def forslag(m, maximum):
-    """Pröva båda banden vid samma nodnivå; antalet påverkar inte stålnivåerna."""
+    """Pröva aktiva riktningar vid fast nodnivå; antalet påverkar inte stålnivåerna."""
     result = {}
     for axis, band in m["bands"].items():
         if band["phi"] < 8 or band["a_h"] < band["free"] or (
@@ -127,7 +140,7 @@ def forslag(m, maximum):
             if not trial.get("error") and trial["eta_ULS"] <= 1 and trial["eta_w"] <= 1:
                 result[axis] = dict(n=n, total=n*trial["lager"], area=trial["A_s"], wk=trial["w_k"],
                                     side_cover=trial["side_cover"], eta=trial["eta_ULS"])
-        if len(result) == 2:
+        if len(result) == len(m["bands"]):
             return dict(bands=result)
         if m["values"]["lika"] == "ja":
             result.clear()

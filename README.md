@@ -263,7 +263,21 @@ fund = Palfundament(n_p=4, cc=1500, alpha_target=58, s=60)
 fund
 ```
 
-Första varianten har kvadratiskt pålmönster, centrerad rektangulär pelare
+**Vägg:** Välj **Pelare / vägg → Överbyggnad → Vägg** eller ange
+`Palfundament(n_p=4, typ="vagg", b_x=300, s=60)`. Väggen är centrerad,
+har tjocklek `b_x` och löper längs hela B i Y. Två plana fackverk i X
+antas bära halva vägglasten vardera (två lika pålreaktioner per rad).
+Övre noder ligger vid x = ±bₓ/4 i respektive pålrads plan även efter
+felslagning. Höjden beräknas som för två pålar. Armering anges per dragband.
+
+Undre noder räknas som CCT med rektangulär projektion. För övre CCC-noder
+antas en centrerad tryckremsa per rad med bredd `min(s_f, B − s_f)`,
+där `s_f = cc + 2·delta`. Bredden begränsas av kanten och av att remsorna
+inte får överlappa. Detta är ett modellantagande. Lastöverföringen från
+väggen till dessa remsor, böjning längs väggen och tvärarmering i Y måste
+bedömas separat.
+
+**Pelare:** Grundfallet har kvadratiskt pålmönster, centrerad rektangulär pelare
 och lika reaktioner per påle. N1–N4 ligger i respektive fjärdedels centrum
 på djupet t/2. N5–N8 ligger över pålarna på en antagen gemensam nivå
 `y_s` från underkant. Felslagning `delta` är utåtförskjutning **per axel**.

@@ -110,9 +110,10 @@ def _indata(px):
         raise ValueError("Ange 2 eller 4 pålar.")
     hidden = ({"profil", "t_p", "a_pl", "t_pl"} if v["paltyp"] == "betong"
               else {"a_0", "pallangd", "verkningssatt"})
-    if v["n_p"] == 2:
+    planar = v["n_p"] == 2 or v["typ"] == "vagg"
+    if planar:
         hidden.update(("y_s", "nodarea", "lika", "underst"))
-    if v["n_p"] == 2 or v["lika"] == "ja":
+    if planar or v["lika"] == "ja":
         hidden.update(k for k, *_ in GRUPPER["Armering Y"])
     if v["y_s"] is None:
         hidden.add("y_s")
@@ -187,7 +188,7 @@ def _plan(v):
     length = v["L"] if v["L"] is not None else cc + a + 2*v["kant_x"]
     width = v["B"] if v["B"] is not None else transverse + a + 2*v["kant_y"]
     by = width if v["typ"] == "vagg" else v["b_y"]
-    if cc <= a or bx >= 2*cc or bx > length or by > width or (four and by >= 2*cc):
+    if cc <= a or bx >= 2*cc or bx > length or by > width or (four and v["typ"] == "pelare" and by >= 2*cc):
         raise ValueError("Kontrollera pålavstånd, pålsida och anliggningsytans mått.")
     if v["delta"] >= v["kant_x"]:
         raise ValueError("Felslagningen når eller passerar fundamentets gavel.")
@@ -208,8 +209,6 @@ def _nominella(v):
 def _tvapal(v, forhandsvisa):
     steel, spacing, a, length, width, by = _plan(v)
     cc, bx, cover = v["cc"], v["b_x"], v["h_ing"]
-    side_cover = (width - (v["n"]-1)*v["s"] - v["phi"]) / 2
-    strip = min(width, v["n"]*v["s"])
 
     # Resultanterna av två lika halvor av kontaktytan vid jämnt tryck.
     top = {"N1": [-bx/4, 0, 0], "N2": [bx/4, 0, 0]}
@@ -263,6 +262,17 @@ def _tvapal(v, forhandsvisa):
         start, end = f"N{i}", f"N{j}"
         rows.append(dict(start=start, end=end, length=math.dist(nodes[start], nodes[end]),
                          uls=force, sls=force*ratio, angle=angles[i-1]["theta"] if j-i == 2 else 0))
+    geometry = dict(
+        length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
+        cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
+        nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
+        a=a, steel=steel, members=rows, values=v,
+    )
+    if v["n_p"] == 4:
+        return _vaggrader(geometry, model)
+
+    side_cover = (width - (v["n"]-1)*v["s"] - v["phi"]) / 2
+    strip = min(width, v["n"]*v["s"])
     check = {k: v[k] for k in ("a_0", "t", "u", "b_x", "typ", "R_Ed", "phi", "n",
                                 "lager", "s", "s_v", "betong", "stal", "d_g", "w_max")}
     check.update(h=h, c=cover, a_0=a, b_y=by, b_fund=width, ovre=True, nodtyp="CCT", theta=angles[0]["theta"],
@@ -270,13 +280,7 @@ def _tvapal(v, forhandsvisa):
                  T_Ed=tie, T_SLS=tie*ratio)
     if strip < v["n"]*v["s"]:
         check.update(bredd="manuell", b_sprick=strip)
-    geometry = dict(
-        length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
-        cover=cover, by=by, angle=angle, actual_cc=actual_cc, nodes=nodes,
-        nominal=_nominella(v), spacing=spacing, angles=angles, angle_check=_nodvinkel(alpha_min),
-        side_cover=side_cover, strip=strip, a=a, steel=steel,
-        members=rows, check=check, free=minsta_fria(v["phi"], v["d_g"]), values=v,
-    )
+    geometry.update(side_cover=side_cover, strip=strip, check=check, free=minsta_fria(v["phi"], v["d_g"]))
     try:
         details = Palfundament_kontroll(check)
     except ValueError as exc:
@@ -287,8 +291,36 @@ def _tvapal(v, forhandsvisa):
     return details
 
 
+def _vaggrader(m, model):
+    """Placera ett likadant plant tvåpålsfackverk vid varje pålrad."""
+    v = m["values"]
+    nodes, members, angles = {}, [], []
+    # Lokal ordning: övre vänster/höger, undre vänster/höger.
+    for sign, ids in ((-1, (1, 2, 5, 6)), (1, (4, 3, 8, 7))):
+        for i, j in enumerate(ids, 1):
+            x, _, z = m["nodes"][f"N{i}"]
+            nodes[f"N{j}"] = [x, sign*m["actual_cc"]/2, z]
+    for i, j, source in ((1, 5, 0), (2, 6, 1), (3, 7, 1), (4, 8, 0),
+                         (5, 6, 3), (7, 8, 3), (1, 2, 2), (3, 4, 2)):
+        members.append(dict(m["members"][source], start=f"N{i}", end=f"N{j}"))
+        if source < 2:
+            k = j+1 if j % 2 else j-1
+            pair = m["angles"][source]
+            angles.append(dict(pair, strut=f"{i}{j}", joint=f"{i}{j}{k}", axis="x",
+                               ok=_nodvinkel(pair["alpha"])["ok"]))
+    m.update(four=True, wall=True, nodes=dict(sorted(nodes.items())), members=members,
+             angles=angles, angle_max=max(p["alpha"] for p in angles),
+             check=dict(R_Ed=v["R_Ed"], N_Ed=4*v["R_Ed"], N_rad=2*v["R_Ed"]))
+    kontrollera(m, stalnivaer(v))
+    return {"modell": m, "per_fackverk": model}
+
+
 def projektera_fyrapal(px):
-    """Kvadratiskt pålmönster, centrerad pelare och lika pålreaktioner.
+    """Kvadratiskt pålmönster, centrerad pelare eller vägg och lika pålreaktioner.
+
+    typ="vagg": vägg längs Y över hela B, två plana fackverk i X med
+    halva vägglasten vardera. Lastöverföring i Y kontrolleras inte.
+    För pelare gäller följande:
 
     Målvinkeln avser den minsta vinkeln mot ett av de två dragbanden.
     y_s är en gemensam nodnivå från underkant (förval: medel av stålnivåerna).
@@ -296,8 +328,10 @@ def projektera_fyrapal(px):
     sexhörningen är enbart en geometrisk jämförelse.
     """
     v = _indata({"n_p": 4, **px})
-    if v["n_p"] != 4 or v["typ"] != "pelare":
-        raise ValueError("Fyrpålsmodellen gäller en centrerad pelare.")
+    if v["n_p"] != 4:
+        raise ValueError("Använd projektera_tvapal för två pålar.")
+    if v["typ"] == "vagg":
+        return _tvapal(v, False)
     steel, spacing, a, length, width, by = _plan(v)
     cc, bx, bottom = v["cc"], v["b_x"], v["y_s"]
     bands = stalnivaer(v)

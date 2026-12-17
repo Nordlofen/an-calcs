@@ -321,7 +321,7 @@ function mount(el, initial, model){
 
   function showAreas(){
     areaTable.replaceChildren();areaNote.replaceChildren();
-    if(!state.four)return;
+    if(!state.four||state.wall)return;
     const v=state.values;
     for(const [key,item] of Object.entries(state.areas)){
       const row=add(areaTable,'label',state.area_model===key?'current':'');
@@ -354,10 +354,10 @@ function mount(el, initial, model){
         add(preview,'p','',num(b.area,0)+' mm² · ULS '+num(b.eta*100)+' % · '+num(b.wk,4)+' mm');
       }
       const {x,y}=result.bands;
-      if(x.n===v.n&&y.n===state.bands.y.n)add(preview,'p','','Redan valt.');
+      if(x.n===v.n&&(!y||y.n===state.bands.y.n))add(preview,'p','','Redan valt.');
       else button(preview,'Välj förslag',()=>{
         fields.n.value=x.n;
-        if(v.lika==='nej')fields.n_y.value=y.n;
+        if(y&&v.lika==='nej')fields.n_y.value=y.n;
         fields.n.oninput();
       });
       return;
@@ -444,7 +444,6 @@ function mount(el, initial, model){
       input.disabled=!model||!!automatic[k]?.checked;
       input.oninput=()=>{
         clearTimeout(timer);
-        if(k==='n_p'&&input.value==='4') fields.typ.value='pelare';
         if(k==='lika'&&input.value==='nej'&&state?.values?.lika==='ja')
           for(const key of ['n','phi','lager','s','s_v'])fields[key+'_y'].value=fields[key].value;
         conditions();
@@ -491,28 +490,29 @@ function mount(el, initial, model){
   }
   function conditions(){
     const four=fields.n_p.value==='4';
+    const wall=four&&fields.typ.value==='vagg', spatial=four&&!wall;
     area.classList.toggle('four',four);
     const linkedBars=fields.lika.value==='ja';
-    fields.y_s.closest('.field').hidden=areaTable.parentElement.hidden=!four;
-    fields.lika.closest('.field').hidden=fields.underst.closest('.field').hidden=!four;
-    ySection.hidden=!four||linkedBars;
+    fields.y_s.closest('.field').hidden=areaTable.parentElement.hidden=!spatial;
+    fields.lika.closest('.field').hidden=fields.underst.closest('.field').hidden=!spatial;
+    ySection.hidden=!spatial||linkedBars;
     fields.s_v_y.closest('.field').hidden=+fields.lager_y.value<=1;
-    barTitle.textContent=four?(linkedBars?'Armering X och Y':'Armering X'):'Armering';
-    fields.c_sida.closest('.field').firstChild.textContent=four?'Täckskikt sidor X/Y':'Täckskikt sidor';
-    fields.typ.disabled=four||!model;
+    barTitle.textContent=wall?'Armering X per dragband':four?(linkedBars?'Armering X och Y':'Armering X'):'Armering';
+    fields.c_sida.closest('.field').firstChild.textContent=spatial?'Täckskikt sidor X/Y':'Täckskikt sidor';
+    fields.typ.disabled=!model;
     fields.delta.closest('label').firstChild.textContent=four?'Utåt i x- och y-led':'Utåt per påle i x-led';
     fields.delta.setAttribute('aria-label',fields.delta.closest('label').firstChild.textContent);
     const deltaSymbol=fields.delta.closest('label').querySelector('.symbol');
     deltaSymbol.replaceChildren();notation(deltaSymbol,four?'Δ':'Δx');
     deltaInfo.textContent=four?'Varje påle flyttas lika långt utåt i x och y efter höjdvalet.':'Båda pålarna flyttas utåt efter höjdvalet.';
-    topInfo.textContent=four?'Centrerad pelare. Övre noder: x = ±bₓ/4, y = ±bᵧ/4, djup t/2.':'Centrerad last, jämnt tryck. Övre noder: x = ±bₓ/4, djup t/2.';
-    for(const [key,symbol] of Object.entries(four?{slope:'θ_15',angle:'α_min'}:{slope:'θ_13',angle:'α_134'})){
+    topInfo.textContent=wall?'Centrerad vägg längs Y, bᵧ = B. Två plana fackverk i X, ett per pålrad.':four?'Centrerad pelare. Övre noder: x = ±bₓ/4, y = ±bᵧ/4, djup t/2.':'Centrerad last, jämnt tryck. Övre noder: x = ±bₓ/4, djup t/2.';
+    for(const [key,symbol] of Object.entries(four?{slope:'θ_15',angle:wall?'α_156':'α_min'}:{slope:'θ_13',angle:'α_134'})){
       const span=metrics[key].previousElementSibling;
       span.replaceChildren();notation(span,symbol);
     }
-    metrics.angle.parentElement.firstChild.textContent=four?'Minsta vinkel mot dragband':'Vinkel mellan trycksträva och dragband';
+    metrics.angle.parentElement.firstChild.textContent=spatial?'Minsta vinkel mot dragband':'Vinkel mellan trycksträva och dragband';
     metrics.d.parentElement.firstChild.textContent=four?'Djup till dragband':'Effektiv höjd';
-    fields.alpha_target.title=fields.alpha_target.closest('label').firstChild.title=four?
+    fields.alpha_target.title=fields.alpha_target.closest('label').firstChild.title=spatial?
       'Önskad minsta vinkel mot dragbanden i x- och y-led före höjdavrundning och felslagning.':tips.alpha_target;
     fields.kant_x.closest('label').hidden=!automatic.L.checked;
     fields.kant_y.closest('label').hidden=!automatic.B.checked;
@@ -571,6 +571,8 @@ function mount(el, initial, model){
     if(state.warning) add(output,'p','warning','Lokala kontroller saknas: '+state.warning);
     const {values:v,actual_cc:cc,angle_check:limits,members}=state;
     const angleStatus=limits.ok?'Inom intervallet':'Utanför intervallet';
+    if(state.wall&&['Kontroller','Beräkningar'].includes(tab))
+      add(output,'p','','Halva vägglasten antas gå till varje pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.');
     if(tab==='Beräkningar'){calculations();return}
     let headers,rows,keys=[],note='';
     if(tab==='Pålpositioner'){
@@ -602,7 +604,7 @@ function mount(el, initial, model){
       rows=state.angles.map(pair=>['N'+pair.joint[1],'θ_'+pair.strut+' = '+pair.slopeLabel,
         'α_'+pair.joint+' = '+pair.angleLabel,v.h==null?num(v.alpha_target,2)+'°':'–',state.angle_range,
         state.four?(pair.ok?'Inom intervallet':'Utanför intervallet'):angleStatus]);
-      note=state.four?'θ₁₅: lutning för N1–N5. α₁₅₆: vinkeln N1–N5–N6 vid N5. Målvinkeln avser den minsta vinkeln mot dragbanden.':'θ₁₃: lutning för N1–N3. α₁₃₄: vinkeln N1–N3–N4, mätt vid N3. Här ligger sträva och dragband i samma vertikalplan.';
+      note=state.wall?'θ₁₅ = α₁₅₆ eftersom sträva och dragband ligger i samma vertikalplan.':state.four?'θ₁₅: lutning för N1–N5. α₁₅₆: vinkeln N1–N5–N6 vid N5. Målvinkeln avser den minsta vinkeln mot dragbanden.':'θ₁₃: lutning för N1–N3. α₁₃₄: vinkeln N1–N3–N4, mätt vid N3. Här ligger sträva och dragband i samma vertikalplan.';
       note+=v.h==null?' Höjd före avrundning: '+num(state.h0)+' mm.':' Vald höjd: '+num(state.h)+' mm.';
     }else{
       headers=['Kontroll','Villkor','Behov','Gräns / valt','Enhet','Utnyttjande','Status'];
@@ -638,7 +640,7 @@ function mount(el, initial, model){
     if(note) add(output,'p','',note);
   }
   function show(next){
-    if(state?.four!==next.four){chosen=0;detail.hidden=true;area.classList.remove('split')}
+    if(state?.four!==next.four||state?.wall!==next.wall){chosen=0;detail.hidden=true;area.classList.remove('split')}
     state=next;
     pending(false);
     showAreas();
@@ -668,7 +670,7 @@ function mount(el, initial, model){
     const angles=next.angles.map(pair=>({...pair,slopeLabel:formatAngle(pair.theta),angleLabel:formatAngle(pair.alpha)}));
     state={...next,angles,angle_range:limits.minimum+'–'+limits.maximum+'°',angle_label:formatAngle(next.angle)};
     angleInfo.textContent=(limits.ok?'Inom':'Utanför')+' rekommenderat intervall '+state.angle_range+'.';
-    if(next.four) angleInfo.textContent='Största vinkel: '+formatAngle(next.angle_max)+' · '+angleInfo.textContent;
+    if(next.four&&!next.wall) angleInfo.textContent='Största vinkel: '+formatAngle(next.angle_max)+' · '+angleInfo.textContent;
     angleInfo.classList.toggle('bad',!limits.ok);
     report=calculationRows(state);
     diameter.lastChild.textContent=num(spacing.dimension)+' mm';
@@ -687,14 +689,14 @@ function mount(el, initial, model){
       coverInfo.classList.toggle('bad',Object.values(next.bands).some(b=>!b.fits));
       fields.c_sida.classList.toggle('bad',Object.values(next.bands).some(b=>b.side_cover<v.c_sida));
       const y=next.bands.y;
-      fields.s_y.classList.toggle('bad',y.a_h<y.free);
-      fields.s_v_y.classList.toggle('bad',y.s_v<y.free);
+      fields.s_y.classList.toggle('bad',!!y&&y.a_h<y.free);
+      fields.s_v_y.classList.toggle('bad',!!y&&y.s_v<y.free);
     }else{
       coverInfo.textContent='Täckskikt sidor: '+num(next.side_cover)+' mm. Böjsnitt: '+num(next.strip)+' mm.';
       coverInfo.classList.toggle('bad',next.side_cover<v.c_sida);
       fields.c_sida.classList.toggle('bad',next.side_cover<v.c_sida);
     }
-    nodeInfo.textContent=next.four?'N1–N4: (±'+num(v.b_x/4)+'; ±'+num(next.by/4)+') mm, '+num(v.t/2)+' mm under överkant.':
+    nodeInfo.textContent=next.four?'N1–N4: (±'+num(v.b_x/4)+'; ±'+num(next.nodes.N3[1])+') mm, '+num(v.t/2)+' mm under överkant.':
       'N1: x = '+num(next.nodes.N1[0])+' mm. N2: x = '+num(next.nodes.N2[0])+
       ' mm. Båda ligger '+num(next.values.t/2)+' mm under överkant.';
     for(const [k,b] of Object.entries(metrics)){

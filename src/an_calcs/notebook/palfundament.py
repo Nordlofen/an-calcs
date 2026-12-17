@@ -41,7 +41,9 @@ def _projekt(inputs):
 class Palfundament(ProjectStorage, anywidget.AnyWidget):
     """Projektera ett symmetriskt tvåpålsfundament eller ett fyrpålsfundament.
 
-    Palfundament(n_p=4) gäller en centrerad pelare, lika pålreaktioner och separata band.
+    Palfundament(n_p=4, typ="vagg") ger två parallella tvåpålsfackverk i X.
+    Väggen löper längs Y över hela B. Lastfördelning och armering i Y verifieras inte.
+    Palfundament(n_p=4) ger en centrerad pelare, lika pålreaktioner och separata band.
     y_s=None använder medelvärdet av stålnivåerna. Ange y_s i mm för att låsa nivån.
     Nodareorna är modellantaganden, inte en verifiering av hela den rumsliga noden.
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.

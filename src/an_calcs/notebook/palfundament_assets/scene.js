@@ -117,7 +117,7 @@ function scene3d(host, highlight, pickNode) {
     for(const [key,p] of Object.entries(nodes)){
       const upper=Number(key.slice(1))<=v.n_p;
       const center=upper?p:V(p.x,cover+v.u/2,p.z);
-      const geo=new T.BoxGeometry(upper?v.b_x/2:data.a,upper?v.t:v.u,upper?by/(data.four?2:1):data.a);
+      const geo=new T.BoxGeometry(upper?v.b_x/2:data.a,upper?v.t:v.u,upper?(data.wall?data.numbers.b_eff:by/(data.four?2:1)):data.a);
       const solid=new T.Mesh(geo,new T.MeshBasicMaterial({color:0xff9a22,transparent:true,
         opacity:.42,depthTest:false,depthWrite:false}));
       const outline=new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({
@@ -331,7 +331,8 @@ function scene3d(host, highlight, pickNode) {
     const half=pen.measureText(text).width/2+5;
     const tx=Math.max(half,Math.min(W-half,x));
     let ty=y;
-    for(const dy of [0,18,-18,36,-36,54,-54]){
+    for(let i=0;i<=(data.wall?18:6);i++){
+      const dy=Math.ceil(i/2)*(i%2?18:-18);
       ty=Math.max(11,Math.min(H-11,y+dy));
       if(!occupied.some(([a,b,w])=>Math.abs(a-tx)<half+w&&Math.abs(b-ty)<17))break;
     }
@@ -342,7 +343,9 @@ function scene3d(host, highlight, pickNode) {
   function externalLoads(plan,side){
     const {length:L,h,actual_cc:cc,check}=data;
     const color='#184760', narrow=W<530;
-    const values=[{x:0,z:0,load:check.N_Ed,down:true}];
+    const values=data.wall&&view!=='Snitt X'
+      ? [-cc/2,cc/2].map(z=>({x:0,z,load:check.N_rad,down:true}))
+      : [{x:0,z:0,load:check.N_Ed,down:true}];
     const grouped=side||(data.four&&view==='Snitt X');
     for(const {x,z} of piles){
       if((side&&x<0)||(view==='Snitt X'&&z<0)) continue;
@@ -355,6 +358,10 @@ function scene3d(host, highlight, pickNode) {
       if(plan){
         if(data.four&&!down){
           note(cx,cy+(layers.Beteckningar?34:18),'⊙ '+text,color);
+          continue;
+        }
+        if(data.wall){
+          note(cx,cy-24,'⊗ '+text,color);
           continue;
         }
         label(cx,data.four?cy:cy+(down?-1:1)*(narrow?39:45),(down?'⊗ ':'⊙ ')+text,color);
@@ -390,7 +397,7 @@ function scene3d(host, highlight, pickNode) {
         if((front&&p.z<0)||(side&&p.x<0)) continue;
         const twin=section?piles.find(t=>t!==p&&(front?t.x===p.x:t.z===p.z)):null;
         const [x,y]=project(V(p.x,plan?0:-.095*L,p.z));
-        const shift=layers.Krafter&&!plan&&!section?(x<W/2?-14:14):0;
+        const shift=layers.Krafter&&!plan&&!section?(x<W/2?-1:1)*(data.wall?23:14):0;
         note(x+shift,y+(plan?16:0),p.key+(twin?'/'+twin.key:''),'#132c42');
         if(!layers.Fackverk) continue;
         for(const upper of [true,false]){
@@ -408,13 +415,14 @@ function scene3d(host, highlight, pickNode) {
     }
     if(!layers.Fackverk) return;
     const active=members.findIndex((_,i)=>selected==='M'+i);
+    const firstUpper=data.wall?6:8;
     if(layers.Krafter||active>=0){
-      const indices=active>=0?[active]:side?[1,5,9]:front?[0,4,8]:[0,4,5];
+      const indices=active>=0?[active]:data.wall?(side?[1]:front?[0,4,6]:[0,4]):side?[1,5,9]:front?[0,4,8]:[0,4,5];
       for(const i of indices){
-        if(active<0&&i>=8&&narrow)continue;
+        if(active<0&&i>=firstUpper&&narrow)continue;
         const m=members[i];
         const [x,y]=project(nodes[m.start].clone().lerp(nodes[m.end],i<4?.38:.5));
-        note(x,y+(i>=8?-12:14),num(m.uls,1)+' kN',m.uls>0?blue:red);
+        note(x,y+(i>=firstUpper?-12:14),num(m.uls,1)+' kN',m.uls>0?blue:red);
       }
     }
     const slope=selected==='dim:slope'||(active>=0&&active<4);
@@ -422,7 +430,7 @@ function scene3d(host, highlight, pickNode) {
     const member=members[active];
     const a=pair||angles.find(a=>{
       if(slope&&member)return a.strut[0]===member.start[1];
-      if(active>=4&&active<8)return a.joint.slice(1)===member.start[1]+member.end[1];
+      if(active>=4&&active<firstUpper)return a.joint.slice(1)===member.start[1]+member.end[1];
       return selected==='N'+a.joint[1]||selected==='P'+a.joint[0]||selected==='N'+a.joint[0];
     })||angles.find(a=>!a.ok)||angles.find(a=>a.alpha===data.angle);
     const indexed=s=>[...s].map(d=>'₀₁₂₃₄₅₆₇₈₉'[d]).join('');
@@ -602,7 +610,7 @@ function scene3d(host, highlight, pickNode) {
       pen.strokeStyle=color;pen.lineWidth=2;pen.stroke();
     }
     polygon(hull,teal,'#14b69e55',false);
-    if(data.four&&data.area_model!=='sexhorning')polygon(face,'#133752','#ffffff55',true);
+    if(data.four&&!data.wall&&data.area_model!=='sexhorning')polygon(face,'#133752','#ffffff55',true);
     pen.restore();
   }
 
@@ -750,7 +758,7 @@ function scene3d(host, highlight, pickNode) {
   const ro=new ResizeObserver(resize); ro.observe(host);
   return {
     update(next){
-      const first=!data||data.four!==next.four;
+      const first=!data||data.four!==next.four||data.wall!==next.wall;
       if(first){selected='';active=1}
       data=next;v=data.values;
       geometry();fit(first||camera.position.lengthSq()===0);

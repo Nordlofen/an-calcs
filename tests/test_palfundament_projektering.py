@@ -17,11 +17,12 @@ from an_calcs.notebook import Palfundament
 class TestProjektering(unittest.TestCase):
     def test_fyrapal_jamvikt(self):
         for options in ({}, dict(b_x=300, b_y=850, delta=45, h=950, R_SLS=450),
-                        dict(paltyp="stal", profil="RD90", steg=0, R_SLS=0)):
+                        dict(paltyp="stal", profil="RD90", steg=0, R_SLS=0),
+                        dict(typ="vagg", delta=50, lager=2, h=950)):
             m = projektera_fyrapal(options)["modell"]
             self.assertEqual(len(m["nodes"]), 8)
-            self.assertEqual(len(m["members"]), 12)
-            self.assertEqual(len(m["angles"]), 8)
+            self.assertEqual(len(m["members"]), 8 if m.get("wall") else 12)
+            self.assertEqual(len(m["angles"]), 4 if m.get("wall") else 8)
             self.assertEqual(m["check"]["N_Ed"], 3600)
             for case, key in (("uls", "R_Ed"), ("sls", "R_SLS")):
                 # Kontrollera varje nod i den färdiga modellen, inklusive övre tryckringen.
@@ -45,10 +46,57 @@ class TestProjektering(unittest.TestCase):
         self.assertFalse(m["angle_check"]["ok"])
         self.assertAlmostEqual(m["angle_max"], 71.81143944)
         self.assertEqual({a["joint"] for a in m["angles"] if not a["ok"]}, {"158", "267", "376", "485"})
-        for px in (dict(typ="vagg"), dict(alpha_target=45), dict(y_s=100),
+        for px in (dict(alpha_target=45), dict(y_s=100),
                    dict(B=1800), dict(kant_y=100, delta=100), dict(n_p=3)):
             with self.assertRaises(ValueError):
                 projektera_fyrapal(px)
+
+    def test_fyrapal_vagg(self):
+        opts = dict(typ="vagg", b_x=600, cc=650, L=1450, B=1450, h=550, delta=50,
+                    paltyp="stal", profil="RR170", a_pl=350, n=6, s=90)
+        m = projektera_fyrapal(opts)["modell"]
+        self.assertEqual(m["by"], 1450)
+        self.assertEqual(m["nodes"]["N1"], [-150, -375, 0])
+        self.assertEqual(m["nodes"]["N3"], [150, 375, 0])
+        self.assertEqual(m["nominal"][2], [325, 325])
+        self.assertEqual(m["check"]["N_rad"], 1800)
+        self.assertEqual(m["check"]["nodtyp"], "CCT")
+        self.assertEqual(set(m["checks"]), {"1", "2", "0", "hx"})
+        self.assertEqual(set(m["areas"]), {"rektangel"})
+        self.assertEqual(set(m["bands"]), {"x"})
+        self.assertEqual({a["joint"] for a in m["angles"]}, {"156", "265", "378", "487"})
+        q = m["numbers"]
+        self.assertEqual(q["b_eff"], 700)
+        self.assertEqual(q["A_0"], 210000)
+        self.assertEqual(q["A_hx"], 105000)
+        self.assertAlmostEqual(q["sigma_0"], 900000/210000)
+        self.assertEqual(q["k_i"], 0.85)
+        same = projektera_tvapal(dict(opts, B=700))
+        per_row = same["modell"]
+        for bar, index in zip(m["members"], (0, 1, 1, 0, 3, 3, 2, 2)):
+            self.assertEqual(m["nodes"][bar["start"]][1], m["nodes"][bar["end"]][1])
+            for key in ("uls", "sls", "length"):
+                self.assertAlmostEqual(bar[key], per_row["members"][index][key])
+        results = {p["namn"]: p["value"] for group in ("delresultat", "slutresultat")
+                   for p in same[group]["items"]}
+        for key in ("sigma_0", "sigma_1", "sigma_2", "sigma_Rd", "A_2"):
+            self.assertAlmostEqual(q[key], results[key])
+        self.assertAlmostEqual(q["sigma_hx"], results["sigma_h"])
+        self.assertAlmostEqual(m["bands"]["x"]["w_k"], results["w_k"])
+
+    def test_fyrapal_vagg_auto(self):
+        opts = dict(n_p=4, typ="vagg", steg=0, s=60, lager=2, y_s=200, underst="y",
+                    lika="nej", phi_y=32, nodarea="sexhorning")
+        m = projektera_fyrapal(opts)["modell"]
+        self.assertAlmostEqual(m["h"], projektera_tvapal(dict(opts, n_p=2))["modell"]["h"])
+        self.assertAlmostEqual(m["angle"], 58)
+        self.assertEqual(m["bottom"], 132.5)
+        self.assertEqual(m["area_model"], "rektangel")
+        self.assertEqual(set(foresla_antal(opts)["bands"]), {"x"})
+        wide = projektera_fyrapal(dict(opts, B=3500))["modell"]
+        self.assertEqual(wide["numbers"]["b_eff"], 1500)
+        with self.assertRaisesRegex(ValueError, "långsida"):
+            projektera_fyrapal(dict(opts, kant_x=300, delta=250))
 
     def test_fyrapal_tryckytor(self):
         m = projektera_fyrapal({})["modell"]
@@ -111,6 +159,14 @@ class TestProjektering(unittest.TestCase):
             f.spara(path)
             g = Palfundament.oppna(path)
             self.addCleanup(g.close)
+            self.assertEqual(g.result, f.result)
+            g.uppdatera(typ="vagg")
+            g.spara(path)
+            wall = Palfundament.oppna(path)
+            self.addCleanup(wall.close)
+            self.assertTrue(wall.result["wall"])
+            self.assertEqual(g.result, wall.result)
+            g.uppdatera(typ="pelare")
             self.assertEqual(g.result, f.result)
             g.uppdatera(n_p=2, B=None)
             self.assertEqual(len(g.result["nodes"]), 4)
@@ -351,6 +407,19 @@ class TestProjektering(unittest.TestCase):
                 self.assertEqual(cells.nth(1).text_content(), formula)
                 self.assertEqual(" ".join(cells.nth(2).text_content().split()), substitution)
                 self.assertEqual(" ".join(cells.nth(3).inner_text().split()), result + " kN")
+            four.uppdatera(typ="vagg", h=None, cc=1500, s=60)
+            four.exportera_html(path)
+            page.reload()
+            page.get_by_role("button", name="Kontroller", exact=True).click()
+            checks = page.locator(".output").inner_text()
+            self.assertIn("Under vägg", checks)
+            self.assertIn("Undre nod (CCT)", checks)
+            self.assertNotIn("Dragband Y", checks)
+            page.get_by_role("button", name="Beräkningar", exact=True).click()
+            page.locator(".calcs").evaluate_all("ds=>ds.forEach(d=>d.open=true)")
+            self.assertIn("Vägglast per fackverk", page.locator("[data-id=N_rad]").inner_text())
+            self.assertIn("800 mm", page.locator("[data-id=b_eff]").inner_text())
+            self.assertEqual(page.locator("[data-id=Ty], [data-id=ry], [data-id=sigma_hy]").count(), 0)
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
