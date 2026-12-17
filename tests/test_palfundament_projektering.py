@@ -10,11 +10,64 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT.parent / "an-print" / "src")]
 
-from an_calcs.betong.palfundament.projektering import foresla_antal, projektera_tvapal
+from an_calcs.betong.palfundament.projektering import foresla_antal, projektera_fyrapal, projektera_tvapal
 from an_calcs.notebook import Palfundament
 
 
 class TestProjektering(unittest.TestCase):
+    def test_fyrapal_jamvikt(self):
+        for options in ({}, dict(b_x=300, b_y=850, delta=45, h=950, R_SLS=450),
+                        dict(paltyp="stal", profil="RD90", steg=0, R_SLS=0)):
+            m = projektera_fyrapal(options)["modell"]
+            self.assertEqual(len(m["nodes"]), 8)
+            self.assertEqual(len(m["members"]), 12)
+            self.assertEqual(len(m["angles"]), 8)
+            self.assertEqual(m["check"]["N_Ed"], 3600)
+            for case, key in (("uls", "R_Ed"), ("sls", "R_SLS")):
+                # Kontrollera varje nod i den färdiga modellen, inklusive övre tryckringen.
+                for node, xyz in m["nodes"].items():
+                    residual = [0, 0, m["values"][key]*(1 if xyz[2]<0 else -1)]
+                    for bar in m["members"]:
+                        if node not in (bar["start"], bar["end"]):
+                            continue
+                        other = bar["start"] if node == bar["end"] else bar["end"]
+                        for k, coord in enumerate(m["nodes"][other]):
+                            residual[k] += bar[case]*(coord-xyz[k])/bar["length"]
+                    self.assertLess(math.hypot(*residual), 1e-7)
+
+    def test_fyrapal_vinklar(self):
+        m = projektera_fyrapal(dict(steg=0))["modell"]
+        self.assertAlmostEqual(m["angle"], 58)
+        self.assertLess(m["angles"][0]["theta"], 45)
+        self.assertTrue(m["angle_check"]["ok"])
+        self.assertAlmostEqual(m["z"], 625*math.sqrt(math.tan(math.radians(58))**2-1))
+        m = projektera_fyrapal(dict(b_y=1500))["modell"]
+        self.assertFalse(m["angle_check"]["ok"])
+        self.assertAlmostEqual(m["angle_max"], 71.81143944)
+        self.assertEqual({a["joint"] for a in m["angles"] if not a["ok"]}, {"158", "267", "376", "485"})
+        for px in (dict(typ="vagg"), dict(alpha_target=45), dict(y_s=100),
+                   dict(B=1800), dict(kant_y=100, delta=100), dict(n_p=3)):
+            with self.assertRaises(ValueError):
+                projektera_fyrapal(px)
+
+    def test_fyrapal_projekt(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"fyra.json"
+            f = Palfundament(n_p=4, B=2500, L=2300, delta=25)
+            self.addCleanup(f.close)
+            self.assertEqual(f.result["values"]["kant_y"], 350)
+            self.assertEqual(f.result["nodes"]["N7"][:2], [775, 775])
+            self.assertNotIn("checks", f.result)
+            with self.assertRaisesRegex(ValueError, "nodkontroll"):
+                f.panel()
+            f.spara(path)
+            g = Palfundament.oppna(path)
+            self.addCleanup(g.close)
+            self.assertEqual(g.result, f.result)
+            g.uppdatera(n_p=2, B=None)
+            self.assertEqual(len(g.result["nodes"]), 4)
+            self.assertIn("checks", g.result)
+
     def test_symmetri_och_krafter(self):
         # 500 mm horisontell projektion, z = 500 mm ger 45 grader.
         model = projektera_tvapal(dict(cc=1200, b_x=400, alpha_target=45, steg=0,

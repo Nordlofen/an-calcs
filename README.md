@@ -153,7 +153,7 @@ fund = Palfundament(titel="PF01", cc=1500, alpha_target=58)
 fund
 ```
 
-Modellen gäller två vertikala pålar i x-led med lika reaktioner per lastfall.
+Förvalet är två vertikala pålar i x-led med lika reaktioner per lastfall.
 Ange ULS och SLS **per påle** i kN, mått i mm utom pållängden i meter.
 För en centrerad pelare eller vägg med jämnt tryck placeras övre noder i
 respektive halvas tyngdpunkt: x = ±bₓ/4, y = 0, djup t/2. En vägg löper
@@ -249,6 +249,31 @@ Three.js 0.180.0 och Lucide 0.468.0 ingår lokalt i
 `notebook/palfundament_assets/vendor.js`. Vid ombyggnad av `vendor-entry.js`
 använd esbuild 0.25.12 med `--bundle --format=iife --global-name=PF --minify`
 och behåll licenstexterna i början av filen.
+
+### Fyrpålsfundament: geometri och krafter
+
+Välj **Grundgeometri → Antal pålar → 4 st** eller kör:
+
+```python
+fund = Palfundament(n_p=4, cc=1500, alpha_target=58, y_s=120)
+fund
+```
+
+Första varianten har kvadratiskt pålmönster, centrerad rektangulär pelare
+och lika reaktioner per påle. N1–N4 ligger i respektive fjärdedels centrum
+på djupet t/2. N5–N8 ligger över pålarna på en antagen gemensam nivå
+`y_s` från underkant. Felslagning `delta` är utåtförskjutning **per axel**.
+Egna L, B och h kan anges oberoende av varandra.
+
+Automatisk höjd utgår från minsta vinkeln mot de två dragbanden vid
+varje påle före avrundning och felslagning. Vid N5 är det α₁₅₆ och α₁₅₈.
+θ₁₅ mäts mot horisontalplanet. Fliken Vinklar visar alla åtta kombinationer.
+Stavkrafter omfattar fyra diagonaler, fyra dragband och fyra övre
+trycksträvor. I Python finns de i `fund.result["members"]`.
+
+Endast pålavstånd och vinkelintervall jämförs med rekommendationerna.
+Ingen dimensionering av noder, armering, förankring eller sprickbredd ingår.
+Tvåpålsmodellens armeringsförslag och lokala panel används inte i detta läge.
 
 ## Pålfundament: lokal kontroll
 

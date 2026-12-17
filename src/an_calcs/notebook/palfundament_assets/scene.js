@@ -17,7 +17,7 @@ function scene3d(host, highlight) {
   sun.position.set(3,8,5);
   scene.add(sun,new T.AmbientLight(0xffffff,1.65));
   const red = '#d83623', blue = '#1162be', teal = '#007970';
-  let data, v, group, parts, nodes, view='3D', selected='', W, H, layers={}, opacity=.2;
+  let data, v, group, parts, nodes, piles, view='3D', selected='', W, H, layers={}, opacity=.2;
   const ray = new T.Raycaster();
   // Seeded grain gives the opaque pile heads a consistent concrete finish.
   const tile = document.createElement('canvas');
@@ -86,31 +86,34 @@ function scene3d(host, highlight) {
     box(L,h,B,0,h/2,0,true);
     const col=.17*L;
     box(v.b_x,col,by,0,h+col/2,0,false,'column');
-    for (const sign of [-1,1]){
-      const key=sign<0?'P1':'P2';
-      const x=sign*cc/2;
+    piles=Array.from({length:v.n_p},(_,i)=>{
+      const node='N'+(i+1+v.n_p), [x,y]=data.nodes[node];
+      return {node,key:'P'+(i+1),x,z:-y};
+    });
+    for (const {key,x,z} of piles){
       if(!data.steel){
-        box(data.a,cover+.19*L,data.a,x,(cover-.19*L)/2,0,false,key);
+        box(data.a,cover+.19*L,data.a,x,(cover-.19*L)/2,z,false,key);
         continue;
       }
       const top=cover-v.t_pl, base=-.19*L, radius=data.spacing.dimension/2;
       const metal={color:0x788b9d,metalness:.25,roughness:.48};
-      mesh(new T.BoxGeometry(data.a,v.t_pl,data.a),metal,V(x,top+v.t_pl/2,0),'',key);
+      mesh(new T.BoxGeometry(data.a,v.t_pl,data.a),metal,V(x,top+v.t_pl/2,z),'',key);
       for(const r of [radius,radius-v.t_p]){
         const geo=new T.CylinderGeometry(r,r,top-base,48,1,true);
-        mesh(geo,r===radius?metal:{color:0x394857,side:T.BackSide},V(x,(base+top)/2,0),'',key);
+        mesh(geo,r===radius?metal:{color:0x394857,side:T.BackSide},V(x,(base+top)/2,z),'',key);
       }
-      mesh(new T.RingGeometry(radius-v.t_p,radius,48),metal,V(x,base,0),'',key).rotation.x=Math.PI/2;
+      mesh(new T.RingGeometry(radius-v.t_p,radius,48),metal,V(x,base,z),'',key).rotation.x=Math.PI/2;
     }
     nodes={};
     for (const [k,[x,y,z]] of Object.entries(data.nodes)){
       const p=V(x,z+h-v.t/2,-y);
       nodes[k]=p;
-      mesh(new T.SphereGeometry(28*scale,24,16),{color:k==='N1'||k==='N2'?red:blue},
+      mesh(new T.SphereGeometry(28*scale,24,16),{color:z===0?red:blue},
         p,'Fackverk',k);
     }
     for (const [i,m] of data.members.entries())
-      rod(nodes[m.start],nodes[m.end],11*scale,i===3?blue:red,'M'+i);
+      rod(nodes[m.start],nodes[m.end],11*scale,m.uls>0?blue:red,'M'+i);
+    if(data.four) return;
     // Schematic legs end just below the top, with a common tip level for all layers.
     const top=h-.03*(h-(2*bottom-cover));
     for(let i=0;i<v.n;i++) for(let j=0;j<v.lager;j++){
@@ -156,7 +159,7 @@ function scene3d(host, highlight) {
     if(reset){
       controls.target.copy(center);
       camera.up.set(0,view==='Plan'?0:1,view==='Plan'?-1:0);
-      const direction={'3D':[.44,.36,1],Plan:[0,1,0],'Snitt X':[0,0,1],'Snitt Y':[1,0,0]}[view];
+      const direction={'3D':data.four?[.6,.68,1]:[.44,.36,1],Plan:[0,1,0],'Snitt X':[0,0,1],'Snitt Y':[1,0,0]}[view];
       camera.position.copy(V(...direction).normalize().multiplyScalar(camera===ortho?3*span:distance).add(center));
       camera.zoom=1;
       controls.enableRotate=view==='3D';
@@ -172,8 +175,8 @@ function scene3d(host, highlight) {
       const p=V(x*L/2,y*(h/2+.18*L),z*B/2).applyQuaternion(camera.quaternion.clone().invert());
       dx=Math.max(dx,Math.abs(p.x)); dy=Math.max(dy,Math.abs(p.y));
     }
-    const heightFraction = view==='3D' && W>530 ? .78 : .72;
-    const height=view==='Plan'?Math.min(H*heightFraction,Math.max(1,H-182)):H*heightFraction;
+    const heightFraction = data.four&&W<530 ? .57 : view==='3D' && W>530 ? .78 : .72;
+    const height=view==='Plan'?Math.min(H*heightFraction,Math.max(1,H-(data.four?132:182))):H*heightFraction;
     const unit=Math.max(2*dx/(W*.79),2*dy/height);
     Object.assign(ortho,{left:-W*unit/2,right:W*unit/2,top:H*unit/2,bottom:-H*unit/2,far:10*span});
     Object.assign(perspective,{aspect:W/H,fov:360/Math.PI*Math.atan(H*unit/(2*distance)),
@@ -281,13 +284,13 @@ function scene3d(host, highlight) {
     const narrow=W<530;
     // Both piles have the same section. Point to one, not the schematic shaft length.
     const sign=side?1:plan||front?-1:-near;
-    const foot=V(sign*cc/2,plan?data.cover:-.19*L,plan?a/2:0);
+    const foot=V(sign*cc/2,plan?data.cover:-.19*L,(plan?a/2:0)+(data.four?near*cc/2:0));
     const [x,y]=project(foot);
     const dir=x<W/2?-1:1;
     const lines=steel?['Ø'+num(spacing.dimension)+' × '+num(v.t_p),
       'Plåt '+num(a)+' × '+num(a)+' × '+num(v.t_pl)]:['a₀ '+num(a)+' mm'];
     if(narrow&&view==='3D'&&layers.Krafter){
-      label(W/2,H-12,lines.join(' · '));
+      label(W/2,H-(data.four?15:12),lines.join(' · '));
       return;
     }
     const pad=narrow?14:22, row=narrow?14:17;
@@ -301,19 +304,28 @@ function scene3d(host, highlight) {
   function externalLoads(plan,side){
     const {length:L,h,actual_cc:cc,check}=data;
     const color='#184760', narrow=W<530;
-    const values=[{x:0,load:check.N_Ed,down:true}];
-    for(const sign of side?[1]:[-1,1]) values.push({x:sign*cc/2,load:check.R_Ed,down:false});
-    for(const {x,load,down} of values){
-      const [cx,cy]=project(V(x,down?h+.17*L:-.19*L,0));
-      const text=(side&&!down?'2 × ':'')+num(load,1)+' kN';
+    const values=[{x:0,z:0,load:check.N_Ed,down:true}];
+    const grouped=side||(data.four&&view==='Snitt X');
+    for(const {x,z} of piles){
+      if((side&&x<0)||(view==='Snitt X'&&z<0)) continue;
+      values.push({x,z,load:check.R_Ed,down:false});
+    }
+    for(const {x,z,load,down} of values){
+      const [cx,cy]=project(V(x,down?h+.17*L:-.19*L,z));
+      const text=(grouped&&!down?'2 × ':'')+num(load,1)+' kN';
+      const compact=data.four&&!down&&view==='3D';
       if(plan){
-        label(cx,cy+(down?-1:1)*(narrow?39:45),(down?'⊗ ':'⊙ ')+text,color);
+        if(data.four&&!down){
+          label(cx,cy+17,'⊙',color);
+          continue;
+        }
+        label(cx,data.four?cy:cy+(down?-1:1)*(narrow?39:45),(down?'⊗ ':'⊙ ')+text,color);
         continue;
       }
-      const [px,py]=project(V(x,down?h:0,0));
-      const len=Math.min(narrow?23:36,Math.hypot(py-cy,px-cx)*.84);
+      const [px,py]=project(V(x,down?h:0,z));
+      const len=Math.min(narrow?23:36,Math.hypot(py-cy,px-cx)*(compact ? .52 : .84));
       if(len<10){
-        label(cx,cy+(down?-1:1)*24,(down?'⊗ ':'⊙ ')+text,color);
+        label(cx,cy+(down?-1:1)*24,(down?'⊗ ':'⊙ ')+(compact?'':text),color);
         continue;
       }
       const angle=Math.atan2(py-cy,px-cx);
@@ -323,12 +335,81 @@ function scene3d(host, highlight) {
         for(const s of [-1,1]) line([len-7,4*s],[len,0],ink,width);
       }
       pen.restore();
-      const dir=down||side?1:cx<W/2?-1:1;
+      if(compact) continue;
+      const dir=down||(side&&!data.four)?1:cx<W/2?-1:1;
       const space=(narrow?3.4:4.2)*text.length+9;
       const tx=cx+dir*space;
       const offset=tx<space||tx>W-space?-dir:dir;
       label(cx+offset*space,cy+Math.sin(angle)*len*.4,text,color);
     }
+  }
+  function fourLabels(plan,front,side,narrow){
+    const section=front||side;
+    const {length:L,members,angles}=data;
+    const pair=angles.find(a=>'joint:'+a.joint===selected);
+    if(layers.Beteckningar){
+      for(const [i,p] of piles.entries()){
+        if((front&&p.z<0)||(side&&p.x<0)) continue;
+        const twin=section?piles.find(t=>t!==p&&(front?t.x===p.x:t.z===p.z)):null;
+        const [x,y]=project(V(p.x,plan?0:-.095*L,p.z));
+        const shift=layers.Krafter&&!plan&&!section?(x<W/2?-14:14):0;
+        label(x+shift+(plan&&layers.Krafter?15:0),y+(plan?16:0),p.key+(twin?'/'+twin.key:''),'#132c42');
+        if(!layers.Fackverk) continue;
+        for(const upper of [true,false]){
+          const node=upper?'N'+(i+1):p.node;
+          const [sx,sy]=project(nodes[node]);
+          const tx=sx+(sx<W/2?-1:1)*(narrow?14:22);
+          const ty=sy+(upper&&!section&&sy>project(V(0,data.h-v.t/2,0))[1]?1:-1)*(narrow?15:22);
+          const other=twin?(upper?'N'+(piles.indexOf(twin)+1):twin.node):'';
+          if(!narrow||!upper||plan||section){
+            line([sx,sy],[tx,ty],'#526574',.9);
+            label(tx,ty,node+(other?'/'+other:''),upper?red:blue);
+          }
+        }
+      }
+    }
+    if(!layers.Fackverk) return;
+    if(layers.Krafter||selected.startsWith('M')){
+      // Repeated forces are labelled once per direction. Hover identifies an individual member.
+      const active=members.findIndex((_,i)=>selected==='M'+i);
+      const indices=active>=0?[active]:side?[1,5,9]:front?[0,4,8]:[];
+      if(!section&&layers.Krafter){
+        const forces=['Påle  '+num(v.R_Ed)+' kN','Diagonal  '+num(members[0].uls)+' kN',
+          'Drag x  '+num(members[4].uls)+' kN','Drag y  '+num(members[5].uls)+' kN'];
+        const inks=['#184760',red,blue,blue];
+        forces.forEach((text,i)=>{
+          if(!narrow) label(93,52+19*i,text,inks[i]);
+          else label(73,39+15*i,text,inks[i]);
+        });
+      }
+      for(const i of indices){
+        const m=members[i];
+        const [x,y]=project(nodes[m.start].clone().lerp(nodes[m.end],.5));
+        if(active<0&&i>=8&&(narrow||!section)) continue;
+        const dx=i===5&&!side?38:0;
+        label(x+dx,y+(i>=8?-12:14),num(m.uls,1)+' kN',m.uls>0?blue:red);
+      }
+    }
+    if(!layers.Vinklar&&!pair&&!['dim:slope','dim:angle'].includes(selected)) return;
+    const a=pair||angles.find(a=>!a.ok)||angles.find(a=>a.alpha===data.angle);
+    const indexed=s=>[...s].map(d=>'₀₁₂₃₄₅₆₇₈₉'[d]).join('');
+    const x=W-(narrow?48:64), y=narrow?(plan?14:52):24;
+    label(x,y,'θ'+indexed(a.strut)+' = '+a.slopeLabel,teal);
+    label(x,y+18,'α'+indexed(a.joint)+' = '+a.angleLabel,a.ok?teal:'#ae2614');
+    const [top,at,end]=[...a.joint].map(i=>nodes['N'+i]);
+    const u=top.clone().sub(at).normalize();
+    const t=end.clone().sub(at).normalize();
+    if(selected==='dim:slope'){
+      t.copy(u).setY(0).normalize();
+      line(project(at),project(at.clone().addScaledVector(t,.26*at.distanceTo(top))),teal);
+    }
+    const normal=u.clone().cross(t).normalize();
+    if(Math.abs(normal.dot(camera.position.clone().sub(controls.target).normalize()))<.14) return;
+    const radius=.19*Math.min(at.distanceTo(top),at.distanceTo(end));
+    const radians=t.angleTo(u);
+    pen.beginPath();
+    for(let i=0;i<=32;i++) pen.lineTo(...project(at.clone().addScaledVector(t.clone().applyAxisAngle(normal,-radians*i/32),radius)));
+    pen.strokeStyle=a.ok?teal:'#ae2614';pen.lineWidth=2;pen.stroke();
   }
   function annotate(){
     const {length:L,width:B,h,actual_cc:cc,by}=data;
@@ -341,7 +422,10 @@ function scene3d(host, highlight) {
       pen.fillRect(x0,y0,x1-x0,y1-y0);pen.strokeRect(x0,y0,x1-x0,y1-y0);
       const a=project(V(0,h,-by/2)), b=project(V(0,h,by/2));
       pen.setLineDash([4,3]);line(a,b,red);pen.setLineDash([]);
-      if(layers.Fackverk) for(const k of ['N1','N2']){
+      if(data.four){
+        pen.setLineDash([4,3]);line(project(V(-v.b_x/2,h,0)),project(V(v.b_x/2,h,0)),red);pen.setLineDash([]);
+      }
+      if(layers.Fackverk) for(const k of Object.keys(nodes).slice(0,v.n_p)){
         const [x,y]=project(nodes[k]);
         pen.fillStyle=red;pen.beginPath();pen.arc(x,y,5,0,Math.PI*2);pen.fill();
       }
@@ -349,14 +433,14 @@ function scene3d(host, highlight) {
     const right=camera.position.x>=controls.target.x?1:-1;
     const near=camera.position.z>=controls.target.z?1:-1;
     const edge=near*B/2, end=right*L/2, base=-.19*L;
-    const x=-right*v.cc/2, px=-right*cc/2, a=data.a/2;
+    const x=-right*v.cc/2, px=-right*cc/2, a=data.a/2, pz=data.four?near*cc/2:0;
     const local={
       kant_x:[V(-end,0,edge),V(x-right*a,0,edge),'eₓ',v.kant_x],
-      kant_y:[V(end,0,edge),V(end,0,near*a),'eᵧ',v.kant_y],
+      kant_y:[V(end,0,edge),V(end,0,near*(a+(data.four?v.cc/2:0))),'eᵧ',v.kant_y],
       b_x:[V(-v.b_x/2,h+.17*L,0),V(v.b_x/2,h+.17*L,0),'bₓ',v.b_x],
       b_y:[V(v.b_x/2,h+.17*L,-by/2),V(v.b_x/2,h+.17*L,by/2),'bᵧ',by],
-      a_0:[V(px-a,data.cover,0),V(px+a,data.cover,0),'a₀',data.a],
-      h_ing:[V(px,0,0),V(px,data.cover,0),'hᵢₙg',data.cover],
+      a_0:[V(px-a,data.cover,pz),V(px+a,data.cover,pz),'a₀',data.a],
+      h_ing:[V(px,0,pz),V(px,data.cover,pz),'hᵢₙg',data.cover],
       t:[V(0,h,0),V(0,h-v.t,0),'t',v.t],
       u:[V(px,data.cover,0),V(px,data.cover+v.u,0),'u',v.u],
       d:[V(-end,h,edge),V(-end,data.bottom,edge),'d',data.d],
@@ -376,12 +460,19 @@ function scene3d(host, highlight) {
       if(!side) {
         const gap=layers.Överbyggnad||layers.Påltvärsnitt?58:31;
         const lengthLine=measure('length',V(-L/2,0,edge),V(L/2,0,edge),plan?gap:0,'L '+num(L)+' mm');
-        const face=plan?-edge:0;
+        const face=data.four?(plan?-cc/2:near*cc/2):plan?-edge:0;
         const distance=selected==='dim:cc'?v.cc:cc;
-        measure('cc',V(-distance/2,base,face),V(distance/2,base,face),plan?(chain?-56:-28):0,
+        measure('cc',V(-distance/2,base,face),V(distance/2,base,face),plan?(data.four?-22:chain?-56:-28):0,
           'c/c '+num(distance)+' mm',plan?null:lengthLine);
       }
-      if(!front) measure('width',V(end,0,B/2),V(end,0,-B/2),0,'B '+num(B)+' mm');
+      if(!front){
+        const widthLine=measure('width',V(end,0,B/2),V(end,0,-B/2),0,'B '+num(B)+' mm');
+        if(data.four){
+          const x=plan?-end:right*cc/2;
+          const distance=selected==='dim:cc'?v.cc:cc;
+          measure('cc',V(x,base,-distance/2),V(x,base,distance/2),plan?-24:0,'c/c '+num(distance)+' mm',plan?null:widthLine);
+        }
+      }
       if(!plan) measure('h',V(-end,0,edge),V(-end,h,edge),0,'h '+num(h)+' mm');
       if(layers.Mått){
         if(layers.Överbyggnad) columnDimensions(plan,front,side,near,right);
@@ -389,7 +480,8 @@ function scene3d(host, highlight) {
         if(chain) nodeChain(v.b_x,by);
       }
     }
-    if(layers.Beteckningar){
+    if(data.four) fourLabels(plan,front,side,narrow);
+    else if(layers.Beteckningar){
       for(const [i,sign] of [-1,1].entries()){
         if(side&&i===0) continue;
         const [x,y]=project(V(sign*cc/2,plan?0:base*.52,0));
@@ -407,7 +499,7 @@ function scene3d(host, highlight) {
       }
     }
     let angleLabel;
-    if(!plan && !side && (layers.Vinklar||selected==='dim:angle'||selected==='dim:slope') && layers.Fackverk){
+    if(!data.four && !plan && !side && (layers.Vinklar||selected==='dim:angle'||selected==='dim:slope') && layers.Fackverk){
       const normal=camera.position.clone().sub(controls.target).normalize();
       if(Math.abs(normal.z)>.28){
         // The two arcs coincide in this vertical plane. Label the selected joint only.
@@ -433,7 +525,7 @@ function scene3d(host, highlight) {
         angleLabel=[tx,ty];
       }
     }
-    if(!side && !plan && layers.Fackverk) for(const [i,m] of data.members.entries()){
+    if(!data.four && !side && !plan && layers.Fackverk) for(const [i,m] of data.members.entries()){
       if(selected!=='M'+i && (!layers.Krafter || (narrow && (i===1||i===2)))) continue;
       const [x,y]=project(nodes[m.start].clone().lerp(nodes[m.end],.5));
       const overlaps=angleLabel&&Math.abs(x-angleLabel[0])<100&&Math.abs(y-16-angleLabel[1])<20;
@@ -459,7 +551,10 @@ function scene3d(host, highlight) {
       if(view==='Snitt Y'&&o.userData.bend) o.visible=false;
       if(layer==='Betong'&&o.isMesh) o.material.opacity=opacity;
       if(key){
-        const hot=key===selected||(key==='N3'&&selected==='P1')||(key==='N4'&&selected==='P2')
+        const hit=selected.startsWith('joint:')?selected.slice(6):'';
+        const member=hit&&key.startsWith('M')?data.members[Number(key.slice(1))]:null;
+        const hot=key===selected||piles.some(p=>p.node===key&&p.key===selected)
+          ||(hit&&key==='N'+hit[1])||(member&&[hit.slice(0,2),hit.slice(1),hit[2]+hit[1]].includes(member.start[1]+member.end[1]))
           ||(selected==='dim:cc'&&key.startsWith('P'));
         o.material.emissive.setHex(hot?0x009b70:0);
         if(key==='column'&&view==='Plan') o.visible=false;
@@ -512,7 +607,8 @@ function scene3d(host, highlight) {
   const ro=new ResizeObserver(resize); ro.observe(host);
   return {
     update(next){
-      const first=!data;
+      const first=!data||data.four!==next.four;
+      if(first) selected='';
       data=next;v=data.values;
       geometry();fit(first||camera.position.lengthSq()===0);
     },

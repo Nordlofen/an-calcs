@@ -9,7 +9,9 @@ import anywidget
 import traitlets
 
 from ..betong.palfundament._skisser import rapportfigurer
-from ..betong.palfundament.projektering import GRUPPER, STANDARD, foresla_antal, projektera_tvapal
+from ..betong.palfundament.projektering import (
+    GRUPPER, STANDARD, foresla_antal, projektera_fyrapal, projektera_tvapal,
+)
 from ._project_storage import ProjectStorage, _storage_settings
 
 
@@ -30,9 +32,16 @@ def _unpack(data):
     return data["titel"], inputs
 
 
-class Palfundament(ProjectStorage, anywidget.AnyWidget):
-    """Projektera ett symmetriskt tvåpålsfundament med en centrerad pelare eller vägg.
+def _projekt(inputs):
+    if inputs.get("n_p") == 4:
+        return projektera_fyrapal(inputs)
+    return projektera_tvapal(inputs, forhandsvisa=True)
 
+
+class Palfundament(ProjectStorage, anywidget.AnyWidget):
+    """Projektera ett symmetriskt tvåpålsfundament eller studera ett fyrpålsfackverk.
+
+    Palfundament(n_p=4) ger geometri och krafter för en centrerad pelare, utan kapacitetskontroller.
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
     Lås t.ex. bredden med fund.uppdatera(B=800), återgå med fund.uppdatera(B=None).
     fund.details innehåller beräkningen. Längder i mm utom pallangd i m, krafter i kN.
@@ -70,11 +79,14 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     def _calculate(self, change):
         self.details = None
         try:
-            details = projektera_tvapal(change["new"], forhandsvisa=True)
+            details = _projekt(change["new"])
         except (ValueError, ArithmeticError) as err:
             self.result = {"error": str(err)}
         else:
-            if "warning" in details["modell"]:
+            if details["modell"].get("four"):
+                self.details = details
+                self.result = details["modell"]
+            elif "warning" in details["modell"]:
                 self.result = details["modell"]
             else:
                 self.details = details
@@ -97,6 +109,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         from an_print import Panel
         from ..betong.palfundament import Palfundament_kontroll
 
+        if self.inputs["n_p"] == 4:
+            raise ValueError("Lokal nodkontroll ingår inte för fyrpålsfundament.")
         if pale not in ("P1", "P2"):
             raise ValueError("Välj P1 eller P2.")
         if self.details is None:
@@ -169,7 +183,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         else:
             raise ValueError("Okänt projektkommando.")
         titel, inputs = _unpack(document)
-        projektera_tvapal(inputs, forhandsvisa=True)
+        _projekt(inputs)
         self._key, self._state_file, self._state_file_argument = binding
         self.titel = titel
         self.inputs = {**STANDARD, **inputs}

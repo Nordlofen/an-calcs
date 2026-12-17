@@ -54,7 +54,8 @@
 .apf .math{font:italic 16px/1.35 "Cambria Math","Times New Roman",serif;white-space:nowrap}
 .apf .math sub{font-size:.74em;vertical-align:-.25em;line-height:0}
 .apf .fields .math{text-align:right;margin-right:5px;color:#2c5364}
-.apf .field.choice{grid-template-columns:1fr 54%}
+.apf .field.choice:not(:has(.symbol)){grid-template-columns:1fr 54%}
+.apf aside .scope{margin:0 4px 12px;color:#425b6a}
 .apf .field.dimension{grid-template-columns:minmax(0,1fr) 54px 20px 38%}
 .apf .auto{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
 .apf .auto input{accent-color:var(--teal);height:14px;width:14px}
@@ -186,6 +187,7 @@
   .apf header strong{font-size:17px;gap:4px}
   .apf .title{font-size:14px;padding-left:9px}
   .apf .area{height:clamp(310px,66cqw,430px)}
+  .apf .area.four{height:440px}
   .apf .bar{gap:1px;padding:0 4px}
   .apf .tabs button{padding:10px 6px 7px;font-size:12px}
   .apf .results{display:grid;grid-template-columns:repeat(3,1fr)}

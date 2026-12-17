@@ -1,8 +1,9 @@
-"""Symmetrisk tvåpålsplint med centrerad, jämnt belastad anliggningsyta."""
+"""Symmetriska två- och fyrpålsfundament."""
 
 import math
 
 from ._avstand import minsta_fria
+from .fyrpalsfundament_teoretiskt import fyrpalsfundament_teoretiskt_innan_slagning
 from .kontroll import Palfundament_kontroll, _effektiv_hojd, _INGJUTNING, _BETONG, _STAL, _nodvinkel
 from .tvapalsfundament_teoretiskt import tvapalsfundament_teoretiskt_innan_slagning
 
@@ -15,6 +16,7 @@ PROFILER = {f"{serie}{nr}": d for serie in ("RR", "RD")
 # Namn, etikett, förval, enhet eller val.
 GRUPPER = {
     "Grundgeometri": [
+        ("n_p", "Antal pålar", 2, {"2": "2 st", "4": "4 st"}),
         ("cc", "c/c pålar", 1500, "mm"),
         ("alpha_target", "Målvinkel", 58, "°"),
         ("L", "Längd", None, "mm"),
@@ -38,6 +40,7 @@ GRUPPER = {
         ("kant_y", "Till långsida", 250, "mm"),
         ("steg", "Avrundning uppåt", 50, "mm"),
         ("t", "Övre tryckzon", 150, "mm"),
+        ("y_s", "Dragband från underkant", 120, "mm"),
         ("u", "Undre nodhöjd", 80, "mm"),
     ],
     "Pelare / vägg": [
@@ -93,10 +96,17 @@ def _palavstand(v):
 
 def _indata(px):
     if not isinstance(px, dict) or set(px) - STANDARD.keys():
-        raise ValueError("Ange endast kända fält för tvåpålsfundament.")
+        raise ValueError("Ange endast kända fält för pålfundament.")
     v = {**STANDARD, **px}
+    if type(v["n_p"]) is not int or v["n_p"] not in (2, 4):
+        raise ValueError("Ange 2 eller 4 pålar.")
     hidden = ({"profil", "t_p", "a_pl", "t_pl"} if v["paltyp"] == "betong"
               else {"a_0", "pallangd", "verkningssatt"})
+    if v["n_p"] == 4:
+        hidden.add("u")
+        hidden.update(k for name in ("Armering", "Material") for k, *_ in GRUPPER[name])
+    else:
+        hidden.add("y_s")
     for key, derived in (("L", ("kant_x",)), ("B", ("kant_y",)), ("h", ("alpha_target", "steg"))):
         if v[key] is None:
             hidden.add(key)
@@ -104,6 +114,8 @@ def _indata(px):
             hidden.update(derived)
     for grupp in GRUPPER.values():
         for k, label, default, unit in grupp:
+            if k == "n_p":
+                continue
             if k in hidden or (k == "b_y" and v["typ"] == "vagg") or (k == "s_v" and v["lager"] == 1):
                 v[k] = default
                 continue
@@ -137,6 +149,13 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     forhandsvisa=True tillåter en geometri utan lokala resultat vid fel.
     """
     v = _indata(px)
+    if v["n_p"] != 2:
+        raise ValueError("Använd projektera_fyrapal för fyra pålar.")
+    return _tvapal(v, forhandsvisa)
+
+
+def _plan(v):
+    four = v["n_p"] == 4
     steel = v["paltyp"] == "stal"
     spacing = _palavstand(v)
     if steel:
@@ -145,26 +164,34 @@ def projektera_tvapal(px, *, forhandsvisa=False):
         if v["t_pl"] >= v["h_ing"]:
             raise ValueError("Ingjutningsdjupet måste rymma plattan och en del av röret.")
     cc, bx, a = v["cc"], v["b_x"], v["a_pl" if steel else "a_0"]
-    cover = v["h_ing"]
+    transverse = cc if four else 0
     if v["L"] is not None:
         v["kant_x"] = (v["L"] - cc - a) / 2
         if v["kant_x"] <= 0:
             raise ValueError("Längden måste vara större än c/c plus pålens eller plattans sida.")
     if v["B"] is not None:
-        v["kant_y"] = (v["B"] - a) / 2
+        v["kant_y"] = (v["B"] - transverse - a) / 2
         if v["kant_y"] <= 0:
-            raise ValueError("Bredden måste vara större än pålens eller plattans sida.")
+            raise ValueError("Bredden måste ge ett positivt kantavstånd till pålen eller plattan.")
     length = v["L"] if v["L"] is not None else cc + a + 2*v["kant_x"]
-    width = v["B"] if v["B"] is not None else a + 2*v["kant_y"]
+    width = v["B"] if v["B"] is not None else transverse + a + 2*v["kant_y"]
     by = width if v["typ"] == "vagg" else v["b_y"]
-    if cc <= a or bx >= 2*cc or bx > length or by > width:
+    if cc <= a or bx >= 2*cc or bx > length or by > width or (four and by >= 2*cc):
         raise ValueError("Kontrollera pålavstånd, pålsida och anliggningsytans mått.")
     if v["delta"] >= v["kant_x"]:
         raise ValueError("Felslagningen når eller passerar fundamentets gavel.")
-    side_cover = (width - (v["n"]-1)*v["s"] - v["phi"]) / 2
-    strip = min(width, v["n"]*v["s"])
+    if four and v["delta"] >= v["kant_y"]:
+        raise ValueError("Felslagningen når eller passerar fundamentets långsida.")
     if not 0 < v["alpha_target"] < 90:
         raise ValueError("Målvinkeln måste ligga mellan 0° och 90°.")
+    return steel, spacing, a, length, width, by
+
+
+def _tvapal(v, forhandsvisa):
+    steel, spacing, a, length, width, by = _plan(v)
+    cc, bx, cover = v["cc"], v["b_x"], v["h_ing"]
+    side_cover = (width - (v["n"]-1)*v["s"] - v["phi"]) / 2
+    strip = min(width, v["n"]*v["s"])
 
     # Resultanterna av två lika halvor av kontaktytan vid jämnt tryck.
     top = {"N1": [-bx/4, 0, 0], "N2": [bx/4, 0, 0]}
@@ -239,6 +266,78 @@ def projektera_tvapal(px, *, forhandsvisa=False):
             raise
         return {"modell": dict(geometry, warning=str(exc))}
     details["modell"] = geometry
+    return details
+
+
+def projektera_fyrapal(px):
+    """Kvadratiskt pålmönster, centrerad pelare och lika pålreaktioner.
+
+    Målvinkeln avser den minsta vinkeln mot ett av de två dragbanden.
+    y_s är en antagen gemensam nodnivå från underkant, inte armeringsmått.
+    Beräknar geometri och jämvikt, inte kapacitet eller sprickbredd.
+    """
+    v = _indata({"n_p": 4, **px})
+    if v["n_p"] != 4 or v["typ"] != "pelare":
+        raise ValueError("Fyrpålsmodellen gäller en centrerad pelare.")
+    steel, spacing, a, length, width, by = _plan(v)
+    cc, bx, bottom = v["cc"], v["b_x"], v["y_s"]
+    if bottom <= v["h_ing"]:
+        raise ValueError("Dragbandets centrum måste ligga ovanför påltoppen.")
+    top = {f"N{i}": [sx*bx/4, sy*by/4, 0]
+           for i, (sx, sy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1)), 1)}
+    h, h0 = v["h"], None
+    if h is None:
+        # cos(alpha_min) = max(rx, ry) / diagonalens längd.
+        rx, ry = cc/2-bx/4, cc/2-by/4
+        run = max(rx, ry) * math.tan(math.radians(v["alpha_target"]))
+        if run <= min(rx, ry) + 1e-10:
+            raise ValueError("Målvinkeln ger ingen positiv fackverkshöjd. Öka vinkeln eller ange egen höjd.")
+        h0 = math.sqrt(run**2-min(rx, ry)**2) + bottom + v["t"]/2
+        step = v["steg"]
+        if step and not math.isfinite(h0/step):
+            raise ValueError("Ange ett större avrundningssteg.")
+        h = math.ceil(h0/step)*step if step else h0
+    z = h-bottom-v["t"]/2
+    if h > 1e6 or h <= bottom+v["t"]:
+        raise ValueError("Kontrollera höjden. Dragbanden ska ligga under den övre tryckzonen.")
+    actual = cc+2*v["delta"]
+    details = fyrpalsfundament_teoretiskt_innan_slagning(
+        dict(top, d=actual, cx=0, cy=0, theta=0, h=z, Rz=v["R_Ed"]))
+    geom = details["geometri"]
+    nodes = geom["nodes"]
+    eq = details["krafter"]["global_equilibrium"]
+    if eq["rank"] != 20 or not eq["residual_norm"] <= 1e-8*v["R_Ed"]:
+        raise ValueError("Fackverket är inte i jämvikt. Kontrollera mått och vinkel.")
+    forces = eq["member_forces"]
+    angles, rows = [], []
+    ratio = v["R_SLS"]/v["R_Ed"]
+    for i, j in enumerate((5, 6, 7, 8), 1):
+        ij = f"{i}{j}"
+        theta = geom["strut_horizontal_angles"]["alpha"+ij]
+        for k in (5+(i % 4), 5+(i-2) % 4):
+            alpha = geom["angles"][f"a{j}{k}"]
+            if abs(alpha-round(alpha)) < 1e-12:
+                alpha = float(round(alpha))
+            angles.append(dict(strut=ij, joint=ij+str(k), theta=theta, alpha=alpha,
+                               axis="x" if {j,k} in ({5,6}, {7,8}) else "y", ok=_nodvinkel(alpha)["ok"]))
+    # Slut de horisontella reaktionerna i övre nodplanet med en tryckring.
+    for i, (start, end) in enumerate(geom["members"]):
+        force = forces[start+end[1:]]
+        rows.append(dict(start=start, end=end, length=math.dist(nodes[start], nodes[end]),
+                         uls=force, sls=force*ratio, angle=angles[2*i]["theta"] if i<4 else 0))
+    for i, j in ((1, 2), (2, 3), (3, 4), (4, 1)):
+        force = -forces[f"N{i+4}{j+4}"]
+        rows.append(dict(start=f"N{i}", end=f"N{j}", length=math.dist(nodes[f"N{i}"], nodes[f"N{j}"]),
+                         uls=force, sls=force*ratio, angle=0))
+    low, high = min(p["alpha"] for p in angles), max(p["alpha"] for p in angles)
+    limits = _nodvinkel(low)
+    limits["ok"] = all(p["ok"] for p in angles)
+    details["modell"] = dict(
+        four=True, length=length, width=width, h=h, h0=h0, z=z, d=h-bottom, bottom=bottom,
+        cover=v["h_ing"], by=by, angle=low, angle_max=high, actual_cc=actual, nodes=nodes,
+        spacing=spacing, angles=angles, angle_check=limits, a=a, steel=steel, members=rows,
+        check=dict(R_Ed=v["R_Ed"], N_Ed=4*v["R_Ed"]), values=v,
+    )
     return details
 
 

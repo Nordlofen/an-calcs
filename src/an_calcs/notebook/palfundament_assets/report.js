@@ -36,7 +36,7 @@ function calculationRows(state){
   const {values:v,spacing:p,numbers:q,check}=state;
   const rows=[], vals={...v,...q,'ϕ':v.phi,m:v.lager,'Δx':v.delta,'α_target':v.alpha_target,
     a_0:state.a,B:state.width,L:state.length,h:state.h,d:state.d,z:state.z,b_y:state.by,
-    e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,
+    e_x:v.kant_x,e_y:v.kant_y,s_p:v.cc,s_f:state.actual_cc,'Δh':v.steg,c:v.h_ing,'Δ':v.delta,
     C_Ed:check.C_Ed,T_Ed:check.T_Ed,T_SLS:check.T_SLS,'γ_C':q?.gamma_c,'γ_S':q?.gamma_s,'α_cc':q?.alpha_cc};
   const frac=(a,b)=>({tag:'mfrac',args:[[a],[b]]});
   const pow=(a,b)=>({tag:'msup',args:[[a],[b]]});
@@ -64,6 +64,41 @@ function calculationRows(state){
   group='Fackverksgeometri';
   if(v.L==null) row('L','Fundamentlängd','L','s_p + a_0 + 2 · e_x',state.length,'mm','Före felslagning');
   else row('ex','Kantavstånd till gavel','e_x',frac('L − s_p − a_0','2'),v.kant_x,'mm','Vald längd, före felslagning');
+  if(state.four){
+    if(v.B==null) row('B','Fundamentbredd','B','s_p + a_0 + 2 · e_y',state.width,'mm','Före felslagning');
+    else row('ey','Kantavstånd i y-led','e_y',frac('B − s_p − a_0','2'),v.kant_y,'mm','Vald bredd');
+    row('ac','Djup till övre nod','a_c',frac('t','2'),v.t/2,'mm','Från överkant');
+    row('bottom','Dragbandens centrum','y_s',null,state.bottom,'mm','Från underkant','Antagen nivå');
+    const offset=(s,b)=>[frac(s,'2'),' − ',frac(b,'4')];
+    if(v.h==null){
+      const rx=v.cc/2-v.b_x/4,ry=v.cc/2-v.b_y/4;
+      row('max','Längsta projektion','r_max',['max(',offset('s_p','b_x'),';',offset('s_p','b_y'),')'],Math.max(rx,ry),'mm','Före felslagning');
+      row('min','Kortaste projektion','r_min',['min(',offset('s_p','b_x'),';',offset('s_p','b_y'),')'],Math.min(rx,ry),'mm','Före felslagning');
+      row('h0','Höjd vid målvinkeln','h_0',[root([pow('(r_max · tan(α_target))','2'),' − ',pow('r_min','2')]),' + y_s + a_c'],state.h0,'mm','Minsta vinkel mot dragband');
+      row('h','Fundamenthöjd','h',v.steg?['⌈',frac('h_0','Δh'),'⌉ · Δh']:'h_0',state.h,'mm',v.steg?'Avrundad uppåt':'Utan avrundning');
+    }else row('h','Fundamenthöjd','h',null,state.h,'mm','Indata','Eget mått');
+    row('d','Djup till dragband','d','h − y_s',state.d,'mm','Från överkant');
+    row('z','Fackverkshöjd','z','d − a_c',state.z,'mm','Mellan nodnivåerna');
+    row('sf','Pålavstånd efter felslagning','s_f','s_p + 2 · Δ',state.actual_cc,'mm','I både x- och y-led');
+    row('rx','Projektion i x-led','r_x',offset('s_f','b_x'),state.actual_cc/2-v.b_x/4,'mm','Diagonal N1–N5');
+    row('ry','Projektion i y-led','r_y',offset('s_f','b_y'),state.actual_cc/2-v.b_y/4,'mm','Diagonal N1–N5');
+    row('diag','Diagonallängd','l_15',root([pow('r_x','2'),' + ',pow('r_y','2'),' + ',pow('z','2')]),state.members[0].length,'mm','Lika för alla fyra');
+    row('slope','Lutning mot horisontalplanet','θ_15',['arcsin(',frac('z','l_15'),')'],state.angles[0].theta,'°','Lika för alla fyra');
+    for(const pair of state.angles.slice(0,2)){
+      row(pair.joint,'Vinkel mot dragband i '+pair.axis+'-led','α_'+pair.joint,
+        ['arccos(',frac('r_'+pair.axis,'l_15'),')'],pair.alpha,'°','N5 · Symmetri');
+    }
+    group='Fackverkskrafter';
+    row('N','Pelarlast (ULS)','N_Ed','4 · R_Ed',check.N_Ed,'kN','Vertikal jämvikt');
+    row('C','Diagonalens tryckkraft (ULS)','C_Ed',frac('R_Ed · l_15','z'),-state.members[0].uls,'kN','Belopp per diagonal');
+    for(const [i,axis] of ['x','y'].entries()){
+      const m=state.members[4+i];
+      row('T'+axis,'Dragkraft i '+axis+'-led (ULS)','T_'+axis,frac('R_Ed · r_'+axis,'z'),m.uls,'kN','Per dragband');
+      row('Ch'+axis,'Tryckkraft i '+axis+'-led (ULS)','C_'+axis,'T_'+axis,-state.members[8+i].uls,'kN','Per övre sträva');
+      row('Ts'+axis,'Dragkraft i '+axis+'-led (SLS)','T_SLS,'+axis,frac('R_SLS · r_'+axis,'z'),m.sls,'kN','Per dragband');
+    }
+    return rows;
+  }
   if(v.B==null) row('B','Fundamentbredd','B','a_0 + 2 · e_y',state.width,'mm','Kantavstånd i y-led');
   else row('ey','Kantavstånd till långsida','e_y',frac('B − a_0','2'),v.kant_y,'mm','Vald bredd');
   row('ac','Djup till övre nod','a_c',frac('t','2'),v.t/2,'mm','Från överkant');
@@ -172,6 +207,18 @@ function reportChecks(state){
       append(ref,key,name,expr,ref==='phi_min'?8:q[ref],q[limit],unit,status==='Uppfyller',q[eta],percent);
     });
   }
+  if(state.four){
+    append('cc_min','dim:cc','Pålavstånd, råd','s_min ≤ c/c',spacing.minimum,v.cc,'mm',spacing.ok);
+    for(const pair of state.angles.slice(0,2)){
+      const {minimum,maximum}=limits;
+      const comparison=pair.ok?minimum+'° ≤ '+pair.angleLabel+' ≤ '+maximum+'°':
+        pair.angleLabel+(pair.alpha<minimum?' < '+minimum:' > '+maximum)+'°';
+      checks.push({ref:pair.joint,key:'joint:'+pair.joint,name:'Vinkel mot dragband i '+pair.axis+'-led',
+        expr:minimum+'° ≤ α_'+pair.joint+' ≤ '+maximum+'°',a:pair.angleLabel.slice(0,-1),
+        b:minimum+'–'+maximum,unit:'°',ok:pair.ok,percent:'',status:pair.ok?'Inom intervallet':'Utanför intervallet',comparison});
+    }
+    return checks;
+  }
   append('a_h','M3','Fritt i sidled','a_min ≤ a_h',free,v.s-v.phi,'mm',v.s-v.phi>=free);
   if(v.lager>1) append('a_v','M3','Fritt mellan lager','a_min ≤ a_v',free,v.s_v,'mm',v.s_v>=free);
   append('c_sida','M3','Täckskikt sidor','TB ≤ TB_sida',v.c_sida,state.side_cover,'mm',state.side_cover>=v.c_sida);
@@ -188,6 +235,7 @@ function reportChecks(state){
 function checkSummary(checks){
   const worst=checks.reduce((a,b)=>b.eta>a.eta?b:a);
   const ok=checks.every(c=>c.ok);
+  if(worst.key.startsWith('joint:')) return 'α₁₅₆ = '+checks[0].a+'° · α₁₅₈ = '+checks[1].a+'° · '+(ok?'Inom intervallet':'Utanför intervallet');
   if(worst.ref==='angle') return 'α₁₃₄ = α₂₄₃ = '+worst.a+'° · '+worst.status;
   if(worst.ref==='cc_min') return worst.b+(ok?' ≥ ':' < ')+worst.a+' mm';
   const prefix=checks.length>1?'Max ':'';
