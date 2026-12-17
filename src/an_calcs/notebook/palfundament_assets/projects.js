@@ -104,6 +104,7 @@ function projectMenu({root,model,add,button,title,upload,receive}){
     request={action,project_request:crypto.randomUUID(),...params};
     error.textContent='';
     dialog.inert=true;
+    for(const field of dialog.querySelectorAll('input,select,button')) field.disabled=true;
     model.send(request);
   }
   function apply(){
@@ -129,6 +130,8 @@ function projectMenu({root,model,add,button,title,upload,receive}){
     if(request?.project_request!==msg.project_request) return;
     const {action,key:requested,state_file}=request;
     request=null;dialog.inert=false;
+    for(const field of dialog.querySelectorAll('input,select,button')) field.disabled=false;
+    refresh();
     if(msg.error){
       if(msg.conflict&&confirm(msg.error)) command('save',{key:requested,state_file,overwrite:true});
       else error.textContent=msg.error;
