@@ -21,7 +21,7 @@ h3{font-size:9pt;color:#00786f;margin:0}
 .hero b{font-size:12pt}.hero a{font-size:9.5pt}
 .math{font:italic 9pt Georgia;margin:2.5mm 0 5mm}
 figure{margin:0;width:99mm;text-align:center}
-figure img{display:block;width:100%;height:55mm;object-fit:contain}
+figure svg{display:block;width:100%;height:55mm}
 figcaption{padding:1mm 0}
 u{display:inline-block;width:6mm;background:#d43725;height:.8mm;vertical-align:middle;margin:0 2mm 0 5mm}
 u.blue{background:#1763ae}
@@ -72,7 +72,7 @@ header em{max-width:37%;text-align:right}
 .compact p{margin:1.5mm 0}
 .compact .note{font-size:8.5pt}
 .compact .hero{height:52mm}
-.compact figure img{height:47mm}
+.compact figure svg{height:47mm}
 .compact h1{margin-top:4mm}
 .compact .sub{margin-bottom:2mm}
 .compact .facts>div{padding:1mm 0}

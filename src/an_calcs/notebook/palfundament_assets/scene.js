@@ -1199,10 +1199,22 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
         const unit=1.015*Math.max((hi.x-lo.x)/W,(hi.y-lo.y)/H);
         Object.assign(camera,{left:mid.x-W*unit/2,right:mid.x+W*unit/2,
           top:mid.y+H*unit/2,bottom:mid.y-H*unit/2,zoom:1});
-      }else camera.zoom=1.18;
+      }else{
+        // Keep the rear pile nodes clear of the front truss in the report.
+        if(data.four){
+          const direction=data.wall?V(.44,.92,1):V(.20,.58,1);
+          camera.position.copy(direction.normalize().multiplyScalar(distance*3).add(controls.target));
+          camera.lookAt(controls.target);
+          camera.updateMatrixWorld();
+        }
+        camera.zoom=1.18;
+      }
       camera.updateProjectionMatrix();
       renderer.render(scene,camera);
-      return canvas.toDataURL();
+      const image=canvas.toDataURL();
+      if(reinforcement)return image;
+      const points=Object.fromEntries(Object.entries(nodes).map(([id,p])=>[id,project(p)]));
+      return {image,points,width:W,height:H};
     },
     measure(enabled,magnet,area=false){
       stopDrag();

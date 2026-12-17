@@ -47,6 +47,7 @@ function mount(el, initial, model){
     setTimeout(()=>URL.revokeObjectURL(url),2000);
   }
   const actions=add(header,'div','tools');
+  const historyTools=model?add(actions,'div','history'):null;
   const upload=add(actions,'input');
   upload.hidden=true;upload.type='file';upload.accept='.json';
   let save,exporter,jsonExport,projects,timer,submitted;
@@ -69,7 +70,7 @@ function mount(el, initial, model){
   const asideTitle=add(aside,'div','aside-title');
   add(asideTitle,'strong','','Indata');
   add(asideTitle,'span','','Projektering');
-  const projectInfo=projectFields(aside,model,initial,title,add);
+  const projectInfo=projectFields(aside,model,initial,title,add,recordEdit);
   const work=add(main,'div','work');
   const bar=add(work,'div','bar');
   button(bar,'Visa eller dölj indata',()=>root.classList.toggle('collapsed'),PF.PanelLeft,true);
@@ -505,7 +506,7 @@ function mount(el, initial, model){
         const input=fields[k]=add(offsets.lastChild,'input');
         input.type='number';input.step='any';input.name=k;input.disabled=!model;
         input.value=initial.inputs[k]??0;input.setAttribute('aria-label',text);
-        input.oninput=()=>fields.delta.oninput();
+        input.oninput=e=>fields.delta.oninput(e);
         if(k.startsWith('dy'))add(offsets.lastChild,'output');
         continue;
       }
@@ -569,7 +570,7 @@ function mount(el, initial, model){
         add(diameter,'span','apf-fixed');
       }
       input.disabled=!model||!!automatic[k]?.checked;
-      input.oninput=()=>{
+      input.oninput=e=>{
         clearTimeout(timer);
         if(k==='lika_laster'&&input.value==='nej'&&last.lika_laster==='ja'){
           for(const key of ['R_Ed','R_SLS']){
@@ -580,6 +581,7 @@ function mount(el, initial, model){
         }
         if(k==='lika'&&input.value==='nej'&&state?.values?.lika==='ja')
           for(const key of ['n','phi','lager','s','s_v'])fields[key+'_y'].value=fields[key].value;
+        recordEdit(e?.target.type==='number'?e.target:null);
         conditions();
         pending(true);
         timer=setTimeout(send,choice?0:400);
@@ -720,18 +722,89 @@ function mount(el, initial, model){
     return Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,
       automatic[k]?.checked?null:k==='n_p'?Number(f.value):f.type==='number'?f.valueAsNumber:f.value]));
   }
-  function restore(values){
+  function restore(values,force=false){
     for(const [k,f] of Object.entries(fields)){
       if(automatic[k]){
         automatic[k].checked=values[k]==null;
         f.disabled=automatic[k].checked;
       }
-      if(document.activeElement!==f) f.value=values[k]??defaults[k]??'';
+      if(force||document.activeElement!==f) f.value=Number.isNaN(values[k])?'':values[k]??defaults[k]??'';
     }
   }
-  const sameInputs=(a,b)=>Object.keys(a).every(k=>a[k]===b[k]);
+  const sameInputs=(a,b)=>Object.keys(a).every(k=>Object.is(a[k],b[k]));
+  // Keep drafts local: a drag, reset or linked change may update several fields at once.
+  const past=[],future=[];
+  let current,editing,undo,redo;
+  function snapshot(){
+    return {inputs:inputs(),titel:title.value,projektuppgifter:model.get('projektuppgifter')};
+  }
+  function historyButtons(){
+    undo.disabled=!past.length;
+    redo.disabled=!future.length;
+  }
+  function resetHistory(){
+    past.length=future.length=0;
+    editing=null;
+    current=snapshot();
+    historyButtons();
+  }
+  function recordEdit(field){
+    if(!model)return;
+    const next=snapshot();
+    if(sameInputs(current.inputs,next.inputs)&&current.titel===next.titel&&
+       sameInputs(current.projektuppgifter,next.projektuppgifter))return;
+    if(!field||editing!==field){
+      past.push(current);
+      if(past.length>100)past.shift();
+    }
+    editing=field;
+    current=next;
+    future.length=0;
+    historyButtons();
+  }
+  function travel(back){
+    const from=back?past:future,to=back?future:past;
+    if(!from.length)return;
+    clearTimeout(timer);
+    submitted=null;
+    editing=null;
+    to.push(current);
+    current=from.pop();
+    restore(current.inputs,true);
+    model.set('titel',current.titel);
+    model.set('projektuppgifter',current.projektuppgifter);
+    model.save_changes();
+    projectInfo.sync();
+    conditions();
+    pending(true);
+    send();
+    historyButtons();
+  }
+  if(model){
+    root.tabIndex=-1;
+    undo=button(historyTools,'Ångra',()=>travel(true),PF.Undo2,true);
+    redo=button(historyTools,'Gör om',()=>travel(false),PF.Redo2,true);
+    historyTools.addEventListener('click',()=>root.focus({preventScroll:true}));
+    undo.setAttribute('aria-keyshortcuts','Meta+Z Control+Z');
+    redo.setAttribute('aria-keyshortcuts','Meta+Shift+Z Control+Shift+Z Control+Y');
+    undo.title='Ångra (⌘Z / Ctrl+Z)';
+    redo.title='Gör om (⇧⌘Z / Ctrl+Skift+Z)';
+    resetHistory();
+    root.addEventListener('focusout',()=>{editing=null});
+    root.addEventListener('keydown',e=>{
+      if(e.isComposing||e.altKey||!(e.metaKey||e.ctrlKey))return;
+      const key=e.key.toLowerCase(),y=key==='y'&&e.ctrlKey&&!e.metaKey;
+      if(key!=='z'&&!y)return;
+      e.stopPropagation();
+      if(e.target.closest('dialog,.glossary input,.project-info input')||e.target.isContentEditable)return;
+      e.preventDefault();
+      travel(!y&&!e.shiftKey);
+    });
+  }
   aside.addEventListener('keydown',e=>{
-    if(e.key==='Enter'&&e.target.type==='number'&&timer){
+    if(e.key==='Enter'&&e.target.type==='number'){
+      editing=null;
+      if(!timer)return;
       e.preventDefault();e.stopPropagation();
       clearTimeout(timer);
       send();
@@ -923,15 +996,18 @@ function mount(el, initial, model){
     timer=submitted=null;
     projectInfo.sync();
     receive();
+    resetHistory();
   }
   function receive(){
     // A previous response may arrive while typing or after the next send.
     const calculated=model.get('calculated_inputs');
     if(timer||!sameInputs(submitted||model.get('inputs'),calculated))return;
+    const external=!submitted&&!sameInputs(current.inputs,calculated);
     submitted=null;
-    title.value=model.get('titel');
+    if(!editing||editing.type==='number')title.value=model.get('titel');
     last=calculated;
-    restore(last);
+    restore(last,external);
+    if(external)resetHistory();
     show(model.get('result'));
   }
   function custom(msg,buffers){

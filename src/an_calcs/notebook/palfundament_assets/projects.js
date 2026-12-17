@@ -173,7 +173,7 @@ function projectMenu({root,model,add,button,title,upload,receive}){
   }};
 }
 
-function projectFields(aside,model,initial,title,add){
+function projectFields(aside,model,initial,title,add,recordEdit){
   const section=add(aside,'details');
   add(section,'summary','','Projektuppgifter').prepend(PF.createElement(PF.ChevronDown));
   const box=add(section,'div','project-fields');
@@ -187,12 +187,14 @@ function projectFields(aside,model,initial,title,add){
     input.maxLength=comment?160:key==='titel'?title.maxLength:80;
     input.readOnly=!model;
     if(key==='datum')input.type='date';
-    input.oninput=()=>{
+    input.oninput=e=>{
       if(key==='titel'){
         title.value=input.value;
+        recordEdit(input);
         return;
       }
       model.set('projektuppgifter',{...model.get('projektuppgifter'),[key]:input.value});
+      recordEdit(e?input:null);
       model.save_changes();
     };
   }
@@ -216,7 +218,7 @@ function projectFields(aside,model,initial,title,add){
     cb.checked=fields.datum.disabled=!data.datum;
   }
   fields.titel.onchange=()=>{title.onchange();sync()};
-  title.oninput=()=>{fields.titel.value=title.value};
+  title.oninput=()=>{fields.titel.value=title.value;recordEdit(title)};
   fields.datum.onchange=sync;
   model?.on('change:projektuppgifter',sync);
   model?.on('change:titel',sync);

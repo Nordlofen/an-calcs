@@ -20,6 +20,8 @@
 .apf header strong svg{color:var(--teal);width:29px;height:29px}
 .apf .title{flex:1;background:transparent;border:0;border-left:1px solid var(--line);padding-left:16px;font-size:16px}
 .apf .tools{margin-left:auto;gap:3px}
+.apf .history{display:flex;gap:2px;border-right:1px solid var(--line);padding-right:6px;margin-right:3px}
+.apf .history button:disabled{opacity:.35}
 .apf .project-info{display:flex;align-items:center;gap:6px;padding:2px 15px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);overflow-wrap:anywhere;flex-wrap:wrap}
 .apf .project-info input{flex:1}
 .apf .project-dialog{width:min(440px,94%);padding:20px;border:1px solid var(--line);border-radius:8px;color:inherit;background:white;font:inherit;box-shadow:0 10px 40px #142c4026}
@@ -46,7 +48,7 @@
   .apf .glossary :is(th,td):nth-child(4){width:14%}
 }
 .apf .pdf-dialog output{display:block;margin-top:12px}
-@container(max-width:450px){
+@container(max-width:540px){
   .apf header{flex-wrap:wrap}
   .apf header .tools{flex-basis:100%;justify-content:flex-end}
 }
@@ -254,7 +256,7 @@
   .apf .output td button.math{font-size:15px}
   .apf .tabs button{padding-inline:8px}
 }
-@container(max-width:1120px){
+@container(max-width:1200px){
   .apf header button{font-size:0;gap:0;padding:6px}
 }
 @container(max-width:800px){

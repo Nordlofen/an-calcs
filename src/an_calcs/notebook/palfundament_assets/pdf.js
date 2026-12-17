@@ -57,6 +57,35 @@ function reportBookmarks(){
   return entries;
 }
 
+// Vector callouts use the same camera and displaced node positions as the rendered truss.
+function trussOverview(m,{image,points,width,height}){
+  const n=m.values.n_p;
+  const leaders=[],labels=[];
+  function callout(id,text,tx,ty,color){
+    const [x,y]=points[id],dx=x-tx,dir=Math.sign(dx);
+    // Horizontal tangent at the label, turning towards the node near the endpoint.
+    leaders.push(`<path d="M${tx} ${ty} C${tx+.5*dx} ${ty} ${x-.22*dx} ${ty} ${x} ${y}"
+      fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round"/>`);
+    const w=text===id?67:163;
+    labels.push(`<rect x="${tx+(dir>0?-w-4:4)}" y="${ty-21}" width="${w}" height="42" fill="white" fill-opacity=".92"/>
+      <text x="${tx-dir*11}" y="${ty+15}" text-anchor="${dir>0?'end':'start'}" fill="${color}">${text}</text>`);
+  }
+  m.nominal.forEach((_,i)=>{
+    const top='N'+(i+1),bottom='N'+(i+1+n);
+    const side=i===0||i===3?-1:1, rear=i>=2;
+    const [x,y]=points[top],py=points[bottom][1];
+    const front=m.four&&!rear;
+    const upperOffset=m.wall&&side>0?48:-32;
+    const upperY=Math.max(32,y+(front?upperOffset:-86));
+    const lowerY=Math.max(42,Math.min(height-35,py+(rear?-76:76)));
+    const reach=front?(m.wall?262:155):118;
+    callout(top,top,x+side*reach,upperY,'#ac3423');
+    callout(bottom,'P'+(i+1)+' · '+bottom,side<0?35:width-35,lowerY,'#155799');
+  });
+  return `<svg viewBox="-200 0 ${width+400} ${height}" font-family="Arial" font-size="44" font-weight="bold">
+    <image width="${width}" height="${height}" href="${image}"/>${leaders.join('')}${labels.join('')}</svg>`;
+}
+
 // Schematic of the governing X band, with the actual connected members.
 function trussSection(m){
   const n=m.values.n_p;
@@ -69,16 +98,26 @@ function trussSection(m){
   const upper=member(...top);
   const label=(x,y,t,c='#17344a')=>'<text x="'+x+'" y="'+y+'" fill="'+c+'">'+t+'</text>';
   const red='#b23c2b',blue='#165ca9';
+  function pile(i,x,side){
+    const r=m.steel?20:34;
+    const shaft=m.steel?'M-17 159v33M17 159v33':'';
+    const plate=m.steel?'<rect x="-46" y="153" width="92" height="6" fill="#8096a3"/>':'';
+    return `<g transform="translate(${x} 0)" stroke="#486273" stroke-width=".85">
+      <path d="M${-r} 192V153H${r}V192" fill="#e1eaf0"/>${plate}
+      <path d="${shaft}M${-r} 192h${r-6}l4 -3 4 6 4 -3h${r-6}" fill="none"/>
+      <path d="M0 188V162m-5 7 5-7 5 7" fill="none" stroke="#143f54" stroke-width="2"/>
+    </g>`+label(x+side*96,184,'P'+(i+1)+' · '+num(m.loads.uls.piles[i])+' kN');
+  }
   return '<svg class="truss" viewBox="0 0 680 195" font-family="Arial" font-size="13" text-anchor="middle" font-weight="600">'+
     '<path d="M92 37H588V166H92Z" stroke="#7998a8" fill="#eff4f6"/>'+
     '<path d="M164 131h92v22h-92Zm260 0h92v22h-92ZM295 37h90v36h-90Z" fill="#ffdb9a" stroke="#c47015"/>'+
     '<g fill="none" stroke-width="3"><path d="M210 142L320 55H360L470 142" stroke="'+red+'"/>'+
     '<path d="M210 142H470" stroke="'+blue+'"/></g>'+
-    '<path d="M210 194v-38m-5 7 5-7 5 7M470 194v-38m-5 7 5-7 5 7M340 0v34m-5-7 5 7 5-7" fill="none" stroke="#143f54" stroke-width="2"/>'+
+    '<path d="M340 0v34m-5-7 5 7 5-7" fill="none" stroke="#143f54" stroke-width="2"/>'+
     label(278,54,top[0])+label(404,54,top[1])+label(182,147,ends[0])+label(498,147,ends[1])+
     label(340,132,force(tie),blue)+label(340,91,force(upper),red)+
     label(195,89,force(m.members[a]),red)+label(485,89,force(m.members[b]),red)+
-    label(150,185,num(m.loads.uls.piles[a])+' kN')+label(530,185,num(m.loads.uls.piles[b])+' kN')+
+    pile(a,210,-1)+pile(b,470,1)+
     label(427,22,num(m.loads.uls.total*2/n)+' kN')+
     label(629,129,'z = '+num(m.z,2))+'</svg>';
 }
@@ -109,7 +148,7 @@ function offsetPlan(m){
       <g stroke="${old}" stroke-dasharray="5 3">${outline(x,y)}</g>
       ${tol?`<g stroke="${limit}" stroke-dasharray="2 2">${circle(x,y,tol)}</g>`:''}</g>
       ${arrow}<g text-anchor="middle" font-weight="bold" stroke="white" stroke-width="3" paint-order="stroke">
-      ${label(X(x),py+4,'P'+(i+1))}</g>`;
+      ${label(X(x),py+4,'P'+(i+1)+' · N'+(i+1+v.n_p))}</g>`;
   }).join('');
   return `<svg viewBox="0 0 680 256" style="display:block;width:100%" font-family="Arial" font-size="12">
     <g fill="#f5f9fa" stroke="${ink}">${rect(0,0,L,B)}</g>
@@ -312,7 +351,7 @@ function calculationReport(m,meta,iso,checks){
   const headline=worst?'<h3>HÖGST UTNYTTJANDE</h3><div class="big '+(worst.ok?'':'exceeded')+'">'+esc(worst.percent)+'</div><b>'+esc(label(worst))+
     '</b><p class="math">'+esc(worst.comparison)+'</p><a href="#p'+refs.get(worst.ref)+'">Se beräkning på sidan '+refs.get(worst.ref)+' →</a>':
     '<h3>OFULLSTÄNDIG KONTROLL</h3><p>Se enskilda kontroller nedan.</p>';
-  const hero='<div class="hero"><div>'+headline+'</div><figure><img src="'+iso+'"><figcaption><u></u>Trycksträva <u class="blue"></u>Dragband</figcaption></figure></div>';
+  const hero='<div class="hero"><div>'+headline+'</div><figure>'+trussOverview(m,iso)+'<figcaption><u></u>Trycksträva <u class="blue"></u>Dragband</figcaption></figure></div>';
   const failed=checks.filter(c=>c.ok===false).length,incomplete=checks.filter(c=>c.ok===null).length;
   const message=(failed?failed+' utanför gräns eller råd. ':'')+(incomplete?incomplete+' ej verifierade. ':'')+warnings.join(' ');
   const caption=note(message?'Att granska.':'Omfattning.',message||'Endast redovisade kontroller ingår. Se modellens avgränsningar på sidan 2.',message?'review':'');

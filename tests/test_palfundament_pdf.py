@@ -39,6 +39,8 @@ class TestFundamentPdf(unittest.TestCase):
         cases = [
             ("projektering", dict(typ="vagg", korg="nej", n_k=2)),
             ("projektering", dict(n_p=4, a_p=25, h=1000)),
+            ("berakning", dict(typ="vagg", felslagning="individuell", dx_1=-40)),
+            ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
                           b_x=250, cc=800, h=650, L=1600, B=1600, n=6, phi=25, s=100)),
@@ -109,6 +111,11 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertEqual(len(doc), 1)
                         continue
                     report = pages[start:]
+                    n = fund.inputs["n_p"]
+                    overview = report[0].get_text().splitlines()
+                    for i in range(1, n+1):
+                        self.assertIn(f"N{i}", overview)
+                        self.assertIn(f"P{i} · N{n+i}", overview)
                     self.assertEqual(doc.pagemode, "UseOutlines")
                     toc = doc.get_toc()
                     if start:
@@ -135,7 +142,18 @@ class TestFundamentPdf(unittest.TestCase):
                     self.assertGreater(len(links), 5)
                     self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
                     text = " ".join(" ".join(page.get_text().split()) for page in report)
-                    self.assertEqual("Felslagning i plan" in text, bool(params.get("delta") or params.get("dx_2")))
+                    shifted = any(d["dr"] for d in fund.result["offsets"])
+                    if params.get("dx_4"):
+                        self.assertIn("P4 · 900 kN", text)
+                        self.assertIn("P3 · 900 kN", text)
+                    if n == 2:
+                        self.assertIn("P1 · 900 kN", text)
+                        self.assertIn("P2 · 900 kN", text)
+                    self.assertEqual("Felslagning i plan" in text, shifted)
+                    if shifted:
+                        for i in range(1, n+1):
+                            # The overview, offset plan and pile load table share the same IDs.
+                            self.assertGreaterEqual(text.count(f"P{i} · N{n+i}"), 3)
                     if params.get("dx_2"):
                         for item in ("Toleransradie 20 mm", "Största Δr: 30 mm", "Egen snittbredd",
                                      "Korttid", "Slät stång", "EC2 · rekommenderat"):

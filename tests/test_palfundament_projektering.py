@@ -645,6 +645,49 @@ class TestProjektering(unittest.TestCase):
             self.assertNotIn("PF </script>", html)
 
     @unittest.skipUnless(importlib.util.find_spec("playwright"), "Installera Playwright.")
+    def test_angra_i_widget(self):
+        from playwright.sync_api import sync_playwright, Error
+
+        f = Palfundament(n_p=4, cc=1300, felslagning="individuell", dx_1=30, dy_1=40)
+        self.addCleanup(f.close)
+        with sync_playwright() as runtime:
+            for channel in ("chrome", "msedge", None):
+                try:
+                    browser = runtime.chromium.launch(channel=channel, chromium_sandbox=True)
+                    break
+                except Error:
+                    continue
+            else:
+                self.skipTest("Ingen lokal Chromium, Chrome eller Edge.")
+            page = browser.new_page()
+            page.set_default_timeout(4000)
+            page.set_content("<main></main>")
+            page.add_style_tag(content=f._css)
+            page.add_script_tag(content=f._esm.replace("export default {", "window.widget = {"))
+            page.evaluate("""values=>{
+                const model={get:k=>values[k],set:(k,v)=>values[k]=v,on(){},save_changes(){}};
+                window.widget.render({model,el:document.querySelector("main")});
+                window.values=values;
+            }""", {k: getattr(f, k) for k in ("schema", "inputs", "result", "titel",
+                                               "projektuppgifter", "storage", "calculated_inputs")})
+            cc = page.locator("input[name=cc]")
+            cc.fill("1450")
+            cc.press("Meta+z")
+            self.assertEqual(cc.input_value(), "1300")
+            cc.press("Meta+Shift+z")
+            self.assertEqual(page.evaluate("values.inputs.cc"), 1450)
+            page.locator("aside summary").filter(has_text="Felslagning").click()
+            page.get_by_role("button", name="Nollställ felslagning").click()
+            page.keyboard.press("Control+z")
+            self.assertEqual(page.evaluate("[values.inputs.dx_1,values.inputs.dy_1]"), [30, 40])
+            page.get_by_role("button", name="Gör om", exact=True).click()
+            self.assertEqual(page.evaluate("[values.inputs.dx_1,values.inputs.dy_1]"), [0, 0])
+            page.keyboard.press("Meta+z")
+            cc.fill("1500")
+            self.assertTrue(page.get_by_role("button", name="Gör om", exact=True).is_disabled())
+            browser.close()
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Installera Playwright.")
     def test_berakningar_html(self):
         from playwright.sync_api import sync_playwright, Error
 
