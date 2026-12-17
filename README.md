@@ -168,7 +168,11 @@ räknas om med slutlig geometri. Pålpositioner anges från fundamentcentrum.
 Snittvyerna är ortogonala projektioner. Armeringsböjar visas schematiskt.
 Dra med nedtryckt mushjul för att panorera, rulla för att zooma.
 Växla mellan ortogonal projektion och perspektiv i 3D. Plan och snitt
-är alltid ortogonala. Menyn vid **Mått** styr fundament, pålavstånd,
+är alltid ortogonala. Fackverket blir slankare vid inzoomning i 3D och plan.
+Snitten använder alltid den tunna stilen. När **Nodzoner** visas begränsas
+nodsymbolens diameter i snitt och närbild till 30 % av zonhöjden t eller u.
+Detta påverkar inte nodlägen, armeringsmått eller beräkningar.
+Menyn vid **Mått** styr fundament, pålavstånd,
 påltvärsnitt, överbyggnad och måttkedjan för N1 och N2 i plan.
 **Krafter** visar brottlasterna (ULS): total pelar- eller vägglast,
 reaktion per påle och stavkrafter. I plan betyder ⊗ nedåt och ⊙ uppåt.

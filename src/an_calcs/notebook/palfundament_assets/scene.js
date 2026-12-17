@@ -51,6 +51,7 @@ function scene3d(host, highlight, pickNode) {
       obj.position.copy(p);
       obj.userData={layer,key};
       if(layer==='Fackverk'){
+        obj.userData.ink=obj.material.color.clone();
         obj.material.transparent=true;
         obj.material.depthTest=false;
         obj.material.depthWrite=false;
@@ -466,10 +467,6 @@ function scene3d(host, highlight, pickNode) {
       if(data.four){
         pen.setLineDash([4,3]);line(project(V(-v.b_x/2,h,0)),project(V(v.b_x/2,h,0)),red);pen.setLineDash([]);
       }
-      if(layers.Fackverk) for(const k of Object.keys(nodes).slice(0,v.n_p)){
-        const [x,y]=project(nodes[k]);
-        pen.fillStyle=red;pen.beginPath();pen.arc(x,y,5,0,Math.PI*2);pen.fill();
-      }
     }
     const right=camera.position.x>=controls.target.x?1:-1;
     const near=camera.position.z>=controls.target.z?1:-1;
@@ -649,14 +646,36 @@ function scene3d(host, highlight, pickNode) {
     }
     pen.restore();
   }
+  // Only scale the symbol and the cylinder cross-section, never the member length.
+  function styleTruss(obj,detail){
+    const {key,ink}=obj.userData;
+    const node=key.startsWith('N');
+    const radius=obj.geometry.parameters[node?'radius':'radiusTop'];
+    const zone=node?(Number(key.slice(1))<=v.n_p?v.t:v.u):Math.min(v.t,v.u);
+    const limit=layers.Nodzoner?zone*(node ? .15:.075):Infinity;
+    const target=Math.min(radius*(node ? .4:.5),limit);
+    const scale=1+detail*(target/radius-1);
+    obj.scale.set(scale,node?scale:1,scale);
+    // Fade from shaded solids to flat drawing colours in detail views.
+    obj.material.color.copy(ink).multiplyScalar(1-detail);
+    obj.material.emissive.copy(ink).multiplyScalar(detail);
+    obj.material.roughness=node?1:.48+.52*detail;
+  }
   let active=1;
   function draw(){
     if(!data||!group||!W||!H) return;
+    const zoom=camera===ortho?camera.zoom:distance/controls.getDistance();
+    // The perspective camera can reach its near limit before 2.5x.
+    const fullDetail=Math.min(2.5,distance/controls.minDistance);
+    const t=Math.max(0,Math.min(1,(zoom-1)/(fullDetail-1)));
+    const close=t*t*(3-2*t);
+    const detail=view==='3D' ? close : view==='Plan' ? .5+.5*close : 1;
     for(const o of group.children){
       const {layer,key}=o.userData;
       o.visible=layer==='grid'?view==='3D':!layer||layers[layer];
       if(o.userData.bend===(view==='Snitt Y'?'x':view==='Snitt X'?'y':null)) o.visible=false;
-      if(o.userData.node&&o.isMesh)o.material.opacity=o.userData.node===selected ? .7 : .42;
+      if(layer==='Fackverk')styleTruss(o,detail);
+      if(o.userData.node&&o.isMesh)o.material.opacity=o.userData.node===selected ? .7-.3*detail : .42-.24*detail;
       if(layer==='Betong'&&o.isMesh) o.material.opacity=opacity;
       if(key){
         const hit=selected.startsWith('joint:')?selected.slice(6):'';
@@ -664,7 +683,8 @@ function scene3d(host, highlight, pickNode) {
         const hot=key===selected||piles.some(p=>p.node===key&&p.key===selected)
           ||(hit&&key==='N'+hit[1])||(member&&[hit.slice(0,2),hit.slice(1),hit[2]+hit[1]].includes(member.start[1]+member.end[1]))
           ||(selected==='dim:cc'&&key.startsWith('P'));
-        o.material.emissive.setHex(hot?0x009b70:0);
+        if(hot)o.material.emissive.setHex(0x009b70);
+        else if(layer!=='Fackverk')o.material.emissive.setHex(0);
         if(key==='column'&&view==='Plan') o.visible=false;
       }
     }
