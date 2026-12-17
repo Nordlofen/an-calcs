@@ -239,7 +239,13 @@ function projectFields(aside,model,initial,title,add,recordEdit){
 
 function pdfDialog({root,actions,model,add,button,download}){
   const dialog=add(root,'dialog','project-dialog pdf-dialog');
-  const open=button(actions,'Exportera PDF',()=>dialog.showModal(),PF.FileDown);
+  const open=button(actions,'Exportera PDF',()=>{
+    const field=model.get('inputs').n_p===1;
+    for(const item of select.options)item.hidden=item.disabled=field&&item.value!=='projektering';
+    if(field)select.value='projektering';
+    select.onchange();
+    dialog.showModal();
+  },PF.FileDown);
   add(dialog,'strong','','Exportera PDF');
   const select=add(add(dialog,'label','','Underlag'),'select');
   const options={bada:'Båda i samma PDF',projektering:'Projekteringsunderlag · A3',berakning:'Beräkningsunderlag · A4'};

@@ -92,6 +92,7 @@
 .apf .math sub{font-size:.74em;vertical-align:-.25em;line-height:0}
 .apf .fields .math{text-align:right;margin-right:5px;color:#2c5364}
 .apf .field.choice:not(:has(.symbol)){grid-template-columns:1fr 54%}
+.apf .field.choice:has([name=n_p]){grid-template-columns:minmax(0,1fr) min(60%,195px)}
 .apf aside .scope{margin:0 4px 12px;color:#425b6a}
 .apf .field.dimension{grid-template-columns:minmax(0,1fr) 54px 20px 38%}
 .apf .field.dimension:has([name^="N_"]){grid-template-columns:minmax(0,1fr) 54px 38px 38%}
@@ -153,6 +154,8 @@
 .apf .message.banner{top:auto;padding:7px;pointer-events:none;font-size:13px}
 .apf .legend span.cage:before{background:#0caa68}
 .apf .legend span.ties:before{background:#006252}
+.apf .legend span.mesh:before{background:#536779}
+.apf .legend span.extra:before{background:#b53526}
 .apf .legend span.zone:before{background:#ffcf88;border:1px solid #c46200;height:9px}
 .apf .legend span.nominal:before{background:none;border-top:2px dashed #71459c;border-radius:0;height:0}
 .apf .legend span.strip-x:before{background:#9cded6;border:1px solid #00796f;height:9px}

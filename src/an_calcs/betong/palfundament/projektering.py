@@ -1,4 +1,4 @@
-"""Två- och fyrpålsfundament med föreskriven felslagning och individuella pållaster."""
+"""Ritningsgeometri för fältpålar och projektering av två- och fyrpålsfundament."""
 
 import math
 
@@ -17,7 +17,7 @@ PROFILER = {f"{serie}{nr}": d for serie in ("RR", "RD")
 # Namn, etikett, förval, enhet eller val.
 GRUPPER = {
     "Grundgeometri": [
-        ("n_p", "Antal pålar", 2, {"2": "2 st", "4": "4 st"}),
+        ("n_p", "Fundamenttyp", 2, {"1": "Fältpålefundament", "2": "Tvåpålsfundament", "4": "Fyrpålsfundament"}),
         ("cc", "c/c pålar", 1500, "mm"),
         ("alpha_target", "Målvinkel", 58, "°"),
         ("L", "Längd", None, "mm"),
@@ -44,7 +44,7 @@ GRUPPER = {
         ("a_p", "Fritt över påltopp", 0, "mm"),
         ("y_s", "Fackverksnod från UK", None, "mm"),
         ("nodarea", "Verksam tryckarea", "auto", {"auto": "Auto", "romb": "Romb", "rektangel": "Rektangel", "sexhorning": "Sexhörning"}),
-        ("u", "Undre nodhöjd", 80, "mm"),
+        ("u", "Undre nodhöjd", None, "mm"),
     ],
     "Pelare / vägg": [
         ("typ", "Överbyggnad", "pelare", {"pelare": "Pelare", "vagg": "Vägg"}),
@@ -91,9 +91,20 @@ GRUPPER = {
         ("korg", "Stående korgbyglar", "ja", {"ja": "Ja", "nej": "Nej"}),
         ("phi_k", "Bygeldiameter", 12, "mm"),
         ("s_k", "Max c/c stående", 300, "mm"),
+        ("n_k_x", "Antal byglar X", None, "st"),
+        ("n_k_y", "Antal byglar Y", None, "st"),
         ("sammanhallning", "Sammanhållning", "ja", {"ja": "Ja", "nej": "Nej"}),
         ("phi_h", "Liggande diameter", 12, "mm"),
         ("n_k", "Antal nivåer", 1, "st"),
+    ],
+    "Bottenplatta": [
+        ("t_bot", "Plattjocklek", 200, "mm"),
+        ("c_ok", "Täckskikt ÖK", 40, "mm"),
+        ("phi_nat", "Basnät Ø", 10, "mm"),
+        ("s_nat", "Basnät c/c", 100, "mm"),
+        ("extra_ok", "Förstärkning ÖK", "nej", {"nej": "Nej", "ja": "X och Y", "x": "X-led", "y": "Y-led"}),
+        ("phi_extra", "Extra Ø", 10, "mm"),
+        ("s_extra", "Extra c/c", 100, "mm"),
     ],
     "Material": [
         ("betong", "Betongklass", "C40/50", {k: k for k in _BETONG}),
@@ -131,6 +142,8 @@ def _palavstand(v):
 def med_standard(px):
     """Komplettera indata och anpassa äldre projekt till aktuella fält."""
     v = {**STANDARD, **px}
+    if v["n_p"] == 1 and v["h"] is None:
+        v["h"] = 570
     v.pop("N_SLS", None)  # Tidigare redovisningsfält, aldrig dimensionerande.
     if "sammanhallning" not in px:
         v["sammanhallning"] = v["korg"]
@@ -145,13 +158,26 @@ def _indata(px):
     v = med_standard(px)
     if v.keys() - STANDARD.keys():
         raise ValueError("Ange endast kända fält för pålfundament.")
-    if type(v["n_p"]) is not int or v["n_p"] not in (2, 4):
-        raise ValueError("Ange 2 eller 4 pålar.")
+    if type(v["n_p"]) is not int or v["n_p"] not in (1, 2, 4):
+        raise ValueError("Ange 1, 2 eller 4 pålar.")
     hidden = ({"profil", "t_p", "a_pl", "t_pl"} if v["paltyp"] == "betong"
               else {"a_0", "pallangd", "verkningssatt"})
-    planar = v["n_p"] == 2 or v["typ"] == "vagg"
+    if v["n_p"] == 1:
+        for group in ("Laster", "Felslagning", "Pelare / vägg", "Armering", "Sprickvidd (SLS)"):
+            hidden.update(k for k, *_ in GRUPPER[group] if k != "c_sida")
+        hidden.update(("cc", "u", "t", "d_g", "verkningssatt"))
+        if v["extra_ok"] == "nej":
+            hidden.update(("phi_extra", "s_extra"))
+    else:
+        hidden.update(k for k, *_ in GRUPPER["Bottenplatta"])
+    planar = v["n_p"] != 4 or v["typ"] == "vagg"
     if planar:
         hidden.update(("y_s", "nodarea", "lika", "underst", "b_sprick_y"))
+    for key in ("n_k_x", "n_k_y"):
+        if v["n_p"] != 1 or v["korg"] == "nej" or v[key] is None:
+            hidden.add(key)
+    if v["n_p"] == 1 and v["n_k_x"] is not None and v["n_k_y"] is not None:
+        hidden.add("s_k")
     if planar or v["lika"] == "ja":
         hidden.update(k for k, *_ in GRUPPER["Armering Y"])
     if v["korg"] == "nej":
@@ -167,7 +193,7 @@ def _indata(px):
             hidden.update((f"dx_{i}", f"dy_{i}"))
         if i > v["n_p"] or v["lika_laster"] == "ja":
             hidden.update((f"R_Ed_{i}", f"R_SLS_{i}"))
-    hidden.update(k for k in ("N_Ed", "y_s", "b_sprick_x", "b_sprick_y") if v[k] is None)
+    hidden.update(k for k in ("N_Ed", "y_s", "u", "b_sprick_x", "b_sprick_y") if v[k] is None)
     if v["lager_y"] == 1:
         hidden.add("s_v_y")
     for key, derived in (("L", ("kant_x",)), ("B", ("kant_y",)), ("h", ("alpha_target", "steg"))):
@@ -177,7 +203,7 @@ def _indata(px):
             hidden.update(derived)
     for grupp in GRUPPER.values():
         for k, label, default, unit in grupp:
-            if k == "n_p" or (k == "u" and v[k] is None):
+            if k == "n_p":
                 continue
             if k in hidden or (k == "b_y" and v["typ"] == "vagg") or (k == "s_v" and v["lager"] == 1):
                 v[k] = default
@@ -199,6 +225,10 @@ def _indata(px):
             if k == "n_k":
                 if x != int(x) or x > 10:
                     raise ValueError("Ange 0–10 hela sammanhållningsnivåer.")
+                v[k] = int(x)
+            if k in ("n_k_x", "n_k_y"):
+                if x != int(x) or not 2 <= x <= MAX_STANGER:
+                    raise ValueError(f"{label}: ange ett heltal mellan 2 och {MAX_STANGER}.")
                 v[k] = int(x)
             if k in ("lager", "n", "lager_y", "n_y"):
                 limit = 10 if k.startswith("lager") else MAX_STANGER
@@ -225,17 +255,60 @@ def _korg(v, length, width, h):
     if not standing:
         return cage
     inset = v["c_sida"] + phi/2
-    extent = span/2 - inset - 5*phi
+    extent = span/2 - inset - (3 if v["n_p"] == 1 else 5)*phi
     end = run/2 - inset - (horizontal if levels else phi)
     if min(extent, end-3*phi, h-v["h_ing"]-v["a_p"]-inset-4*phi) <= 0:
         raise ValueError("Korgen ryms inte. Kontrollera mått, täckskikt och bygeldiameter.")
-    if 2*extent > (MAX_STANGER-1)*v["s_k"]:
+    count = v["n_k_"+cage["axis"]]
+    if count is None and 2*extent > (MAX_STANGER-1)*v["s_k"]:
         raise ValueError(f"Öka korgens c/c. Högst {MAX_STANGER} stående byglar kan visas.")
-    intervals = max(1, math.ceil(2*extent/v["s_k"]))
+    intervals = count-1 if count is not None else max(1, math.ceil(2*extent/v["s_k"]))
     step = 2*extent/intervals
     if step < phi:
-        raise ValueError("Korgbyglar överlappar. Öka c/c.")
+        raise ValueError("Korgbyglar överlappar. Minska antalet eller öka c/c.")
     return dict(cage, end=end, offsets=[-extent+i*step for i in range(intervals+1)], spacing=step)
+
+
+def rita_faltpale(px):
+    """En centrerad påle och två korsande korgriktningar. Ingen dimensionering."""
+    v = _indata({"n_p": 1, **px})
+    if v["n_p"] != 1:
+        raise ValueError("Fältpålefundament har en påle.")
+    steel, spacing, a, length, width, _ = _plan(v)
+    h, cover, slab = v["h"], v["h_ing"], v["t_bot"]
+    if h <= slab + cover:
+        raise ValueError("Kontrollera totalhöjd, plattjocklek och ingjutning.")
+    # ÖK-nätet fortsätter ut i plattan. Extra stänger visas centrerade under nätet.
+    wing = min(length, width)*.14
+    top = h-v["c_ok"]
+    mesh = []
+    for extra, axes in ((False, "xy"), (True, {"nej": "", "ja": "xy", "x": "x", "y": "y"}[v["extra_ok"]])):
+        phi = v["phi_extra" if extra else "phi_nat"]
+        step = v["s_extra" if extra else "s_nat"]
+        for axis in axes:
+            run, span = (length, width) if axis == "x" else (width, length)
+            margin = v["c_sida"] if extra else -wing
+            extent = (span-phi)/2-margin
+            end = run/2-margin
+            if min(end, extent) <= 0 or step < phi or 2*extent >= MAX_STANGER*step:
+                raise ValueError("Kontrollera mått, diameter och c/c för ÖK-armeringen.")
+            n = math.floor(2*extent/step)+1
+            mesh.append(dict(axis=axis, extra=extra, n=n, step=step, end=end, y=top-phi/2, phi=phi))
+            top -= phi
+    if top < h-slab:
+        raise ValueError("ÖK-armeringen ryms inte i bottenplattan.")
+    cage = _korg(v, length, width, h)
+    groups = []
+    if cage and cage["offsets"]:
+        phi = v["phi_k"]
+        if top <= cover+v["a_p"]+5*phi:
+            raise ValueError("Korgen ryms inte under ÖK-armeringen.")
+        for i, group in enumerate((_korg(dict(v, underst="y"), length, width, h), cage)):
+            groups.append(dict(axis=group["axis"], offsets=group["offsets"], spacing=group["spacing"],
+                               end=group["end"], y=cover+v["a_p"]+(i+.5)*phi, top=top))
+    return {"modell": dict(field=True, length=length, width=width, h=h, cover=cover, a=a,
+                           steel=steel, spacing=spacing, values=v, nominal=[[0, 0]], cage=cage,
+                           cages=groups, mesh=mesh, wing=wing)}
 
 
 def projektera_tvapal(px, *, forhandsvisa=False):
@@ -251,7 +324,7 @@ def projektera_tvapal(px, *, forhandsvisa=False):
     felslagning="individuell": dx_1, dy_1 osv i mm från teoretiska pållägen.
     lika_laster="nej": R_Ed_1, R_SLS_1 osv. N_Ed ersätter endast anliggningslasten.
     Lokal nodjämvikt styr, största ändbehov per band och lastfall.
-    u=None ger en symmetrisk nodzon kring dragbandets tyngdpunkt. Förval: 80 mm.
+    u=None (förval) ger en symmetrisk nodzon kring dragbandets tyngdpunkt.
     forhandsvisa=True tillåter en geometri utan lokala resultat vid fel.
     """
     v = _indata(px)
@@ -263,24 +336,28 @@ def projektera_tvapal(px, *, forhandsvisa=False):
 def _plan(v):
     four = v["n_p"] == 4
     steel = v["paltyp"] == "stal"
-    spacing = _palavstand(v)
+    field = v["n_p"] == 1
+    spacing = (dict(dimension=PROFILER[v["profil"]] if steel else v["a_0"])
+               if field else _palavstand(v))
     if steel:
         if 2*v["t_p"] >= spacing["dimension"] or v["a_pl"] < spacing["dimension"]:
             raise ValueError("Kontrollera rörets godstjocklek och tryckplattans sida mot ytterdiametern.")
         if v["t_pl"] >= v["h_ing"]:
             raise ValueError("Ingjutningsdjupet måste rymma plattan och en del av röret.")
-    cc, bx, a = v["cc"], v["b_x"], v["a_pl" if steel else "a_0"]
+    cc, bx, a = 0 if field else v["cc"], v["b_x"], v["a_pl" if steel else "a_0"]
     transverse = cc if four else 0
     if v["L"] is not None:
         v["kant_x"] = (v["L"] - cc - a) / 2
         if v["kant_x"] <= 0:
-            raise ValueError("Längden måste vara större än c/c plus pålens eller plattans sida.")
+            raise ValueError("Längden måste ge ett positivt kantavstånd till pålen eller plattan.")
     if v["B"] is not None:
         v["kant_y"] = (v["B"] - transverse - a) / 2
         if v["kant_y"] <= 0:
             raise ValueError("Bredden måste ge ett positivt kantavstånd till pålen eller plattan.")
     length = v["L"] if v["L"] is not None else cc + a + 2*v["kant_x"]
     width = v["B"] if v["B"] is not None else transverse + a + 2*v["kant_y"]
+    if field:
+        return steel, spacing, a, length, width, None
     by = width if v["typ"] == "vagg" else v["b_y"]
     if cc <= a or bx >= 2*cc or bx > length or by > width or (four and v["typ"] == "pelare" and by >= 2*cc):
         raise ValueError("Kontrollera pålavstånd, pålsida och anliggningsytans mått.")
@@ -439,7 +516,7 @@ def projektera_fyrapal(px):
     halva anliggningslasten vardera. Lastöverföring i Y kontrolleras inte.
     a_p mäts från påltopp/plåt till UK stående korg eller första bärlager.
     Liggande par vid i·h/(n_k+1).
-    u=None ger en symmetrisk undre nodzon kring fackverksnoden. Förval: 80 mm.
+    u=None (förval) ger en symmetrisk undre nodzon kring fackverksnoden.
     För pelare gäller följande:
 
     Målvinkeln avser den minsta vinkeln mot ett av de två dragbanden.
@@ -511,6 +588,8 @@ def foresla_antal(px):
 
     Kontrollerar inte nodkapacitet, minimiarmering eller förankring. Ändrar inte px.
     """
+    if isinstance(px, dict) and px.get("n_p") == 1:
+        raise ValueError("Fältpålefundament har ingen dimensionering.")
     if isinstance(px, dict) and px.get("n_p") == 4:
         model = projektera_fyrapal(px)["modell"]
         if model.get("transverse"):

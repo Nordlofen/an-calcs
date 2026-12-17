@@ -1,4 +1,4 @@
-"""Interaktiv projektering av två- och fyrpålsfundament i Jupyter."""
+"""Interaktiv projektering av pålfundament i Jupyter."""
 
 import json
 from copy import deepcopy
@@ -11,7 +11,7 @@ import traitlets
 
 from ..betong.palfundament._skisser import rapportfigurer
 from ..betong.palfundament.projektering import (
-    GRUPPER, STANDARD, foresla_antal, med_standard, projektera_fyrapal, projektera_tvapal,
+    GRUPPER, STANDARD, foresla_antal, med_standard, projektera_fyrapal, projektera_tvapal, rita_faltpale,
 )
 from ._project_storage import ProjectStorage, _storage_settings
 
@@ -61,18 +61,24 @@ def _unpack(data):
         raise ValueError("Ogiltigt projekt för pålfundament.")
     inputs = data["inputs"].copy()
     inputs.setdefault("korg", "nej")  # Äldre projekt har dragband direkt på pålen.
+    inputs.setdefault("u", 80)  # Tidigare förval om måttet saknas. Sparat None är Auto.
     inputs.pop("c_top", None)  # Tidigare mått för skänklarnas ändar.
     return data["titel"], inputs, _uppgifter(data.get("projektuppgifter", {}))
 
 
 def _projekt(inputs):
+    if inputs.get("n_p") == 1:
+        return rita_faltpale(inputs)
     if inputs.get("n_p") == 4:
         return projektera_fyrapal(inputs)
     return projektera_tvapal(inputs, forhandsvisa=True)
 
 
 class Palfundament(ProjectStorage, anywidget.AnyWidget):
-    """Projektera ett tvåpålsfundament eller ett fyrpålsfundament.
+    """Projektera ett fältpålefundament, tvåpålsfundament eller fyrpålsfundament.
+
+    Palfundament(n_p=1, h=570, t_bot=200) ger enbart ritningsunderlag för en
+    centrerad fältpåle. ÖK: phi_nat, s_nat och extra_ok="nej"/"ja"/"x"/"y".
 
     felslagning="individuell": dx_1, dy_1 osv. i mm, tolerans är valfri radie.
     Korgarmering: korg="ja", phi_k=12 mm, s_k=300 mm (max c/c), n_k=1 nivå.
@@ -87,8 +93,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
     Väggen löper längs Y över hela B. Lastfördelning och armering i Y verifieras inte.
     Palfundament(n_p=4) ger en centrerad pelare, separata band och lokal nodjämvikt.
     y_s=None använder medelvärdet av stålnivåerna. Ange y_s i mm för att låsa nivån.
-    u=None ger automatisk undre nodhöjd: dubbla avståndet från ÖK påle/plåt till
-    fackverksnoden. Ett tal anger eget mått i mm (förval 80).
+    u=None (förval) ger automatisk undre nodhöjd: dubbla avståndet från ÖK
+    påle/plåt till fackverksnoden. Ett tal anger eget mått i mm.
     Nodareorna är modellantaganden, inte en verifiering av hela den rumsliga noden.
     Använd fund = Palfundament(cc=1500, alpha_target=58) och visa fund.
     Lås t.ex. bredden med fund.uppdatera(B=800), återgå med fund.uppdatera(B=None).
@@ -148,7 +154,7 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         except (ValueError, ArithmeticError) as err:
             self.result = {"error": str(err)}
         else:
-            if details["modell"].get("four"):
+            if details["modell"].get("four") or details["modell"].get("field"):
                 self.details = details
                 self.result = details["modell"]
             elif "warning" in details["modell"]:
@@ -174,13 +180,15 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
         indata.pop("N_SLS", None)  # Äldre notebook-anrop.
         if set(indata) - STANDARD.keys():
             raise ValueError("Okända indata.")
-        self.inputs = {**self.inputs, **indata}
+        self.inputs = med_standard({**self.inputs, **indata})
 
     def panel(self, pale="P1"):
         """Öppna en fristående kopia av nodkontrollen i an-print."""
         from an_print import Panel
         from ..betong.palfundament import Palfundament_kontroll
 
+        if self.inputs["n_p"] == 1:
+            raise ValueError("Fältpålefundament har ingen nodkontroll.")
         if self.inputs["n_p"] == 4:
             raise ValueError("Fristående nodkontroll gäller två pålar. Se fliken Kontroller för fyra pålar.")
         if pale not in ("P1", "P2"):
@@ -248,7 +256,8 @@ class Palfundament(ProjectStorage, anywidget.AnyWidget):
 
     def exportera_pdf(self, fil, underlag="bada", *, nomenklatur=True, **uppgifter):
         """Skriv 'projektering' (A3), 'berakning' (A4) eller 'bada'. Nyckelord ersätter
-        projektuppgifter endast för denna export. handlaggare är alias för berakningsansvarig.
+        projektuppgifter endast för denna export. Fältpålar ger endast A3.
+        handlaggare är alias för berakningsansvarig.
         """
         data = self._pdf(underlag, nomenklatur=nomenklatur, **uppgifter)
         Path(fil).write_bytes(data)

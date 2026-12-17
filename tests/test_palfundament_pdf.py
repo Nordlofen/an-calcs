@@ -13,6 +13,21 @@ from an_calcs.notebook import Palfundament
 
 
 class TestFundamentPdf(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("playwright") and importlib.util.find_spec("pymupdf"),
+                         "PDF-tester kräver notebook-tilläggen.")
+    def test_faltpale_a3(self):
+        import pymupdf
+        f = Palfundament(n_p=1, paltyp="stal", profil="RR170", n_k_x=4, n_k_y=5, extra_ok="ja")
+        self.addCleanup(f.close)
+        with pymupdf.open(stream=f._pdf(), filetype="pdf") as doc:
+            self.assertEqual(len(doc), 1)
+            self.assertAlmostEqual(doc[0].rect.width, 1191, delta=2)
+            text = " ".join(doc[0].get_text().split())
+            for part in ("Fältpålefundament", "P1", "RR170", "Stående C-byglar X 4 Ø12",
+                         "Stående C-byglar Y 5 Ø12", "200 / 370", "Förstärkning X", "Förstärkning Y"):
+                self.assertIn(part, text)
+            self.assertNotRegex(text, "ULS|SLS|Felslagning|Beräkningsunderlag|NaN|undefined")
+
     def test_skydda_mot_gamla_indata(self):
         fund = Palfundament()
         self.addCleanup(fund.close)
@@ -40,7 +55,7 @@ class TestFundamentPdf(unittest.TestCase):
             ("projektering", dict(typ="vagg", korg="nej", n_k=2)),
             ("projektering", dict(n_p=4, a_p=25, h=1000)),
             ("berakning", dict(typ="vagg", felslagning="individuell", dx_1=-40, alpha_target=45, steg=0, u=None)),
-            ("berakning", dict(alpha_target=70, steg=0)),
+            ("berakning", dict(alpha_target=70, steg=0, u=80)),
             ("berakning", dict(n_p=4, b_y=1500, korg="nej", u=None)),
             ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40, u=None)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),

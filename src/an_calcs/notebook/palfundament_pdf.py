@@ -8,6 +8,10 @@ from pathlib import Path
 def skapa_pdf(result, titel, underlag, uppgifter, nomenklatur):
     if underlag not in ("projektering", "berakning", "bada"):
         raise ValueError("Välj projektering, berakning eller bada.")
+    if result.get("field"):
+        if underlag == "berakning":
+            raise ValueError("Fältpålefundament har endast projekteringsunderlag.")
+        underlag = "projektering"
     if not isinstance(nomenklatur, bool):
         raise ValueError("Nomenklatur måste vara True eller False.")
     meta = dict(uppgifter, titel=titel, nomenklatur=nomenklatur)

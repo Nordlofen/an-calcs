@@ -256,13 +256,13 @@ Exempel: `fund.uppdatera(a_p=25)`. Nodhöjden `u` mäts fortfarande från pålto
 eller tryckplåten.
 Sidotäckskiktet jämförs separat med valt krav, inte ett normbestämt förval.
 
-**Fundament → Undre nodhöjd** har ett valfritt Auto-läge (`fund.uppdatera(u=None)`).
+**Fundament → Undre nodhöjd** har Auto som förval för nya fundament (`u=None`).
 Det antar en symmetrisk nodzon från ÖK påle eller tryckplåt med
 `u = 2 · (y_s − h_ing)`. För två pålar och för fyra pålar med vägg är
 `y_s` dragbandets tyngdpunkt från UK fundament. För fyra pålar med pelare
 används den gemensamma fackverksnoden: medelvärdet av stålnivåerna i X och Y
-eller en manuellt låst `y_s`. Ett tal låser nodhöjden i mm. Förvalet är
-fortfarande 80 mm och sparade mått ändras inte.
+eller en manuellt låst `y_s`. Ett tal låser nodhöjden i mm. Sparade mått och
+Auto-val behålls. Äldre filer utan fältet `u` får det tidigare förvalet 80 mm.
 
 **Sprickvidd (SLS)** samlar gränsen `w_max`, snittbredder och modellval.
 Auto (`None`) ger `min(n*s, B)` för två pålar. För fyra pålar används
@@ -392,9 +392,32 @@ Three.js 0.180.0 och Lucide 0.468.0 ingår lokalt i
 använd esbuild 0.25.12 med `--bundle --format=iife --global-name=PF --minify`
 och behåll licenstexterna i början av filen.
 
+### Fältpålefundament: endast ritningsunderlag
+
+Välj **Grundgeometri → Fundamenttyp → Fältpålefundament**. Pålen är centrerad.
+Totalhöjden `h` inkluderar bottenplattan `t_bot`. Inga laster, fackverk eller
+dimensioneringskontroller beräknas. ÖK-armeringen föreskrivs efter separat
+dimensionering i FEM-Design. PDF-export ger bara projekteringsunderlag i A3.
+
+```python
+fund = Palfundament(n_p=1, L=800, B=800, h=570, t_bot=200,
+                    paltyp="stal", profil="RR170", a_pl=300,
+                    phi_k=12, n_k_x=4, n_k_y=5, sammanhallning="nej",
+                    phi_nat=10, s_nat=100, extra_ok="ja", phi_extra=10, s_extra=100)
+fund.exportera_pdf("FP01.pdf")
+```
+
+Under **Korgarmering** styr `n_k_x` och `n_k_y` antalet stående C-byglar med
+bottenstång i X respektive Y. Auto (`None`) följer max c/c `s_k` per riktning.
+Manuellt antal (2–100) ersätter max c/c i den riktningen. X ligger underst.
+`n_k` anger fortfarande antalet nivåer för liggande sammanhållning.
+Under **Bottenplatta** anges basnät och eventuell centrerad förstärkning
+(`extra_ok="nej"`, `"x"`, `"y"` eller `"ja"` för båda). ÖK visas principiellt
+i 3D och snitt, medan planen visar korgen utan nätet.
+
 ### Fyrpålsfundament: geometri, krafter och lokala kontroller
 
-Välj **Grundgeometri → Antal pålar → 4 st** eller kör:
+Välj **Grundgeometri → Fundamenttyp → Fyrpålsfundament** eller kör:
 
 ```python
 fund = Palfundament(n_p=4, cc=1500, alpha_target=58, s=60)

@@ -26,6 +26,9 @@ function drawnOuterDepth(data,axis,b,depth){
 
 // Shared centre lines for the interactive model and the dimensioned drawing.
 function reinforcementBars(data,nominalOnly=false){
+  if(data.field)return data.cages.flatMap(g=>g.offsets.map(depth=>({
+    axis:g.axis,depth,y:g.y,end:g.end,height:g.top-g.y,r:data.values.phi_k/2,layer:'Korg'
+  })));
   const {length:L,width:B,h,cover,values:v,bottom}=data;
   const bars=[];
   const cage=data.cage, bands=data.bands||{x:{...v,c:data.check.c}};
@@ -190,16 +193,28 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     grid.renderOrder=-2;
     grid.userData.layer='grid';
     group.add(grid);
-    box(L,h,B,0,h/2,0,true);
-    const col=(drawing ? .20 : .17)*L;
-    box(v.b_x,col,by,0,h+col/2,0,false,'column');
-    piles=Array.from({length:v.n_p},(_,i)=>{
+    if(data.field){
+      box(L,h-v.t_bot,B,0,(h-v.t_bot)/2,0,true);
+      box(L+2*data.wing,v.t_bot,B+2*data.wing,0,h-v.t_bot/2,0,true,'Bottenplatta');
+      for(const {axis,extra,n,step,end,y,phi} of data.mesh){
+        for(let i=0;i<n;i++){
+          const d=(i-(n-1)/2)*step;
+          const at=t=>axis==='x'?V(t,y,d):V(d,y,t);
+          rod(at(-end),at(end),phi/2,extra?'#b53526':'#536779','',extra?'Förstärkning':'Basnät');
+        }
+      }
+    }else{
+      box(L,h,B,0,h/2,0,true);
+      const col=(drawing ? .20 : .17)*L;
+      box(v.b_x,col,by,0,h+col/2,0,false,'column');
+    }
+    piles=data.field?[{key:'P1',x:0,z:0}]:Array.from({length:v.n_p},(_,i)=>{
       const node='N'+(i+1+v.n_p), [x,y]=data.nodes[node];
       return {node,key:'P'+(i+1),x,z:-y};
     });
     for (const {key,x,z} of piles){
       anchors.push({p:V(x,cover,z),name:key});
-      if(v.delta||data.individual||v.tolerans){
+      if(!data.field&&(v.delta||data.individual||v.tolerans)){
         const [nx,ny]=data.nominal[Number(key.slice(1))-1];
         anchors.push({p:V(nx,cover,-ny),name:key+' · teoretisk',layer:'Teoretiska'});
       }
@@ -217,14 +232,14 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       mesh(new T.RingGeometry(radius-v.t_p,radius,48),metal,V(x,base,z),'',key).rotation.x=Math.PI/2;
     }
     nodes={};
-    for (const [k,[x,y,z]] of Object.entries(data.nodes)){
+    for (const [k,[x,y,z]] of Object.entries(data.nodes||{})){
       const p=V(x,z+h-v.t/2,-y);
       nodes[k]=p;
       anchors.push({p,name:k,layer:'Fackverk'});
       mesh(new T.SphereGeometry(28*scale,24,16),{color:z===0?red:blue},
         p,'Fackverk',k);
     }
-    for (const [i,m] of data.members.entries())
+    for (const [i,m] of (data.members||[]).entries())
       rod(nodes[m.start],nodes[m.end],11*scale,m.uls>0?blue:red,'M'+i);
     for(const [key,p] of Object.entries(nodes)){
       const upper=Number(key.slice(1))<=v.n_p;
@@ -299,7 +314,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     if(reset){
       controls.target.copy(center);
       camera.up.set(0,view==='Plan'?0:1,view==='Plan'?-1:0);
-      const direction={'3D':data.four?[.6,.68,1]:[.44,.36,1],Plan:[0,1,0],'Snitt X':[0,0,1],'Snitt Y':[1,0,0]}[view];
+      const direction={'3D':data.four||data.field?[.6,.68,1]:[.44,.36,1],Plan:[0,1,0],'Snitt X':[0,0,1],'Snitt Y':[1,0,0]}[view];
       camera.position.copy(V(...direction).normalize().multiplyScalar(camera===ortho?3*span:distance).add(center));
       camera.zoom=1;
       controls.enableRotate=view==='3D';
@@ -312,7 +327,8 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     camera.updateMatrixWorld();
     let dx=0,dy=0;
     for(const x of [-1,1]) for(const y of [-1,1]) for(const z of [-1,1]){
-      const p=V(x*L/2,y*(h/2+.18*L),z*B/2).applyQuaternion(camera.quaternion.clone().invert());
+      const wing=data.wing||0;
+      const p=V(x*(L/2+wing),y*(h/2+.18*L),z*(B/2+wing)).applyQuaternion(camera.quaternion.clone().invert());
       dx=Math.max(dx,Math.abs(p.x)); dy=Math.max(dy,Math.abs(p.y));
     }
     const heightFraction = data.four&&W<530 ? .57 : view==='3D' && W>530 ? .78 : .72;
@@ -430,6 +446,10 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     const dir=x<W/2?-1:1;
     const lines=steel?['Ø'+num(spacing.dimension)+' × '+num(v.t_p),
       'Plåt '+num(a)+' × '+num(a)+' × '+num(v.t_pl)]:['a₀ '+num(a)+' mm'];
+    if(data.field){
+      label(W/2,H-15,'P1 · '+lines.join(' · '));
+      return;
+    }
     if(narrow&&view==='3D'&&layers.Krafter){
       label(W/2,H-(data.four?15:12),lines.join(' · '));
       return;
@@ -601,7 +621,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     const {length:L,width:B,h,actual_cc:cc,by}=data;
     const side=view==='Snitt Y', plan=view==='Plan', front=view==='Snitt X';
     const narrow=W<530;
-    if(plan){
+    if(plan&&!data.field){
       const [x0,y0]=project(V(-v.b_x/2,h,-by/2)),[x1,y1]=project(V(v.b_x/2,h,by/2));
       pen.fillStyle='rgba(219,61,24,0.12)';
       pen.strokeStyle=red;
@@ -615,6 +635,20 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     const right=camera.position.x>=controls.target.x?1:-1;
     const near=camera.position.z>=controls.target.z?1:-1;
     const edge=near*B/2, end=right*L/2, base=-.19*L;
+    if(data.field){
+      if(layers.Mått&&layers.Fundament){
+        if(!side)dim(V(-L/2,0,edge),V(L/2,0,edge),plan?20:0,'L '+num(L)+' mm');
+        if(!front)dim(V(end,0,B/2),V(end,0,-B/2),0,'B '+num(B)+' mm');
+        if(!plan){
+          const x=side?end:-end,z=side?-edge:edge;
+          dim(V(x,0,z),V(x,h,z),0,'h '+num(h)+' mm');
+          if(front||side)dim(V(-x,h-v.t_bot,-z),V(-x,h,-z),0,num(v.t_bot)+' mm');
+        }
+      }
+      if(layers.Mått&&layers.Påltvärsnitt)pileDimensions(plan,front,side,near);
+      if(layers.Beteckningar)label(...project(V(0,plan?0:base*.52,0)),'P1','#132c42');
+      return;
+    }
     const x=-right*v.cc/2,a=data.a/2;
     const {x:px,z:pz}=piles.find(p=>Math.sign(p.x)===-right&&(!data.four||Math.sign(p.z)===near))||piles[0];
     const local={
@@ -903,9 +937,11 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
   function drawOverlay(){
     pen.clearRect(0,0,W,H);
     projected=[];
-    if(layers.Spricktvärsnitt)crackSections();
-    if((v.delta||data.individual||v.tolerans)&&layers.Teoretiska)theoretical();
-    if(layers.Yta)projections();
+    if(!data.field){
+      if(layers.Spricktvärsnitt)crackSections();
+      if((v.delta||data.individual||v.tolerans)&&layers.Teoretiska)theoretical();
+      if(layers.Yta)projections();
+    }
     if(!measuring||!areaMode)annotate();
     if(measuring)drawMeasure();
     else if(drag?.moved)drawDrag();
@@ -1116,7 +1152,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       cursor=null;draw();return;
     }
     const key=pick(e);
-    if(/^[NP]/.test(key))pickNode(+key.slice(1)+(key[0]==='P'?v.n_p:0));
+    if(!data.field&&/^[NP]/.test(key))pickNode(+key.slice(1)+(key[0]==='P'?v.n_p:0));
   };
   function startOrbit(e){
     pivot=null;
@@ -1178,7 +1214,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
   return {
     illustration(next,reinforcement){
       data=next;v=data.values;
-      layers={Betong:true,Nodzoner:false,Fackverk:!reinforcement,Armering:reinforcement,Korg:reinforcement,Sammanhållning:reinforcement};
+      layers={Betong:true,Nodzoner:false,Fackverk:!reinforcement,Armering:reinforcement,Korg:reinforcement,Sammanhållning:reinforcement,Basnät:true,Förstärkning:true};
       opacity=reinforcement ? .11 : .12;
       geometry(reinforcement);resize();fit();
       for(const obj of group.children){
@@ -1248,7 +1284,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     },
     update(next){
       resetMeasure();
-      const first=!data||data.four!==next.four||data.wall!==next.wall;
+      const first=!data||data.field!==next.field||data.four!==next.four||data.wall!==next.wall;
       if(first){selected='';active=1}
       data=next;v=data.values;
       geometry();fit(first||camera.position.lengthSq()===0);

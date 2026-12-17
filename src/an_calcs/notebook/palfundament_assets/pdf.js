@@ -1,4 +1,5 @@
 function foundationTitle(m){
+  if(m.field)return 'Fältpålefundament';
   return (m.four?'Fyr':'Två')+'pålsfundament med '+(m.values.typ==='vagg'?'vägg':'pelare');
 }
 
@@ -8,7 +9,7 @@ function illustration(m,reinforcement){
   document.body.append(host);
   const scene=scene3d(host,null,null,()=>{});
   try{
-    if(!reinforcement)return scene.illustration(m,false);
+    if(m.field||!reinforcement)return scene.illustration(m,reinforcement);
     const nodes={...m.nodes};
     m.nominal.forEach(([x,y],i)=>{
       const key='N'+(m.values.n_p+i+1);
@@ -24,7 +25,7 @@ function illustration(m,reinforcement){
 async function renderPdf(result,meta,underlag){
   document.documentElement.lang='sv';
   document.title=meta.titel+' · '+({projektering:'Projekteringsunderlag',berakning:'Beräkningsunderlag',bada:'Underlag'})[underlag];
-  const m=reportState(result);
+  const m=result.field?result:reportState(result);
   if(underlag!=='berakning')projectDrawing(m,meta,illustration(m,true));
   if(underlag!=='projektering')calculationReport(m,meta,illustration(m,false),reportChecks(m));
   await Promise.all([...document.images].map(img=>img.decode()));

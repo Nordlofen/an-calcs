@@ -15,6 +15,41 @@ from an_calcs.notebook import Palfundament
 
 
 class TestProjektering(unittest.TestCase):
+    def test_faltpale_ritning(self):
+        f = Palfundament(n_p=1, paltyp="stal", profil="RR170", sammanhallning="nej")
+        self.addCleanup(f.close)
+        m = f.result
+        self.assertTrue(m["field"])
+        self.assertFalse({"checks", "members", "loads", "numbers", "nodes"} & m.keys())
+        self.assertEqual((m["length"], m["width"], m["h"]), (800, 800, 570))
+        self.assertEqual(m["spacing"]["dimension"], 168.3)
+        self.assertEqual([len(g["offsets"]) for g in m["cages"]], [4, 4])
+        f.uppdatera(n_k_x=4, n_k_y=5, extra_ok="x", s_k=50)
+        self.assertEqual([(g["axis"], len(g["offsets"]), g["spacing"], g["y"]) for g in f.result["cages"]],
+                         [("x", 4, 212, 106), ("y", 5, 159, 118)])
+        self.assertEqual([g["axis"] for g in f.result["mesh"] if g["extra"]], ["x"])
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"FP.json"
+            f.spara(path)
+            saved = Palfundament.oppna(path)
+            self.addCleanup(saved.close)
+            self.assertEqual(saved.result, f.result)
+        f.uppdatera(n_k_y=None, L=1000, s_k=250)
+        self.assertEqual([len(g["offsets"]) for g in f.result["cages"]], [4, 5])
+        f.uppdatera(korg="nej", sammanhallning="ja", n_k=2, paltyp="betong")
+        self.assertEqual(f.result["cages"], [])
+        self.assertEqual(f.result["cage"]["levels"], [190, 380])
+        with self.assertRaisesRegex(ValueError, "ingen nodkontroll"):
+            f.panel()
+        with self.assertRaisesRegex(ValueError, "ingen dimensionering"):
+            foresla_antal(f.inputs)
+        with self.assertRaisesRegex(ValueError, "projekteringsunderlag"):
+            f._pdf("berakning")
+        f.uppdatera(korg="ja", n_k_x=1)
+        self.assertIn("Antal byglar X", f.result["error"])
+        f.uppdatera(n_k_x=4, t_bot=500)
+        self.assertIn("plattjocklek", f.result["error"])
+
     def test_sprickvidd_aldre_projekt_och_manuella_bredder(self):
         for n in (2, 4):
             for typ in ("pelare", "vagg"):
@@ -268,8 +303,9 @@ class TestProjektering(unittest.TestCase):
             for typ in ("pelare", "vagg"):
                 for paltyp in ("stal", "betong"):
                     with self.subTest(n=n, typ=typ, paltyp=paltyp):
-                        f = Palfundament(n_p=n, typ=typ, paltyp=paltyp, h=1200, u=None)
+                        f = Palfundament(n_p=n, typ=typ, paltyp=paltyp, h=1200)
                         self.addCleanup(f.close)
+                        self.assertIsNone(f.inputs["u"])
                         expected = 64 if n == 4 and typ == "pelare" else 44
                         auto = f.result
                         self.assertTrue(auto["auto_u"])
@@ -303,6 +339,19 @@ class TestProjektering(unittest.TestCase):
                 self.assertEqual(g.inputs["u"], u)
                 g.uppdatera(a_p=20)
                 self.assertEqual(g.result["values"]["u"], 104 if u is None else u)
+
+    def test_nytt_fundament_i_befintligt_projekt_far_auto(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/"projekt.json"
+            old = Palfundament("PF01", state_file=path, u=75)
+            self.addCleanup(old.close)
+            old.spara()
+            new = Palfundament("PF02", state_file=path)
+            self.addCleanup(new.close)
+            self.assertTrue(new.result["auto_u"])
+            new._project_action("open_case", dict(state_file=str(path), key="PF01"))
+            self.assertFalse(new.result["auto_u"])
+            self.assertEqual(new.inputs["u"], 75)
 
     def test_fritt_over_paltopp(self):
         for fn in (projektera_tvapal, projektera_fyrapal):
@@ -439,7 +488,7 @@ class TestProjektering(unittest.TestCase):
         self.assertAlmostEqual(m["numbers"]["sigma_0"], 14.4)
         self.assertAlmostEqual(m["numbers"]["sigma_1"], 10)
         for key, expected in (("romb", 73147.9089), ("rektangel", 78344.9682), ("sexhorning", 85694.7200)):
-            case = projektera_fyrapal(dict(nodarea=key, korg="nej"))["modell"]
+            case = projektera_fyrapal(dict(nodarea=key, korg="nej", u=80))["modell"]
             self.assertAlmostEqual(case["numbers"]["A_2"], expected, places=4)
             self.assertIs(case["checks"]["2"]["ok"], None if key == "sexhorning" else True)
         self.assertEqual(projektera_fyrapal(dict(b_y=600))["modell"]["area_model"], "rektangel")
@@ -1037,18 +1086,45 @@ class TestProjektering(unittest.TestCase):
             height = page.locator("[name=u]")
             height.evaluate("e=>e.closest('details').open=true")
             auto = page.get_by_role("checkbox", name="Automatisk undre nodhöjd", exact=True)
-            auto.check()
-            page.wait_for_function("sent.length===5")
-            self.assertIsNone(page.evaluate("sent[4].u"))
-            wall.uppdatera(u=None)
-            page.evaluate("r=>reply(4,r)", wall.result)
+            self.assertTrue(auto.is_checked())
             self.assertTrue(height.is_disabled())
             self.assertEqual(height.input_value(), "94")
             self.assertEqual(page.locator("[data-id=u] td").nth(2).text_content(), "2·(147−100)")
             auto.uncheck()
-            page.wait_for_function("sent.length===6")
-            self.assertEqual(page.evaluate("sent[5].u"), 94)
+            page.wait_for_function("sent.length===5")
+            self.assertEqual(page.evaluate("sent[4].u"), 94)
             self.assertTrue(height.is_enabled())
+            wall.uppdatera(u=94)
+            page.evaluate("r=>reply(4,r)", wall.result)
+            auto.check()
+            page.wait_for_function("sent.length===6")
+            self.assertIsNone(page.evaluate("sent[5].u"))
+            page.evaluate("r=>reply(5,r)", wall.result)
+            kind = page.locator("[name=n_p]")
+            kind.select_option("1")
+            page.wait_for_function("sent.length===7")
+            wall.uppdatera(**page.evaluate("sent[6]"))
+            page.evaluate("r=>reply(6,r)", wall.result)
+            self.assertTrue(page.locator(".results").is_hidden())
+            self.assertTrue(page.locator("[name=cc]").is_hidden())
+            self.assertEqual(page.locator("[name=h]").input_value(), "570")
+            page.locator("aside summary").filter(has_text="Korgarmering").click()
+            page.get_by_role("checkbox", name="Automatiskt antal byglar y").uncheck()
+            page.locator("[name=n_k_y]").fill("5")
+            page.locator("[name=n_k_y]").press("Enter")
+            wall.uppdatera(**page.evaluate("sent[7]"))
+            page.evaluate("r=>reply(7,r)", wall.result)
+            self.assertEqual(page.locator(".output tbody tr").nth(1).locator("td").nth(2).inner_text(), "5")
+            export.click()
+            self.assertEqual(dialog.locator("select").input_value(), "projektering")
+            self.assertEqual(dialog.locator("option:enabled").count(), 1)
+            dialog.get_by_role("button", name="Avbryt").click()
+            kind.select_option("4")
+            page.wait_for_function("sent.length===9")
+            wall.uppdatera(**page.evaluate("sent[8]"))
+            page.evaluate("r=>reply(8,r)", wall.result)
+            self.assertTrue(page.locator(".results").is_visible())
+            self.assertTrue(page.locator("[name=n_k_y]").is_hidden())
             browser.close()
 
     def test_aldre_projekt_med_tackskikt_upptill(self):
