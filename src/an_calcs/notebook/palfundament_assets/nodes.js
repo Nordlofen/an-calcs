@@ -1,7 +1,7 @@
 const areaNames={romb:'Romb',rektangel:'Rektangel',sexhorning:'Sexhörning'};
 const areaTips={
   romb:'45° i plan. Analogi med övre nod i fib Bulletin 100 (7-17), inte en regel för påltoppen.',
-  rektangel:'Tvådimensionell modell med pålsidan som bredd. Farhads areauttryck.',
+  rektangel:'Tvådimensionell modell med pålsidan som bredd.',
   sexhorning:'Hela nodblockets projektion. Endast jämförelse, inte verifierad verksam tryckarea.'
 };
 
