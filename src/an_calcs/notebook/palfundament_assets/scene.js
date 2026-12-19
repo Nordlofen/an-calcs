@@ -768,17 +768,16 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       }
     }
   }
-  // Scale the schematic node and its projection together, keeping the full truss framing.
-  const reportNodeScale=.55;
-  function projections(print=false){
+  function projections(reportScale=null){
+    const print=reportScale!==null;
     const {hull,face,s,c,sin,cos}=nodeProjection(data,active-1);
     if(print&&!face.length)return;
-    const scale=print?reportNodeScale:1;
-    const pile=piles[active-1], base=V(pile.x,data.cover+v.u/2,pile.z);
+    const scale=reportScale??1;
+    const pile=piles[active-1], base=print?nodes[data.members[active-1].end]:V(pile.x,data.cover+v.u/2,pile.z);
     const top=nodes['N'+active];
     const sx=Math.sign(top.x-pile.x)||1,sz=Math.sign(top.z-pile.z)||1;
     const axis=V(sx*c*cos,sin,sz*s*cos),across=V(-sx*s,0,sz*c),up=V(-sx*c*sin,cos,-sz*s*sin);
-    const center=base.clone().addScaledVector(axis,data.members[active-1].length*(print ? .46 : .39));
+    const center=print?base.clone().lerp(top,.46):base.clone().addScaledVector(axis,data.members[active-1].length*.39);
     const world=([x,y])=>center.clone().addScaledVector(across,scale*x).addScaledVector(up,scale*y);
     const map=xy=>project(world(xy));
     pen.save();
@@ -813,17 +812,23 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     camera.position.copy(direction.normalize().multiplyScalar(distance*3).add(controls.target));
     camera.lookAt(controls.target);
     camera.updateMatrixWorld();
-    const bounds=Object.values(nodes).map(p=>p.clone().applyMatrix4(camera.matrixWorldInverse));
+    // Size the locator in the camera plane, independently of the actual bearing plate.
+    const inView=p=>p.clone().applyMatrix4(camera.matrixWorldInverse);
+    const bounds=Object.values(nodes).map(inView);
+    const xs=bounds.map(p=>p.x),ys=bounds.map(p=>p.y);
+    const width=Math.max(...xs)-Math.min(...xs),height=Math.max(...ys)-Math.min(...ys);
+    const a=inView(nodes[start]),b=inView(pile);
+    H=Math.round(W/1.9);
+    const unit=1.14*Math.max(width/W,height/H);
+    const marker=Math.min(.105*W*unit,.32*Math.hypot(a.x-b.x,a.y-b.y));
+    const scale=marker/Math.hypot(data.a,data.a,v.u);
     for(const obj of group.children){
       const {key,layer,node}=obj.userData;
       obj.visible=layer==='Fackverk'||node===end;
       if(node===end){
-        obj.scale.setScalar(reportNodeScale);
+        obj.position.copy(pile);
+        obj.scale.setScalar(scale);
         obj.material.opacity=obj.isMesh ? .20 : .59;
-      }
-      if(node===end&&obj.isMesh){
-        const pos=obj.geometry.attributes.position;
-        for(let i=0;i<pos.count;i++)bounds.push(V().fromBufferAttribute(pos,i).add(obj.position).applyMatrix4(camera.matrixWorldInverse));
       }
       if(layer!=='Fackverk')continue;
       const hot=key===start||key===end||key==='M'+index,dot=key.startsWith('N');
@@ -833,19 +838,16 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       const r=hot?1.64:1.04;
       obj.scale.set(r,dot?r:1,r);
     }
-    H=Math.round(W/1.9);
     renderer.setSize(W,H,false);
     overlay.height=canvas.height;
     const ratio=renderer.getPixelRatio();
     pen.setTransform(ratio,0,0,ratio,0,0);
-    const xs=bounds.map(p=>p.x),ys=bounds.map(p=>p.y);
     const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
-    const unit=1.14*Math.max((Math.max(...xs)-Math.min(...xs))/W,(Math.max(...ys)-Math.min(...ys))/H);
     Object.assign(camera,{left:x-W*unit/2,right:x+W*unit/2,top:y+H*unit/2,bottom:y-H*unit/2,zoom:1});
     camera.updateProjectionMatrix();
     renderer.render(scene,camera);
     pen.drawImage(canvas,0,0,W,H);
-    projections(true);
+    projections(scale);
     return overlay.toDataURL();
   }
 
