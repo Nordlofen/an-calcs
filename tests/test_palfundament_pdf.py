@@ -303,6 +303,7 @@ class TestFundamentPdf(unittest.TestCase):
         model = {"romb": "Romb", "rektangel": "Rektangel", "sexhorning": "Sexhörning"}
         caption = f"Projektion av pålnod {end} · {model[result.get('area_model', 'rektangel')]}"
         self.assertEqual(text.count(caption), 2)
+        self.assertIn("3D-vy ej skalenlig.", text)
         self.assertTrue(all("–N" not in name for name, _ in headings.values()))
         if result["numbers"]["A_2"] is None:
             self.assertIn("Tryckarea ej beräknad", text)

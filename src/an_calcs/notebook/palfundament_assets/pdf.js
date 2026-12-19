@@ -364,6 +364,7 @@ function calculationReport(m,meta,iso){
   nodeDetail(plan,m,Number(nodes.lower.slice(1)),true,'x',(parent,tag,cls,t)=>{
     const el=document.createElement(tag);el.textContent=t;info.append(el);return el;
   },{pdf:true});
+  info.insertAdjacentHTML('beforeend','<p class="caption">3D-vy ej skalenlig.</p>');
   const caption=document.createElement('figcaption');
   caption.textContent='Projektion av pålnod '+nodes.lower+' · '+areaNames[m.area_model||'rektangel'];
   plan.append(caption);

@@ -768,21 +768,24 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       }
     }
   }
+  // Scale the schematic node and its projection together, keeping the full truss framing.
+  const reportNodeScale=.55;
   function projections(print=false){
     const {hull,face,s,c,sin,cos}=nodeProjection(data,active-1);
     if(print&&!face.length)return;
+    const scale=print?reportNodeScale:1;
     const pile=piles[active-1], base=V(pile.x,data.cover+v.u/2,pile.z);
     const top=nodes['N'+active];
     const sx=Math.sign(top.x-pile.x)||1,sz=Math.sign(top.z-pile.z)||1;
     const axis=V(sx*c*cos,sin,sz*s*cos),across=V(-sx*s,0,sz*c),up=V(-sx*c*sin,cos,-sz*s*sin);
     const center=base.clone().addScaledVector(axis,data.members[active-1].length*(print ? .46 : .39));
-    const world=([x,y])=>center.clone().addScaledVector(across,x).addScaledVector(up,y);
+    const world=([x,y])=>center.clone().addScaledVector(across,scale*x).addScaledVector(up,scale*y);
     const map=xy=>project(world(xy));
     pen.save();
-    const dash=print?[14,9]:[5,4];
+    const dash=print?[11,9]:[5,4];
     pen.setLineDash(dash);
     for(const [i,j,x,y,z] of hull)
-      line(project(base.clone().add(V(sx*x,z,sz*y))),map([i,j]),'#426c75',print?4:1);
+      line(project(base.clone().addScaledVector(V(sx*x,z,sz*y),scale)),map([i,j]),print?'#809fa4':'#426c75',print?2.45:1);
     function polygon(points,color,fill,dashed){
       if(!points.length) return;
       const name=(dashed?'Vald tryckyta':'Projektion')+' · '+pile.key;
@@ -791,11 +794,11 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       pen.beginPath();
       for(const p of points) pen.lineTo(...map(p));
       pen.closePath();pen.fillStyle=fill;pen.fill();
-      pen.strokeStyle=color;pen.lineWidth=print?5:2;pen.stroke();
+      pen.strokeStyle=color;pen.lineWidth=print?3:2;pen.stroke();
     }
-    polygon(hull,teal,print?'#07b69bb3':'#14b69e55',false);
+    polygon(hull,teal,print?'#07b69b4d':'#14b69e55',false);
     if((data.four&&!data.wall||data.individual)&&data.area_model!=='sexhorning')
-      polygon(face,'#133752',print?'#26cdbb38':'#ffffff55',true);
+      polygon(face,print?'#375862':'#133752',print?'transparent':'#ffffff55',true);
     pen.restore();
   }
 
@@ -814,6 +817,10 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     for(const obj of group.children){
       const {key,layer,node}=obj.userData;
       obj.visible=layer==='Fackverk'||node===end;
+      if(node===end){
+        obj.scale.setScalar(reportNodeScale);
+        obj.material.opacity=obj.isMesh ? .20 : .59;
+      }
       if(node===end&&obj.isMesh){
         const pos=obj.geometry.attributes.position;
         for(let i=0;i<pos.count;i++)bounds.push(V().fromBufferAttribute(pos,i).add(obj.position).applyMatrix4(camera.matrixWorldInverse));
