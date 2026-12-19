@@ -33,22 +33,17 @@ async function renderPdf(result,meta,underlag){
   return reportBookmarks();
 }
 
-// Each finished sheet occupies one PDF page. Repeated chapter titles on
-// continuation sheets belong to the same parent in the reader's sidebar.
+// Only the first sheet of a chapter has a title. Later sections keep that parent.
 function reportBookmarks(){
   const entries=[];
-  let chapter;
   document.querySelectorAll('.drawing, section.report').forEach((sheet,index)=>{
     const page=index+1;
     if(sheet.classList.contains('drawing')){
       entries.push([1,'Projekteringsunderlag · A3',page,0]);
       return;
     }
-    const title=sheet.id==='p1'?'Översikt':sheet.querySelector('h1').textContent;
-    if(title!==chapter){
-      entries.push([1,title,page,0]);
-      chapter=title;
-    }
+    const title=sheet.id==='p1'?'Översikt':sheet.querySelector('h1')?.textContent;
+    if(title)entries.push([1,title,page,0]);
     const top=sheet.getBoundingClientRect().top;
     for(const heading of sheet.querySelectorAll('h2')){
       const offset=(heading.getBoundingClientRect().top-top)*72/96;
@@ -184,8 +179,9 @@ function calculationReport(m,meta,iso,checks){
     const sheet=document.createElement('section');
     sheet.id='p'+(pages.length+1);
     sheet.className='report';
+    const heading=title?'<h1>'+esc(title)+'</h1><p class="sub">'+esc(sub)+'</p>':'';
     sheet.innerHTML='<header><b>'+esc(meta.titel)+'</b><span>Beräkningsunderlag</span><em>'+esc(meta.projektskede?.toUpperCase()||'')+'</em></header>'+
-      '<div class="body"><h1>'+esc(title)+'</h1><p class="sub">'+esc(sub)+'</p><div class="contents"></div></div>'+
+      '<div class="body">'+heading+'<div class="contents"></div></div>'+
       '<footer><b>'+esc([meta.projektnr,meta.projekt].filter(Boolean).join(' · ')||desc)+'</b><span>'+
       esc([meta.berakningsansvarig&&'Beräkningsansvarig: '+meta.berakningsansvarig,meta.datum,meta.revision&&'Rev. '+meta.revision].filter(Boolean).join(' · '))+
       '</span><a href="#p1">Översikt</a> &nbsp; / &nbsp; <strong></strong></footer>';
@@ -229,18 +225,20 @@ function calculationReport(m,meta,iso,checks){
     }
   }
   const equations=items=>table('Storhet / referens|Ekvation|Insatta värden|Resultat',items.map(equation).join(''),'eq');
-  // Keep the five main chapters together when possible. Split at row boundaries for
-  // extra layers, unequal loads, long substitutions or additional band directions.
+  // Number logical sections before splitting their tables across sheets.
+  let chapterNumber=0;
   function chapter(title,sub,sections,render=equations){
-    let sheet=page(title,sub);
-    for(const [name,items,before='',after=''] of sections){
+    const number=++chapterNumber;
+    let sheet=page(number+' '+title,sub);
+    for(const [index,[name,items,before='',after='']] of sections.entries()){
+      const section=number+'.'+(index+1);
       let left=items.slice(),first=true;
       do{
         const part=document.createElement('div');
         content(sheet).append(part);
         let count=left.length;
         function write(){
-          part.innerHTML=block(name+(first?'':' · forts.'))+(first?before:'')+
+          part.innerHTML=(first?block(section+' '+name)+before:'<p class="caption">'+section+' · forts.</p>')+
             (count?render(left.slice(0,count)):'')+(count===left.length?after:'');
           layout(part);
         }
@@ -248,14 +246,14 @@ function calculationReport(m,meta,iso,checks){
         if(!fit(sheet)){
           if(part.previousElementSibling&&part.getBoundingClientRect().height<820){
             part.remove();
-            sheet=page(title,sub);
+            sheet=page();
             content(sheet).append(part);
             write();
           }
           while(!fit(sheet)&&count>1){count--;write()}
           if(!fit(sheet)){
             part.remove();
-            sheet=page(title,sub);
+            sheet=page();
             content(sheet).append(part);
             write();
             if(!fit(sheet))throw Error('Avsnittet '+name+' ryms inte på A4.');
@@ -263,7 +261,7 @@ function calculationReport(m,meta,iso,checks){
         }
         for(const row of left.splice(0,count))if(row.id)refs.set(row.id,pages.length);
         first=false;
-        if(left.length)sheet=page(title,sub);
+        if(left.length)sheet=page();
       }while(left.length);
     }
   }

@@ -184,9 +184,21 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertEqual(toc[0], [1, "Projekteringsunderlag · A3", 1])
                     self.assertEqual(toc[start], [1, "Översikt", start+1])
                     self.assertIn([2, "Kontroller", start+1], toc)
-                    chapters = [name for level, name, _ in toc if level == 1]
-                    self.assertEqual(chapters.count("Indata och laster"), 1)
-                    self.assertEqual("Bilaga · Nomenklatur" in chapters, params.get("n_p") == 4)
+                    text = " ".join(" ".join(page.get_text().split()) for page in report)
+                    self.assertIn([1, "1 Indata och laster", start+2], toc)
+                    self.assertIn([2, "1.1 Geometri, material och armering", start+2], toc)
+                    chapter = section = 0
+                    for level, name, _ in toc[toc.index([1, "1 Indata och laster", start+2]):]:
+                        if level == 1:
+                            chapter += 1
+                            section = 0
+                            self.assertTrue(name.startswith(f"{chapter} "), name)
+                            self.assertEqual(text.count(name.split(" ", 1)[1]), 1, name)
+                        else:
+                            section += 1
+                            self.assertTrue(name.startswith(f"{chapter}.{section} "), name)
+                        self.assertNotIn("forts.", name)
+                    self.assertEqual(text.count("Per dragband:"), 2 if n == 4 and params.get("typ") != "vagg" else 1)
                     for _, name, number in toc[start+1:]:
                         self.assertIn(name, " ".join(pages[number-1].get_text().split()))
                     self.assertGreaterEqual(len(report), 5)
@@ -203,7 +215,6 @@ class TestFundamentPdf(unittest.TestCase):
                     links = report[0].get_links()
                     self.assertGreater(len(links), 5)
                     self.assertTrue(all(start <= link["page"] < len(doc) for link in links))
-                    text = " ".join(" ".join(page.get_text().split()) for page in report)
                     self.assertEqual("Auto · antagen symmetri" in text, fund.inputs["u"] is None)
                     self.assertNotIn("Betong, brutto", text)
                     angles = fund.result["angles"]
@@ -213,7 +224,7 @@ class TestFundamentPdf(unittest.TestCase):
                     first = " ".join(report[0].get_text().split())
                     self.assertIn("45° ≤ α ≤ 70°", first)
                     self.assertIn(count, first)
-                    heading = "Vinkelkontroll mellan trycksträva och dragband"
+                    heading = "2.2 Vinkelkontroll mellan trycksträva och dragband"
                     number = next(i for level, title, i in toc if level == 2 and title == heading)
                     self.assertTrue(any(link["page"] == number-1 for link in links))
                     detail = " ".join(pages[number-1].get_text().split()).split(heading)[1]
