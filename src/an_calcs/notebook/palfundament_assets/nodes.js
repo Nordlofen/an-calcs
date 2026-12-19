@@ -36,7 +36,7 @@ function nodeProjection(m,index=0){
   return {hull,face,model,s,c,sin,cos};
 }
 
-function nodeDetail(parent,m,id,projection,axis,add){
+function nodeDetail(parent,m,id,projection,axis,add,{pdf=false}={}){
   const v=m.values, upper=id<=v.n_p;
   const title=upper?'Övre nod':'Pålnod';
   add(parent,'strong','',title+' N'+id+' · '+(upper?'CCC':m.check.nodtyp));
@@ -60,11 +60,18 @@ function nodeDetail(parent,m,id,projection,axis,add){
       const points=ps.map(([x,y])=>[160+x*scale,112-y*scale].join(',')).join(' ');
       shape('polygon',{points,fill,stroke,'stroke-width':2,'stroke-dasharray':dash});
     }
-    polygon(hull,'#ceefe8','#007970','none');
+    polygon(hull,pdf&&!face.length?'none':'#ceefe8','#007970','none');
     if(face.length&&model!=='sexhorning')polygon(face,'#ffffff60','#243c55','6 4');
     shape('circle',{cx:160,cy:112-dy*scale,r:4,fill:red});
-    label(160,245,'Vy längs N'+(id-v.n_p)+'–N'+id+' · '+areaNames[model]);
+    if(pdf)svg.setAttribute('viewBox','0 0 320 226');
+    else label(160,245,'Vy längs N'+(id-v.n_p)+'–N'+id+' · '+areaNames[model]);
     parent.append(svg);
+    if(pdf){
+      const area=m.numbers.A_2;
+      add(parent,'p','',area==null?'Tryckarea ej beräknad':'Verksam tryckarea: '+num(area,0)+' mm²');
+      if(area!=null)add(parent,'p','',model==='romb'?'45° i plan.':areaTips[model]);
+      return;
+    }
     const areaOf=pts=>Math.abs(pts.reduce((sum,[x,y],i)=>{
       const [a,b]=pts[(i+1)%pts.length];
       return sum+x*b-y*a;

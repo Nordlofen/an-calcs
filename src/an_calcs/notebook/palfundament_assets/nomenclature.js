@@ -1,5 +1,5 @@
 // The interactive register and the A4 appendix share symbols and rounded results.
-function nomenclature(m,rows){
+function nomenclature(m,rows,pdf=false){
   const {values:v,numbers:q,cage}=m;
   const groups=new Map(),seen=new Set();
   function put(group,symbol,name,value,unit='',key=''){
@@ -44,8 +44,10 @@ function nomenclature(m,rows){
   put(angles,'u','Undre nodhöjd',v.u,'mm','dim:u');
   for(const p of m.angles){
     const [i,j,k]=p.joint;
-    put(angles,'θ_'+p.strut,'Sträva N'+i+'–N'+j+' mot horisontalplanet',p.slopeLabel.slice(0,-1),'°','M'+(i-1));
-    put(angles,'α_'+p.joint,'Sträva N'+i+'–N'+j+' mot dragband N'+j+'–N'+k+' vid N'+j,
+    const strut=pdf?'Sträva vid N'+j:'Sträva N'+i+'–N'+j;
+    const angle=pdf?'Sträva mot dragband '+(p.axis||'x').toUpperCase()+' vid N'+j:strut+' mot dragband N'+j+'–N'+k+' vid N'+j;
+    put(angles,'θ_'+p.strut,strut+' mot horisontalplanet',p.slopeLabel.slice(0,-1),'°','M'+(i-1));
+    put(angles,'α_'+p.joint,angle,
       p.angleLabel.slice(0,-1),'°',m.four?'joint:'+p.joint:'M'+(i-1));
   }
   for(const [key,index] of [['uls','Ed'],['sls','SLS']]){
@@ -99,7 +101,7 @@ function nomenclature(m,rows){
     const group=({'Pålavstånd':geo,'Fackverkskrafter':loads,'Armeringsavstånd':bars})[r.group]||r.group;
     const unit=r.id.startsWith('rho_eff')?'%':r.unit;
     const value=unit&&r.result.endsWith(' '+unit)?r.result.slice(0,-unit.length-1):r.result;
-    put(group,symbol,r.name,value,unit,keys.get(r.id));
+    put(group,symbol,r.id==='A_2'?'Diagonalens tryckarea':r.name,value,unit,keys.get(r.id));
   }
   return groups;
 }

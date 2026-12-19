@@ -78,6 +78,10 @@ class TestFundamentPdf(unittest.TestCase):
             ("berakning", dict(alpha_target=70, steg=0, u=80)),
             ("berakning", dict(n_p=4, b_y=1500, korg="nej", u=None)),
             ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40, u=None, N_Ed=3200)),
+            ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-80,
+                               lika_laster="nej", R_Ed_1=901)),
+            ("berakning", dict(n_p=4, nodarea="sexhorning", lika_laster="nej", R_Ed_3=1200, R_SLS_2=1100)),
+            ("berakning", dict(n_p=4, nodarea="auto")),
             ("berakning", dict(felslagning="individuell", dy_1=40, N_Ed=1600)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
@@ -199,6 +203,7 @@ class TestFundamentPdf(unittest.TestCase):
                             self.assertTrue(name.startswith(f"{chapter}.{section} "), name)
                         self.assertNotIn("forts.", name)
                     self.assertEqual(text.count("Per dragband:"), 2 if n == 4 and params.get("typ") != "vagg" else 1)
+                    self.check_members_and_nodes(fund.result, pages, toc, text)
                     for _, name, number in toc[start+1:]:
                         self.assertIn(name, " ".join(pages[number-1].get_text().split()))
                     self.assertGreaterEqual(len(report), 5)
@@ -283,3 +288,49 @@ class TestFundamentPdf(unittest.TestCase):
                         self.assertIn("83,5 %", text)
                         self.assertIn("0,167 ≤ 0,200 mm", text)
                         self.assertNotIn("Dragband Y", text)
+
+    def check_members_and_nodes(self, result, pages, toc, text):
+        headings = {s.split(" ", 1)[0]: (s, pages[i-1]) for level, s, i in toc if level == 2}
+        uls, sls = result["loads"]["uls"], result["loads"]["sls"]
+        diagonal = result["members"][uls["diagonal"]]
+        end = diagonal["end"]
+        lower, page = headings["3.1"]
+        self.assertTrue(lower.startswith(f"3.1 Undre nod ({result['check']['nodtyp']}) · {end}"))
+        self.assertTrue(page.get_images())
+        self.assertNotIn("N5–N8", lower)
+        self.assertNotIn("N1–N4", headings["3.2"][0])
+        self.assertNotRegex(text, "Vald modell|Vald yta:|Hela blocket:|Analogi med övre nod|Vy längs")
+        model = {"romb": "Romb", "rektangel": "Rektangel", "sexhorning": "Sexhörning"}
+        caption = f"Projektion av pålnod {end} · {model[result.get('area_model', 'rektangel')]}"
+        self.assertEqual(text.count(caption), 2)
+        self.assertTrue(all("–N" not in name for name, _ in headings.values()))
+        if result["numbers"]["A_2"] is None:
+            self.assertIn("Tryckarea ej beräknad", text)
+            self.assertNotIn("Verksam tryckarea:", text)
+        else:
+            self.assertIn("Diagonalens tryckarea", text)
+            self.assertIn("Verksam tryckarea:", text)
+            appendix = text.partition("Bilaga · Nomenklatur")[2]
+            if appendix:
+                area = f"{result['numbers']['A_2']:,.0f}".replace(",", " ")
+                self.assertRegex(appendix, rf"[A𝐴]2 Diagonalens tryckarea {area} mm²")
+
+        table = headings["2.4"][1].get_text("dict")
+        highlighted = [span for block in table["blocks"] for line in block.get("lines", [])
+                       for span in line["spans"] if span["color"] == 0x00665D]
+        self.assertIn("Dimensionerande värde", text)
+        self.assertIn("Diagonal trycksträva", text)
+        self.assertIn("Horisontell trycksträva", text)
+        axes = "xy" if "y" in uls else "x"
+        self.assertEqual(len(highlighted), 1 + 3*len(axes))
+        for chapter, axis in enumerate(axes, 4):
+            for sub, load, key in ((2, uls, "uls_node"), (3, sls, "sls_node")):
+                tie = result["members"][load[axis]]
+                self.assertTrue(headings[f"{chapter}.{sub}"][0].endswith(tie[key]))
+        if end == "N8" and result.get("wall"):
+            self.assertEqual(headings["3.2"][0], "3.2 Övre nod (CCC) · N4")
+            self.assertEqual(headings["4.1"][0], "4.1 Dragband X · N8")
+            if uls["piles"][0] == 901:
+                self.assertIn("N8 (diagonal) · N5 (påltopp)", lower)
+        if result.get("area_model") == "sexhorning":
+            self.assertEqual(headings["4.1"][0], "4.1 Dragband X · ULS N7 · SLS N6")

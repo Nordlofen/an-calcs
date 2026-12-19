@@ -27,7 +27,7 @@ async function renderPdf(result,meta,underlag){
   document.title=meta.titel+' · '+({projektering:'Projekteringsunderlag',berakning:'Beräkningsunderlag',bada:'Underlag'})[underlag];
   const m=result.field?result:reportState(result);
   if(underlag!=='berakning')projectDrawing(m,meta,illustration(m,true));
-  if(underlag!=='projektering')calculationReport(m,meta,illustration(m,false),reportChecks(m));
+  if(underlag!=='projektering')calculationReport(m,meta,illustration(m,false));
   await Promise.all([...document.images].map(img=>img.decode()));
   await document.fonts.ready;
   return reportBookmarks();
@@ -160,12 +160,32 @@ function offsetPlan(m){
     ${label(445,203,'Y')}${label(485,238,'X')}</svg>`;
 }
 
-function calculationReport(m,meta,iso,checks){
+// A force belongs to a member, but the local equilibrium that governs it belongs to one end.
+function reportNodes(m){
+  const {members,values:{n_p:n},loads:{uls,sls}}=m;
+  const lower=members[uls.diagonal].end;
+  const pile=uls.piles[uls.diagonal]===uls.piles[uls.governing-1]?uls.diagonal+1:uls.governing;
+  const lowerTitle='Undre nod ('+m.check.nodtyp+') · '+lower+
+    (pile===uls.diagonal+1?'':' (diagonal) · N'+(n+pile)+' (påltopp)');
+  const tie=(axis,load)=>members[load[axis]][load===uls?'uls_node':'sls_node'];
+  const upper=axis=>'N'+(Number(tie(axis,uls).slice(1))-n);
+  const upperTitle='Övre nod (CCC) · '+(uls.y!=null&&upper('x')!==upper('y')?
+    'X: '+upper('x')+' · Y: '+upper('y'):upper('x'));
+  function tieTitle(axis){
+    const u=tie(axis,uls),s=tie(axis,sls);
+    return 'Dragband '+axis.toUpperCase()+' · '+(u===s?u:'ULS '+u+' · SLS '+s);
+  }
+  return {lower,pile,lowerTitle,upper,upperTitle,tie,tieTitle};
+}
+
+function calculationReport(m,meta,iso){
   const {values:v,loads:{uls,sls},numbers:q,cage}=m;
-  const rows=calculationRows(m),pages=[],refs=new Map();
+  const nodes=reportNodes(m),checks=reportChecks(m,nodes);
+  const rows=calculationRows(m,nodes),pages=[],refs=new Map();
   const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const dims=(...values)=>values.map(t=>num(t,3)).join(' × ');
   const bands=Object.entries(m.bands||{x:v});
+  const memberName=i=>m.members[i].start+'–'+m.members[i].end;
   const bars=b=>b.lager+' × '+b.n+' Ø'+num(b.phi,2)+' c/c '+num(b.s,2)+(b.lager>1?' · fritt '+num(b.s_v,2):'');
   const model=m.wall?'Två parallella fackverk i X, ett per pålrad.':m.four?'Rumsligt fackverk med dragband i X och Y.':'Plant fackverk med ett dragband i X.';
   const desc=foundationTitle(m);
@@ -230,7 +250,7 @@ function calculationReport(m,meta,iso,checks){
   function chapter(title,sub,sections,render=equations){
     const number=++chapterNumber;
     let sheet=page(number+' '+title,sub);
-    for(const [index,[name,items,before='',after='']] of sections.entries()){
+    for(const [index,[name,items,before='',after='',legend='']] of sections.entries()){
       const section=number+'.'+(index+1);
       let left=items.slice(),first=true;
       do{
@@ -238,7 +258,7 @@ function calculationReport(m,meta,iso,checks){
         content(sheet).append(part);
         let count=left.length;
         function write(){
-          part.innerHTML=(first?block(section+' '+name)+before:'<p class="caption">'+section+' · forts.</p>')+
+          part.innerHTML=(first?block(section+' '+name,legend)+before:'<p class="caption">'+section+' · forts.</p>')+
             (count?render(left.slice(0,count)):'')+(count===left.length?after:'');
           layout(part);
         }
@@ -306,8 +326,18 @@ function calculationReport(m,meta,iso,checks){
     'Dragband och diagonala trycksträvor dimensioneras utifrån lokal jämvikt vid respektive pålnod. '+
     'För varje dragband är det största erforderliga kraftbeloppet vid dess ändnoder dimensionerande. '+
     'Övre horisontella trycksträvor antas ha samma kraftbelopp som motsvarande dragband.');
-  const members=m.members.map(r=>tr([r.start+'–'+r.end,r.uls>0?'Dragband':'Trycksträva',num(r.length,2),num(r.uls,2),num(r.sls,2)])).join('');
-  const forces=table('Stav|Typ|Längd [mm]|ULS [kN]|SLS [kN]',members,'compact');
+  // SLS uses the governing tie in each direction, not the compression members.
+  const governingULS=new Set([uls.diagonal]),governingSLS=new Set();
+  for(const [axis] of bands){
+    governingULS.add(uls[axis]).add(uls['upper_'+axis]);
+    governingSLS.add(sls[axis]);
+  }
+  const members=m.members.map((r,i)=>{
+    const type=r.uls_ends?'Dragband':r.angle?'Diagonal trycksträva':'Horisontell trycksträva';
+    const force=(value,indices)=>indices.has(i)?'<mark>'+num(value,2)+'</mark>':num(value,2);
+    return tr([memberName(i),type,num(r.length,2),force(r.uls,governingULS),force(r.sls,governingSLS)]);
+  }).join('');
+  const forces=table('Stav|Typ|Längd [mm]|ULS [kN]|SLS [kN]',members,'members compact');
   const {minimum,maximum}=m.angle_check;
   const angleRule=minimum+'° ≤ α ≤ '+maximum+'°';
   const angles=[...m.angles].sort((a,b)=>a.joint[1]-b.joint[1]||(a.axis||'x').localeCompare(b.axis||'x'));
@@ -326,15 +356,21 @@ function calculationReport(m,meta,iso,checks){
     ['Vinkelkontroll mellan trycksträva och dragband',[],
       '<p>Rekommenderat intervall: '+angleRule+' · <b>'+angleCount+'</b></p>'+angleTable],
     ['Krafter per stav',group('Fackverkskrafter'),'',forceNote],
-    ['Dimensionerande stavkrafter · drag positivt',[],forces]
+    ['Dimensionerande stavkrafter · drag positivt',[],forces,'','Dimensionerande värde']
   ]);
   const detail=document.createElement('div');
   detail.className='nodes';
-  const info=document.createElement('div');
-  nodeDetail(detail,m,v.n_p+1+uls.diagonal,true,'x',(parent,tag,cls,t)=>{
+  const info=document.createElement('div'),plan=document.createElement('figure');
+  nodeDetail(plan,m,Number(nodes.lower.slice(1)),true,'x',(parent,tag,cls,t)=>{
     const el=document.createElement(tag);el.textContent=t;info.append(el);return el;
-  });
-  detail.append(info);
+  },{pdf:true});
+  const caption=document.createElement('figcaption');
+  caption.textContent='Projektion av pålnod '+nodes.lower+' · '+areaNames[m.area_model||'rektangel'];
+  plan.append(caption);
+  const view=document.createElement('figure');
+  view.innerHTML='<img src="'+iso.nodeImage+'" alt="Fackverk med markerad diagonal">';
+  view.append(caption.cloneNode(true));
+  detail.append(plan,info,view);
   const nodals=group('Undre nod'),upper=group('Övre nod');
   chapter('Tryck i nodzonerna','Lokala kontroller med antagna tryckytor. Hela nodens spänningstillstånd verifieras inte.',[
     [nodals[0].group,nodals,detail.outerHTML,m.node_warning?note('Nodzon.',m.node_warning,'review'):''],
@@ -347,9 +383,9 @@ function calculationReport(m,meta,iso,checks){
     const crack=group('Sprickbredd (SLS)'+tag);
     const alert=b.error?note('Ej beräknad.',b.error,'review'):'';
     chapter('Dragband och sprickbredd'+tag,'Per dragband: '+bars(b)+' mm.',[
-      [layers[0].group,layers],
-      ['Bärarmering · ULS',steel],
-      ['Sprucket böjsnitt · SLS',crack,'',alert]
+      [nodes.tieTitle(axis),layers],
+      ['Bärarmering · ULS · '+nodes.tie(axis,uls),steel],
+      ['Sprucket böjsnitt · SLS · '+nodes.tie(axis,sls),crack,'',alert]
     ]);
   }
   // The widget shows governing angles per direction. The PDF links one overall result to every joint.
@@ -382,7 +418,7 @@ function calculationReport(m,meta,iso,checks){
     summary.innerHTML=lead+'<p>Mått och avstånd: '+link(pages.length)+'</p>';
   }
   if(meta.nomenklatur){
-    const groups=Array.from(nomenclature(m,rows),([name,items])=>[name,items,name==='Noder och vinklar'?indexSketch(m):'']);
+    const groups=Array.from(nomenclature(m,rows,true),([name,items])=>[name,items,name==='Noder och vinklar'?indexSketch(m):'']);
     const register=items=>table('Beteckning|Beskrivning|Värde|Enhet',
       items.map(r=>tr([math(r.symbol),esc(r.name),esc(r.value),esc(r.unit)])).join(''),'register');
     chapter('Bilaga · Nomenklatur','Beteckningar och värden för '+meta.titel,groups,register);

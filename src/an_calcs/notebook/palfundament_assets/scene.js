@@ -768,32 +768,78 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       }
     }
   }
-  function projections(){
+  function projections(print=false){
     const {hull,face,s,c,sin,cos}=nodeProjection(data,active-1);
+    if(print&&!face.length)return;
     const pile=piles[active-1], base=V(pile.x,data.cover+v.u/2,pile.z);
     const top=nodes['N'+active];
     const sx=Math.sign(top.x-pile.x)||1,sz=Math.sign(top.z-pile.z)||1;
     const axis=V(sx*c*cos,sin,sz*s*cos),across=V(-sx*s,0,sz*c),up=V(-sx*c*sin,cos,-sz*s*sin);
-    const center=base.clone().addScaledVector(axis,data.members[active-1].length*.39);
+    const center=base.clone().addScaledVector(axis,data.members[active-1].length*(print ? .46 : .39));
     const world=([x,y])=>center.clone().addScaledVector(across,x).addScaledVector(up,y);
     const map=xy=>project(world(xy));
     pen.save();
-    pen.setLineDash([5,4]);
+    const dash=print?[14,9]:[5,4];
+    pen.setLineDash(dash);
     for(const [i,j,x,y,z] of hull)
-      line(project(base.clone().add(V(sx*x,z,sz*y))),map([i,j]),'#426c75',1);
+      line(project(base.clone().add(V(sx*x,z,sz*y))),map([i,j]),'#426c75',print?4:1);
     function polygon(points,color,fill,dashed){
       if(!points.length) return;
       const name=(dashed?'Vald tryckyta':'Projektion')+' · '+pile.key;
       projected.push({vertices:points.map(world),p:center,name,layer:'Yta'});
-      pen.setLineDash(dashed?[5,4]:[]);
+      pen.setLineDash(dashed?dash:[]);
       pen.beginPath();
       for(const p of points) pen.lineTo(...map(p));
       pen.closePath();pen.fillStyle=fill;pen.fill();
-      pen.strokeStyle=color;pen.lineWidth=2;pen.stroke();
+      pen.strokeStyle=color;pen.lineWidth=print?5:2;pen.stroke();
     }
-    polygon(hull,teal,'#14b69e55',false);
-    if((data.four&&!data.wall||data.individual)&&data.area_model!=='sexhorning')polygon(face,'#133752','#ffffff55',true);
+    polygon(hull,teal,print?'#07b69bb3':'#14b69e55',false);
+    if((data.four&&!data.wall||data.individual)&&data.area_model!=='sexhorning')
+      polygon(face,'#133752',print?'#26cdbb38':'#ffffff55',true);
     pen.restore();
+  }
+
+  // Reuse the export scene after capturing the overview, with the governing pile in front.
+  function nodeIllustration(){
+    const index=data.loads.uls.diagonal;
+    active=index+1;
+    const {start,end}=data.members[index],pile=nodes[end];
+    const spatial=data.four&&!data.wall;
+    const direction=V(Math.sign(pile.x)*(spatial ? .22 : -.58),
+      spatial ? .14 : .30,data.four?Math.sign(pile.z)||1:1);
+    camera.position.copy(direction.normalize().multiplyScalar(distance*3).add(controls.target));
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld();
+    const bounds=Object.values(nodes).map(p=>p.clone().applyMatrix4(camera.matrixWorldInverse));
+    for(const obj of group.children){
+      const {key,layer,node}=obj.userData;
+      obj.visible=layer==='Fackverk'||node===end;
+      if(node===end&&obj.isMesh){
+        const pos=obj.geometry.attributes.position;
+        for(let i=0;i<pos.count;i++)bounds.push(V().fromBufferAttribute(pos,i).add(obj.position).applyMatrix4(camera.matrixWorldInverse));
+      }
+      if(layer!=='Fackverk')continue;
+      const hot=key===start||key===end||key==='M'+index,dot=key.startsWith('N');
+      const color=hot?red:dot?'#617e93':data.members[+key.slice(1)].uls_ends?'#86a9c5':'#c4b8b6';
+      obj.material.color.set(color).multiplyScalar(.47);
+      obj.material.emissive.set(color).multiplyScalar(.53);
+      const r=hot?1.64:1.04;
+      obj.scale.set(r,dot?r:1,r);
+    }
+    H=Math.round(W/1.9);
+    renderer.setSize(W,H,false);
+    overlay.height=canvas.height;
+    const ratio=renderer.getPixelRatio();
+    pen.setTransform(ratio,0,0,ratio,0,0);
+    const xs=bounds.map(p=>p.x),ys=bounds.map(p=>p.y);
+    const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
+    const unit=1.14*Math.max((Math.max(...xs)-Math.min(...xs))/W,(Math.max(...ys)-Math.min(...ys))/H);
+    Object.assign(camera,{left:x-W*unit/2,right:x+W*unit/2,top:y+H*unit/2,bottom:y-H*unit/2,zoom:1});
+    camera.updateProjectionMatrix();
+    renderer.render(scene,camera);
+    pen.drawImage(canvas,0,0,W,H);
+    projections(true);
+    return overlay.toDataURL();
   }
 
   function theoretical(){
@@ -1262,7 +1308,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       const image=canvas.toDataURL();
       if(reinforcement)return image;
       const points=Object.fromEntries(Object.entries(nodes).map(([id,p])=>[id,project(p)]));
-      return {image,points,width:W,height:H};
+      return {image,points,width:W,height:H,nodeImage:nodeIllustration()};
     },
     measure(enabled,magnet,area=false){
       stopDrag();
