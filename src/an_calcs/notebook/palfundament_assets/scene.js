@@ -768,6 +768,42 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       }
     }
   }
+  // Draw the report plane and its edges against the truss depth buffer. The
+  // near half of the diagonal must remain visible through the intersection.
+  function reportProjection(hull,face,base,world,unit){
+    function draw(geometry,color,order,opacity=1){
+      const material=new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,
+        opacity,depthTest:true,depthWrite:false,forceSinglePass:true});
+      const mesh=new T.Mesh(geometry,material);
+      mesh.renderOrder=order;
+      group.add(mesh);
+    }
+    // Camera-facing strips preserve line weights and dash lengths on paper.
+    const normal=camera.getWorldDirection(V());
+    function stroke(points,color,width,order,dashed=false){
+      const vertices=[];
+      for(let i=1;i<points.length;i++){
+        const a=points[i-1],b=points[i],side=V().subVectors(b,a).cross(normal);
+        const length=side.length()/unit;
+        if(!length)continue;
+        side.normalize().multiplyScalar(width*unit/2);
+        for(let d=0;d<length;d+=dashed?20:length){
+          const p=a.clone().lerp(b,d/length),q=dashed?a.clone().lerp(b,Math.min(1,(d+11)/length)):b;
+          const left=p.clone().sub(side),right=q.clone().add(side);
+          vertices.push(left,p.clone().add(side),right,left,right,q.clone().sub(side));
+        }
+      }
+      if(vertices.length)draw(new T.BufferGeometry().setFromPoints(vertices),color,order);
+    }
+    const corners=hull.map(world);
+    hull.forEach((point,i)=>stroke([base(point),corners[i]],'#809fa4',2.45,7,true));
+    const plane=new T.BufferGeometry().setFromPoints(corners);
+    plane.setIndex(corners.slice(2).flatMap((_,i)=>[0,i+1,i+2]));
+    draw(plane,'#07b69b',8,.30);
+    stroke([...corners,corners[0]],teal,3,9);
+    if(face)stroke([...face,face[0]].map(world),'#375862',3,10,true);
+  }
+
   function projections(locator=null){
     const print=locator!==null;
     const {hull,face,s,c,sin,cos}=nodeProjection(data,active-1,locator?.height);
@@ -779,12 +815,14 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     const axis=V(sx*c*cos,sin,sz*s*cos),across=V(-sx*s,0,sz*c),up=V(-sx*c*sin,cos,-sz*s*sin);
     const center=print?base.clone().lerp(top,.46):base.clone().addScaledVector(axis,data.members[active-1].length*.39);
     const world=([x,y])=>center.clone().addScaledVector(across,scale*x).addScaledVector(up,scale*y);
+    const corner=([,,x,y,z])=>base.clone().addScaledVector(V(sx*x,z,sz*y),scale);
+    const showFace=(data.four&&!data.wall||data.individual)&&data.area_model!=='sexhorning';
+    if(print)return reportProjection(hull,showFace?face:null,corner,world,locator.unit);
     const map=xy=>project(world(xy));
     pen.save();
-    const dash=print?[11,9]:[5,4];
+    const dash=[5,4];
     pen.setLineDash(dash);
-    for(const [i,j,x,y,z] of hull)
-      line(project(base.clone().addScaledVector(V(sx*x,z,sz*y),scale)),map([i,j]),print?'#809fa4':'#426c75',print?2.45:1);
+    for(const point of hull)line(project(corner(point)),map(point),'#426c75',1);
     function polygon(points,color,fill,dashed){
       if(!points.length) return;
       const name=(dashed?'Vald tryckyta':'Projektion')+' · '+pile.key;
@@ -793,11 +831,10 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       pen.beginPath();
       for(const p of points) pen.lineTo(...map(p));
       pen.closePath();pen.fillStyle=fill;pen.fill();
-      pen.strokeStyle=color;pen.lineWidth=print?3:2;pen.stroke();
+      pen.strokeStyle=color;pen.lineWidth=2;pen.stroke();
     }
-    polygon(hull,teal,print?'#07b69b4d':'#14b69e55',false);
-    if((data.four&&!data.wall||data.individual)&&data.area_model!=='sexhorning')
-      polygon(face,print?'#375862':'#133752',print?'transparent':'#ffffff55',true);
+    polygon(hull,teal,'#14b69e55',false);
+    if(showFace)polygon(face,'#133752','#ffffff55',true);
     pen.restore();
   }
 
@@ -848,16 +885,12 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       obj.scale.set(r,dot?r:1,r);
     }
     renderer.setSize(W,H,false);
-    overlay.height=canvas.height;
-    const ratio=renderer.getPixelRatio();
-    pen.setTransform(ratio,0,0,ratio,0,0);
     const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
     Object.assign(camera,{left:x-W*unit/2,right:x+W*unit/2,top:y+H*unit/2,bottom:y-H*unit/2,zoom:1});
     camera.updateProjectionMatrix();
+    projections({scale,height:zoneHeight,unit});
     renderer.render(scene,camera);
-    pen.drawImage(canvas,0,0,W,H);
-    projections({scale,height:zoneHeight});
-    return overlay.toDataURL();
+    return canvas.toDataURL();
   }
 
   function theoretical(){
