@@ -174,8 +174,6 @@ function calculationReport(m,meta,iso,checks){
   const bars=b=>b.lager+' × '+b.n+' Ø'+num(b.phi,2)+' c/c '+num(b.s,2)+(b.lager>1?' · fritt '+num(b.s_v,2):'');
   const model=m.wall?'Två parallella fackverk i X, ett per pålrad.':m.four?'Rumsligt fackverk med dragband i X och Y.':'Plant fackverk med ett dragband i X.';
   const desc=foundationTitle(m);
-  const outside=m.offsets.filter(d=>d.outside).length;
-  const warnings=[m.transverse,m.node_warning,...bands.map(([,b])=>b.error),outside?'Pålläge utanför tolerans.':''].filter(Boolean);
   const block=(title,sub='')=>'<h2>'+esc(title)+'<small>'+esc(sub)+'</small></h2>';
   const note=(title,text,cls='')=>'<div class="note '+cls+'"><strong>'+esc(title)+'</strong> '+esc(text)+'</div>';
   const facts=pairs=>'<div class="facts">'+pairs.map(([label,value])=>'<div><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('')+'</div>';
@@ -286,27 +284,30 @@ function calculationReport(m,meta,iso,checks){
   const comment=meta.kommentar_berakning.trim();
   const inputs=(comment?note('Kommentar.',comment):'')+'<div class="cols"><div>'+facts(geometry)+'</div><div>'+facts(materials)+'</div></div>';
   const shifted=m.offsets.some(d=>d.dr>0);
+  const loadNote=Math.abs(uls.difference)>1e-9?
+    '<p>Pålreaktionerna kan även innefatta laster från anslutande bottenplatta och behöver därför inte summera till den dimensionerande '+
+    (v.typ==='vagg'?'vägglasten':'pelarlasten')+'.</p>':'';
   const positions=(shifted?offsetPlan(m):'')+
     '<p>X₀, Y₀ teoretiska · X, Y med felslagning · Δr radiell förskjutning</p>'+
     table('Påle|X₀|Y₀|Δx|Δy|Δr|X|Y|ULS|SLS',piles+tr([v.typ==='vagg'?'Vägg':'Pelare','','','','','','','',num(uls.total,3),'–']),'loads')+
+    loadNote+
     '<p>Origo i fundamentets centrum.'+(v.tolerans?' Tolerans: Δr ≤ '+num(v.tolerans,2)+' mm.':'')+
-    (m.wall?' Halva vägglasten per pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.':'')+
-    (m.individual||m.four&&v.delta?' Armeringen ligger i projekterade remsor. Lastöverföring vid excentricitet kontrolleras inte.':'')+'</p>';
+    (m.offsets.some(d=>d.outside)?' Pålläge utanför tolerans.':'')+
+    (m.wall?' Halva vägglasten per pålrad. Lastöverföring längs väggen och tvärarmering i Y kontrolleras inte.':'')+'</p>';
   const group=name=>rows.filter(r=>r.group.startsWith(name));
   chapter('Indata och laster','Längder i mm och krafter i kN om inget annat anges.',[
     ['Geometri, material och armering',[],inputs],
     [shifted?'Felslagning i plan och pålreaktioner':'Pålreaktioner och anliggningslast',[],positions],
     ['Pålavstånd',group('Pålavstånd')],
-    ['Materialvärden',group('Materialegenskaper'),'',
-      note('Avgränsning.', 'Geoteknik, pålkapacitet, minimiarmering, förankring och strävor i fält ingår inte.'+
-      (m.steel?' Hela tryckplåten antas verksam. Rör och plåt kontrolleras inte.':''))]
+    ['Materialvärden',group('Materialegenskaper')]
   ]);
-  const forceNote=Object.entries(m.loads).map(([key,l])=>{
-    const diff=key==='uls'&&l.difference!==0?' ΣR − N = '+num(l.difference,3)+' kN. Skillnaden kan avse anslutande platta och modelleras inte separat.':'';
-    const transverse=m.transverse?' Tvärkraft per påle: '+l.transverse.map(t=>num(t,3)).join(' / ')+' kN.':'';
-    return '<p><b>'+key.toUpperCase()+'</b> · Rang '+l.rank+' · Residualnorm '+num(l.residual,4)+' kN'+
-      (l.relative==null?'':' ('+num(100*l.relative,4)+' %)')+'.'+diff+transverse+'</p>';
-  }).join('')+note('Lokal nodjämvikt.', 'Största ändbehov per dragband styr. Krafterna bildar inte nödvändigtvis ett gemensamt jämviktssystem. Residualen gäller minsta kvadratmetoden med fria övre reaktioner, inte anliggningslasten.');
+  const transverse=m.transverse?'<p>'+esc(m.transverse)+'</p>'+Object.entries(m.loads).map(([key,l])=>
+    '<p><b>'+key.toUpperCase()+'</b> · Tvärkraft per påle: '+l.transverse.map(t=>num(t,3)).join(' / ')+' kN.</p>'
+  ).join(''):'';
+  const forceNote=transverse+note('Lokal nodjämvikt.',
+    'Dragband och diagonala trycksträvor dimensioneras utifrån lokal jämvikt vid respektive pålnod. '+
+    'För varje dragband är det största erforderliga kraftbeloppet vid dess ändnoder dimensionerande. '+
+    'Övre horisontella trycksträvor antas ha samma kraftbelopp som motsvarande dragband.');
   const members=m.members.map(r=>tr([r.start+'–'+r.end,r.uls>0?'Dragband':'Trycksträva',num(r.length,2),num(r.uls,2),num(r.sls,2)])).join('');
   const forces=table('Stav|Typ|Längd [mm]|ULS [kN]|SLS [kN]',members,'compact');
   const {minimum,maximum}=m.angle_check;
@@ -347,7 +348,7 @@ function calculationReport(m,meta,iso,checks){
     const steel=group('Dragbandsarmering (ULS)'+tag);
     const crack=group('Sprickbredd (SLS)'+tag);
     const alert=b.error?note('Ej beräknad.',b.error,'review'):'';
-    chapter('Dragband och sprickbredd'+tag,'Per dragband: '+bars(b)+' mm. Montagearmering ingår inte i bärande area.',[
+    chapter('Dragband och sprickbredd'+tag,'Per dragband: '+bars(b)+' mm.',[
       [layers[0].group,layers],
       ['Bärarmering · ULS',steel],
       ['Sprucket böjsnitt · SLS',crack,'',alert]
@@ -373,22 +374,14 @@ function calculationReport(m,meta,iso,checks){
     '</b><p class="math">'+esc(worst.comparison)+'</p><a href="#p'+refs.get(worst.ref)+'">Se beräkning på sidan '+refs.get(worst.ref)+' →</a>':
     '<h3>OFULLSTÄNDIG KONTROLL</h3><p>Se enskilda kontroller nedan.</p>';
   const hero='<div class="hero"><div>'+headline+'</div><figure>'+trussOverview(m,iso)+'<figcaption><u></u>Trycksträva <u class="blue"></u>Dragband</figcaption></figure></div>';
-  const failed=overviewChecks.filter(c=>c.ok===false).length,incomplete=overviewChecks.filter(c=>c.ok===null).length;
-  const message=(failed?failed+' utanför gräns eller råd. ':'')+(incomplete?incomplete+' ej verifierade. ':'')+warnings.join(' ');
-  const caption=note(message?'Att granska.':'Omfattning.',message||'Endast redovisade kontroller ingår. Se modellens avgränsningar på sidan 2.',message?'review':'');
   const lead=hero+block('Kontroller','Styrande fall per kontrolltyp')+checksTable(main);
   const summary=content(overview);
   const extra=block('Mått och avstånd','Pålavstånd och vinkelintervall är rekommendationer')+checksTable(other);
-  summary.innerHTML=lead+extra+caption;
+  summary.innerHTML=lead+extra;
   if(!fit(overview)){
-    summary.innerHTML=lead+caption;
     const sheet=page('Mått och avstånd','Pålavståndet är en rekommendation.');
     content(sheet).innerHTML=checksTable(other);
-    summary.insertAdjacentHTML('beforeend','<p>Mått och avstånd: '+link(pages.length)+'</p>');
-    if(!fit(overview)){
-      summary.innerHTML=lead+'<p>Mått, avstånd och kommentarer: '+link(pages.length)+'</p>';
-      content(sheet).insertAdjacentHTML('beforeend',caption);
-    }
+    summary.innerHTML=lead+'<p>Mått och avstånd: '+link(pages.length)+'</p>';
   }
   if(meta.nomenklatur){
     const groups=Array.from(nomenclature(m,rows),([name,items])=>[name,items,name==='Noder och vinklar'?indexSketch(m):'']);

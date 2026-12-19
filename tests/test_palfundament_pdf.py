@@ -77,7 +77,8 @@ class TestFundamentPdf(unittest.TestCase):
             ("berakning", dict(typ="vagg", felslagning="individuell", dx_1=-40, alpha_target=45, steg=0, u=None)),
             ("berakning", dict(alpha_target=70, steg=0, u=80)),
             ("berakning", dict(n_p=4, b_y=1500, korg="nej", u=None)),
-            ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40, u=None)),
+            ("berakning", dict(n_p=4, typ="vagg", felslagning="individuell", dx_4=-40, u=None, N_Ed=3200)),
+            ("berakning", dict(felslagning="individuell", dy_1=40, N_Ed=1600)),
             ("bada", dict(korg="nej", sammanhallning="nej", lager=2, delta=50)),
             ("bada", dict(n_p=4, typ="vagg", paltyp="stal", profil="RR170", a_pl=350,
                           b_x=250, cc=800, h=650, L=1600, B=1600, n=6, phi=25, s=100)),
@@ -244,13 +245,29 @@ class TestFundamentPdf(unittest.TestCase):
                     self.assertIn("Lastfall <C>", text)
                     self.assertNotIn("Hus <B>", text)
                     self.assertEqual("Bilaga · Nomenklatur" in text, params.get("n_p") == 4)
-                    for key in ("Residualnorm", "Sprickbredd", "Tryck i nodzonerna", "Insatta värden"):
+                    for key in ("Per dragband:", "Sprickbredd", "Tryck i nodzonerna", "Insatta värden"):
                         self.assertIn(key, text)
+                    for removed in ("Omfattning.", "Avgränsning.", "Att granska.", "projekterade remsor",
+                                    "Lastöverföring vid excentricitet", "Rang ", "Residual", "ΣR − N",
+                                    "Montagearmering ingår inte i bärande area"):
+                        self.assertNotIn(removed, text)
+                    self.assertIn("Lokal nodjämvikt. Dragband och diagonala trycksträvor dimensioneras "
+                                  "utifrån lokal jämvikt vid respektive pålnod. För varje dragband är det "
+                                  "största erforderliga kraftbeloppet vid dess ändnoder dimensionerande. "
+                                  "Övre horisontella trycksträvor antas ha samma kraftbelopp som motsvarande dragband.", text)
+                    intro = "Pålreaktionerna kan även innefatta laster från anslutande bottenplatta"
+                    differs = fund.result["loads"]["uls"]["difference"] != 0
+                    self.assertEqual(text.count(intro), int(differs))
+                    if differs:
+                        load = "vägglasten" if params.get("typ") == "vagg" else "pelarlasten"
+                        self.assertIn(f"{intro} och behöver därför inte summera till den dimensionerande "
+                                      f"{load}. Origo i fundamentets centrum.", text)
+                    if params.get("dy_1"):
+                        self.assertEqual(text.count("Tvärkraft per påle:"), 2)
                     if params.get("nodarea") == "romb":
                         self.assertIn("Ej beräknad", text)
                         self.assertIn("Pålläge utanför tolerans", text)
                         self.assertIn("Dragband och sprickbredd · Y", text)
-                        self.assertIn("anslutande platta", text)
                     if params.get("paltyp") == "stal":
                         self.assertIn("83,5 %", text)
                         self.assertIn("0,167 ≤ 0,200 mm", text)

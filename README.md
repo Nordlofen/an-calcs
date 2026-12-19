@@ -360,10 +360,12 @@ körs i notebookens kernel med lokal Chrome, Edge eller Chromium
   bockar och ritade överlapp, utan tillägg för spill eller extra skarvar. Skriv ut i
   faktisk storlek. Skedesvalet ändrar inte innehållet eller detaljnivån.
 - **Beräkningsunderlag**: stående A4 med länkad kontrollöversikt, modell,
-  föreskrivna förskjutningar (med planfigur vid felslagning), laster, jämviktsresidualer, nodkontroller,
+  föreskrivna förskjutningar (med planfigur vid felslagning), laster, lokal nodjämvikt, nodkontroller,
   armering och sprickbredd. Översikten länkar till en kontroll av alla vinklar
   mellan trycksträvor och dragband mot intervallet 45–70° för aktuella pållägen.
-  Samma avgränsningar som i widgeten gäller.
+  Vid avvikelse mellan summerade pålreaktioner och pelar- eller vägglast i ULS
+  nämns möjlig last från anslutande bottenplatta under pålreaktionstabellen.
+  Rang och residualnorm visas i GUI:t, inte i PDF-rapporten.
 
 ```python
 fund.projektuppgifter = dict(projekt="Hus A", projektnr="26001", berakningsansvarig="AN", revision="A")
