@@ -6,8 +6,8 @@ const areaTips={
 };
 
 // Local coordinates: transverse to the diagonal in plan, then up in the projection plane.
-function nodeProjection(m,index=0){
-  const a=m.a/2, u=m.values.u/2;
+function nodeProjection(m,index=0,height=m.values.u){
+  const a=m.a/2, u=height/2;
   const [x,y]=m.nodes['N'+(index+1)], [px,py]=m.nodes['N'+(m.values.n_p+index+1)];
   const beta=Math.atan2(Math.abs(y-py),Math.abs(x-px)),theta=m.members[index].angle*Math.PI/180;
   const c=Math.cos(beta),s=Math.sin(beta),sin=Math.sin(theta),cos=Math.cos(theta);

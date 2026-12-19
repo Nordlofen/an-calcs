@@ -768,11 +768,11 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
       }
     }
   }
-  function projections(reportScale=null){
-    const print=reportScale!==null;
-    const {hull,face,s,c,sin,cos}=nodeProjection(data,active-1);
+  function projections(locator=null){
+    const print=locator!==null;
+    const {hull,face,s,c,sin,cos}=nodeProjection(data,active-1,locator?.height);
     if(print&&!face.length)return;
-    const scale=reportScale??1;
+    const scale=locator?.scale??1;
     const pile=piles[active-1], base=print?nodes[data.members[active-1].end]:V(pile.x,data.cover+v.u/2,pile.z);
     const top=nodes['N'+active];
     const sx=Math.sign(top.x-pile.x)||1,sz=Math.sign(top.z-pile.z)||1;
@@ -820,22 +820,31 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     const a=inView(nodes[start]),b=inView(pile);
     H=Math.round(W/1.9);
     const unit=1.14*Math.max(width/W,height/H);
-    const marker=Math.min(.105*W*unit,.32*Math.hypot(a.x-b.x,a.y-b.y));
-    const scale=marker/Math.hypot(data.a,data.a,v.u);
+    const sheetWidth=W*unit,hotDiameter=.020*sheetWidth;
+    const marker=Math.max(2.6*hotDiameter,Math.min(.105*sheetWidth,.32*Math.hypot(a.x-b.x,a.y-b.y)));
+    // The schematic box must enclose the node symbol, even for shallow bearing zones.
+    const scale=marker/(Math.SQRT2*data.a);
+    const zoneHeight=Math.max(1.7*hotDiameter/scale,Math.min(v.u,data.a));
     for(const obj of group.children){
       const {key,layer,node}=obj.userData;
       obj.visible=layer==='Fackverk'||node===end;
       if(node===end){
         obj.position.copy(pile);
-        obj.scale.setScalar(scale);
-        obj.material.opacity=obj.isMesh ? .20 : .59;
+        obj.scale.set(scale,scale*zoneHeight/v.u,scale);
+        obj.renderOrder=obj.isMesh ? 5 : 6;
+        obj.material.depthTest=true;
+        obj.material.opacity=obj.isMesh ? .24 : .67;
       }
       if(layer!=='Fackverk')continue;
       const hot=key===start||key===end||key==='M'+index,dot=key.startsWith('N');
       const color=hot?red:dot?'#617e93':data.members[+key.slice(1)].uls_ends?'#86a9c5':'#c4b8b6';
       obj.material.color.set(color).multiplyScalar(.47);
       obj.material.emissive.set(color).multiplyScalar(.53);
-      const r=hot?1.64:1.04;
+      // Keep line weights and node diameters proportional to the printed figure.
+      obj.material.depthTest=obj.material.depthWrite=true;
+      const diameter=dot ? (hot ? hotDiameter : .014*sheetWidth) : (hot ? .007 : .0045)*sheetWidth;
+      const geometry=obj.geometry.parameters;
+      const r=diameter/(2*(dot?geometry.radius:geometry.radiusTop));
       obj.scale.set(r,dot?r:1,r);
     }
     renderer.setSize(W,H,false);
@@ -847,7 +856,7 @@ function scene3d(host, highlight, pickNode, showDistance, movePile) {
     camera.updateProjectionMatrix();
     renderer.render(scene,camera);
     pen.drawImage(canvas,0,0,W,H);
-    projections(scale);
+    projections({scale,height:zoneHeight});
     return overlay.toDataURL();
   }
 
